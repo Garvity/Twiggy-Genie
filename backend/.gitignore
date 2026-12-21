@@ -72,4 +72,6 @@ tmp/
 # Generated Python documentation
 site/
 
+# uv files
+uv.lock
 .python-version
