@@ -5,15 +5,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from slowapi import Limiter
-from slowapi.util import get_remote_address
 
-from app.api.routes import health
+from app.api.routes import auth, health, profile
+from app.api.routes import eval as eval_routes
 from app.core.config import settings
 from app.core.db import dispose_db
 from app.core.errors import register_exception_handlers
-
-limiter = Limiter(key_func=get_remote_address)
+from app.core.limiter import limiter
 
 
 @asynccontextmanager
@@ -43,6 +41,9 @@ def create_app() -> FastAPI:
     register_exception_handlers(application)
 
     application.include_router(health.router)
+    application.include_router(auth.router)
+    application.include_router(profile.router)
+    application.include_router(eval_routes.router)
 
     @application.get("/")
     async def root() -> dict[str, str]:
