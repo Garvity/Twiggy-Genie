@@ -1,0 +1,81 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main, development]
+  pull_request:
+    branches: [main, development]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: twiggy
+          POSTGRES_PASSWORD: twiggy_dev_password
+          POSTGRES_DB: twiggy_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd="pg_isready -U twiggy -d twiggy_test"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+
+    env:
+      DATABASE_URL: postgresql+asyncpg://twiggy:twiggy_dev_password@localhost:5433/twiggy_test
+      DATABASE_URL_DIRECT: postgresql+asyncpg://twiggy:twiggy_dev_password@localhost:5433/twiggy_test
+      TEST_DATABASE_URL: postgresql+asyncpg://twiggy:twiggy_dev_password@localhost:5433/twiggy_test
+      JWT_SECRET: ci-only-secret-key-not-for-production
+      PUBLIC_BASE_URL: http://localhost:8000
+      WEB_ORIGIN: http://localhost:3000
+      EVAL_ENABLED: "true"
+      ENFORCE_OPEN_HOURS: "false"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: uv sync --all-groups
+
+      - name: Lint and type check
+        run: |
+          uv run ruff check app scripts evals tests
+          uv run mypy app scripts evals tests
+
+      - name: Audit dataset
+        run: uv run python -m scripts.audit_data
+
+      - name: Run migrations and seed idempotently
+        run: |
+          uv run alembic upgrade head
+          uv run python -m scripts.seed
+          uv run python -m scripts.seed
+
+      - name: Run pytest suite
+        run: uv run pytest -v
+
+      - name: Run adversarial /mcp suite
+        run: |
+          uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 &
+          SERVER_PID=$!
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8000/healthz > /dev/null; then
+              break
+            fi
+            sleep 0.5
+          done
+          uv run python -m evals.adversarial_test --base-url http://127.0.0.1:8000
+          STATUS=$?
+          kill $SERVER_PID || true
+          exit $STATUS
