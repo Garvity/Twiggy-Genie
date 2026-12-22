@@ -1,0 +1,21 @@
+"""Import every model so Alembic sees them through Base.metadata."""
+from app.models.base import (
+    ORDER_FLOW,
+    Base,
+    CartStatus,
+    Diet,
+    DietClass,
+    OrderStatus,
+)
+from app.models.cart import Cart, CartItem
+from app.models.catalog import Dish, Restaurant
+from app.models.chat import AgentFeedback, ChatSession
+from app.models.confirmation import OrderConfirmation
+from app.models.order import Order, OrderEvent, OrderFeedback, OrderItem
+from app.models.user import User
+
+__all__ = [
+    "ORDER_FLOW", "Base", "CartStatus", "Diet", "DietClass", "OrderStatus",
+    "Cart", "CartItem", "Dish", "Restaurant", "AgentFeedback", "ChatSession",
+    "OrderConfirmation", "Order", "OrderEvent", "OrderFeedback", "OrderItem", "User",
+]
