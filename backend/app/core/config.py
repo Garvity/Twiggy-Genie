@@ -1,6 +1,8 @@
+"""Typed application configuration loaded from environment variables / .env."""
 
 from functools import lru_cache
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,31 +14,68 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
-    # Supabase PostgreSQL
-    supabase_database_url: str
-
-    # JWT Authentication
+    # --- required ---
+    # Prefer DATABASE_URL (pooler, :6543); accept legacy SUPABASE_DATABASE_URL during transition.
+    database_url: str = Field(
+        validation_alias=AliasChoices("DATABASE_URL", "SUPABASE_DATABASE_URL")
+    )
+    database_url_direct: str = ""
     jwt_secret: str
 
-    # Cloudinary
-    cloudinary_cloud_name: str
-    cloudinary_api_key: str
-    cloudinary_api_secret: str
+    # --- app ---
+    app_env: str = "local"
+    public_base_url: str = "http://localhost:8000"
+    web_origin: str = "http://localhost:3000"
+    log_level: str = "INFO"
+    default_tz: str = "Asia/Kolkata"
 
-    # Cloudflare AI Gateway
-    cloudflare_account_id: str
+    # --- auth and limits ---
+    jwt_ttl_seconds: int = 86400
+    eval_enabled: bool = True
+    eval_token_ttl_seconds: int = 3600
+    eval_rate_limit: str = "60/minute"
+    mcp_rate_limit: str = "120/minute"
+
+    # --- firebase auth (optional at startup so unit tests & CI boot without secrets) ---
+    firebase_credentials_path: str = ""
+    firebase_service_account_json: str = ""
+
+    # --- ordering rules ---
+    confirm_ttl_seconds: int = 300
+    high_value_paise: int = 200_000
+    max_qty_per_line: int = 20
+    max_qty_per_cart: int = 50
+    enforce_open_hours: bool = False
+    travel_min_per_km: int = 3
+    travel_base_min: int = 5
+    sim_speed: float = 1.0
+
+    # --- cloudinary (optional at startup; used for restaurant & dish images) ---
+    cloudinary_cloud_name: str = ""
+    cloudinary_api_key: str = ""
+    cloudinary_api_secret: str = ""
+
+    # --- cloudflare ai gateway (optional; used later by agent & evals) ---
+    cloudflare_account_id: str = ""
     cloudflare_gateway_id: str = "twiggy-genie"
-    cloudflare_api_token: str
+    cloudflare_api_token: str = ""
     cloudflare_model_alias: str = "custom/twiggy-genie"
-
-    # AI Generation Settings
     ai_max_tokens: int = 2048
     ai_temperature: float = 0.7
+
+    @property
+    def direct_database_url(self) -> str:
+        """Direct/session DB URL for Alembic migrations; falls back to database_url."""
+        return self.database_url_direct or self.database_url
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [origin.strip() for origin in self.web_origin.split(",") if origin.strip()]
 
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
-    return Settings()
+    return Settings()  # type: ignore[call-arg]
 
 
 settings = get_settings()

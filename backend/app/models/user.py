@@ -12,6 +12,8 @@ class User(TimestampMixin, Base):
     __tablename__ = "users"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    # Linked Firebase Auth user id (nullable for eval users).
+    firebase_uid: Mapped[str | None] = mapped_column(String(128), unique=True)
     # Eval users have no email or password, so both are nullable.
     email: Mapped[str | None] = mapped_column(String(255), unique=True)
     password_hash: Mapped[str | None] = mapped_column(String(255))

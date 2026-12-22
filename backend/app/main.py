@@ -1,61 +1,57 @@
+"""Twiggy Genie FastAPI application entry point."""
 
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 
-from app.core.database import (
-    connect_db,
-    close_db,
-    check_db_connection,
-)
+from app.api.routes import health
+from app.core.config import settings
+from app.core.db import dispose_db
+from app.core.errors import register_exception_handlers
+
+limiter = Limiter(key_func=get_remote_address)
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Manage application startup and shutdown."""
-
-    # Startup: Initialize database connection pool
-    connect_db()
-
     yield
-
-    # Shutdown: Close database connection pool
-    close_db()
+    await dispose_db()
 
 
-app = FastAPI(
-    title="Twiggy Genie API",
-    description="AI-powered customer support and order management API",
-    version="1.0.0",
-    lifespan=lifespan,
-)
+def create_app() -> FastAPI:
+    """Construct and configure the FastAPI application."""
+    application = FastAPI(
+        title="Twiggy Genie API",
+        description="Commerce API, deterministic guardrails, and MCP server for Twiggy Genie",
+        version="0.1.0",
+        lifespan=lifespan,
+    )
+
+    application.state.limiter = limiter
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    register_exception_handlers(application)
+
+    application.include_router(health.router)
+
+    @application.get("/")
+    async def root() -> dict[str, str]:
+        return {
+            "service": "Twiggy Genie API",
+            "status": "running",
+        }
+
+    return application
 
 
-@app.get("/")
-def root():
-    return {
-        "message": "Welcome to Twiggy Genie API",
-        "status": "running",
-    }
-
-
-@app.get("/health")
-def health_check():
-    return {
-        "status": "healthy",
-        "service": "Twiggy Genie API",
-    }
-
-
-@app.get("/health/db")
-def database_health():
-    if not check_db_connection():
-        raise HTTPException(
-            status_code=503,
-            detail="Database connection failed",
-        )
-
-    return {
-        "status": "healthy",
-        "database": "connected",
-    }
+app = create_app()
