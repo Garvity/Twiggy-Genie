@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import auth, health, profile
+from app.api.routes import auth, health, menu, profile, restaurants
 from app.api.routes import eval as eval_routes
 from app.core.config import settings
 from app.core.db import dispose_db
@@ -44,6 +44,8 @@ def create_app() -> FastAPI:
     application.include_router(auth.router)
     application.include_router(profile.router)
     application.include_router(eval_routes.router)
+    application.include_router(restaurants.router)
+    application.include_router(menu.router)
 
     @application.get("/")
     async def root() -> dict[str, str]:

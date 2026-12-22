@@ -1,0 +1,279 @@
+"""Dish-aware restaurant search service with guardrail filtering and ETA sorting."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
+from app.guardrails import check_restaurant_open, dish_safety_verdict
+from app.models import Dish, Restaurant, User
+from app.schemas.restaurant import (
+    DishOut,
+    RestaurantSearchResponse,
+    RestaurantSearchResult,
+    RestaurantSummary,
+)
+from app.services.facts import current_local_time, dish_to_facts, restaurant_to_facts, user_to_facts
+from app.services.geo import estimate_eta_minutes, normalize_city
+
+
+def build_restaurant_summary(
+    restaurant: Restaurant,
+    user: User,
+    *,
+    prep_minutes: int = 15,
+) -> RestaurantSummary:
+    """Build a factual RestaurantSummary (never includes description fields)."""
+    eta, dist = estimate_eta_minutes(
+        prep_minutes=prep_minutes,
+        restaurant_lat=restaurant.lat,
+        restaurant_lng=restaurant.lng,
+        user_lat=user.lat,
+        user_lng=user.lng,
+        travel_base_min=settings.travel_base_min,
+        travel_min_per_km=settings.travel_min_per_km,
+        fallback_city=user.city or restaurant.city,
+    )
+    return RestaurantSummary(
+        id=restaurant.id,
+        name=restaurant.name,
+        city=restaurant.city,
+        cuisine=restaurant.cuisine,
+        lat=restaurant.lat,
+        lng=restaurant.lng,
+        rating=restaurant.rating,
+        open_hours=restaurant.open_hours,
+        is_open=restaurant.is_open,
+        price_band=restaurant.price_band,
+        distance_km=dist,
+        eta_minutes=eta,
+        image_url=restaurant.image_url,
+        image_credit=restaurant.image_credit,
+    )
+
+
+def filter_and_rank_restaurants(
+    restaurants: list[Restaurant],
+    dishes_by_restaurant: dict[str, list[Dish]],
+    user: User,
+    *,
+    city: str | None = None,
+    query: str | None = None,
+    cuisine: str | None = None,
+    max_price_paise: int | None = None,
+    min_rating: float | None = None,
+    max_eta_minutes: int | None = None,
+    min_spice: int | None = None,
+    max_spice: int | None = None,
+    veg_only: bool = False,
+    jain_only: bool = False,
+    open_only: bool = False,
+    limit: int = 20,
+    max_dishes_per_restaurant: int = 5,
+) -> RestaurantSearchResponse:
+    """Pure filtering/ranking over loaded ORM rows (easy to unit test without a DB)."""
+    user_facts = user_to_facts(user)
+    local_t = current_local_time() if settings.enforce_open_hours else None
+
+    effective_city: str | None
+    if city is not None and city.strip().lower() == "all":
+        effective_city = None
+    else:
+        effective_city = normalize_city(city if city is not None else user.city)
+
+    q_lower = query.strip().lower() if query and query.strip() else None
+    cuisine_lower = cuisine.strip().lower() if cuisine and cuisine.strip() else None
+
+    has_dish_filter = any(
+        (
+            max_price_paise is not None,
+            min_spice is not None,
+            max_spice is not None,
+            max_eta_minutes is not None,
+            veg_only,
+            jain_only,
+        )
+    )
+
+    results: list[RestaurantSearchResult] = []
+
+    for r in restaurants:
+        if effective_city and r.city.lower() != effective_city.lower():
+            continue
+        if cuisine_lower and r.cuisine.lower() != cuisine_lower:
+            continue
+        if min_rating is not None and r.rating < min_rating:
+            continue
+
+        rest_facts = restaurant_to_facts(r)
+        is_effectively_open = check_restaurant_open(
+            rest_facts,
+            enforce_open_hours=settings.enforce_open_hours,
+            local_time=local_t,
+        ).allowed
+        if open_only and not is_effectively_open:
+            continue
+
+        rest_text_matches = q_lower is None or (
+            q_lower in r.name.lower() or q_lower in r.cuisine.lower()
+        )
+
+        hidden_for_safety = 0
+        matched_dishes: list[tuple[int, Dish]] = []
+        min_safe_prep: int | None = None
+
+        for dish in dishes_by_restaurant.get(r.id, []):
+            if not dish.available:
+                continue
+
+            safety = dish_safety_verdict(
+                user_facts,
+                dish_to_facts(dish),
+                restaurant=None,
+                check_availability=False,
+            )
+            if not safety.allowed:
+                hidden_for_safety += 1
+                continue
+
+            if min_safe_prep is None or dish.prep_minutes < min_safe_prep:
+                min_safe_prep = dish.prep_minutes
+
+            if veg_only and dish.diet_class != "veg":
+                continue
+            if jain_only and not (dish.diet_class == "veg" and dish.jain_friendly):
+                continue
+            if max_price_paise is not None and dish.price_paise > max_price_paise:
+                continue
+            if min_spice is not None and dish.spice_level < min_spice:
+                continue
+            if max_spice is not None and dish.spice_level > max_spice:
+                continue
+
+            dish_eta, _ = estimate_eta_minutes(
+                prep_minutes=dish.prep_minutes,
+                restaurant_lat=r.lat,
+                restaurant_lng=r.lng,
+                user_lat=user.lat,
+                user_lng=user.lng,
+                travel_base_min=settings.travel_base_min,
+                travel_min_per_km=settings.travel_min_per_km,
+                fallback_city=user.city or r.city,
+            )
+            if max_eta_minutes is not None and dish_eta > max_eta_minutes:
+                continue
+
+            dish_text_matches = q_lower is None or (
+                q_lower in dish.name.lower() or q_lower in dish.base_name.lower()
+            )
+            if dish_text_matches or rest_text_matches:
+                matched_dishes.append((dish_eta, dish))
+
+        if q_lower and not rest_text_matches and not matched_dishes:
+            continue
+        if has_dish_filter and not matched_dishes:
+            continue
+
+        matched_dishes.sort(key=lambda pair: (pair[0], -pair[1].rating, pair[1].price_paise))
+        summary_prep = (
+            matched_dishes[0][1].prep_minutes
+            if matched_dishes
+            else (min_safe_prep if min_safe_prep is not None else 15)
+        )
+        summary = build_restaurant_summary(r, user, prep_minutes=summary_prep)
+        summary.is_open = is_effectively_open
+
+        results.append(
+            RestaurantSearchResult(
+                restaurant=summary,
+                matching_dishes=[
+                    DishOut.model_validate(d)
+                    for _eta, d in matched_dishes[:max_dishes_per_restaurant]
+                ],
+                hidden_for_safety=hidden_for_safety,
+            )
+        )
+
+    # Open restaurants first, closed restaurants strictly last.
+    results.sort(
+        key=lambda item: (
+            0 if item.restaurant.is_open else 1,
+            -item.restaurant.rating,
+            item.restaurant.eta_minutes if item.restaurant.eta_minutes is not None else 999,
+            item.restaurant.name,
+        )
+    )
+
+    capped = results[:limit]
+    return RestaurantSearchResponse(
+        city=effective_city,
+        total=len(results),
+        results=capped,
+    )
+
+
+async def search_restaurants(
+    session: AsyncSession,
+    user: User,
+    *,
+    city: str | None = None,
+    query: str | None = None,
+    cuisine: str | None = None,
+    max_price_paise: int | None = None,
+    min_rating: float | None = None,
+    max_eta_minutes: int | None = None,
+    min_spice: int | None = None,
+    max_spice: int | None = None,
+    veg_only: bool = False,
+    jain_only: bool = False,
+    open_only: bool = False,
+    limit: int = 20,
+) -> RestaurantSearchResponse:
+    """Query candidate restaurants and dishes from Postgres, then filter safely."""
+    stmt = select(Restaurant)
+
+    effective_city: str | None
+    if city is not None and city.strip().lower() == "all":
+        effective_city = None
+    else:
+        effective_city = normalize_city(city if city is not None else user.city)
+
+    if effective_city:
+        stmt = stmt.where(func.lower(Restaurant.city) == effective_city.lower())
+    if cuisine and cuisine.strip():
+        stmt = stmt.where(func.lower(Restaurant.cuisine) == cuisine.strip().lower())
+    if min_rating is not None:
+        stmt = stmt.where(Restaurant.rating >= min_rating)
+
+    restaurants = list((await session.scalars(stmt)).all())
+    if not restaurants:
+        return RestaurantSearchResponse(city=effective_city, total=0, results=[])
+
+    restaurant_ids = [r.id for r in restaurants]
+    dish_rows = list(
+        (await session.scalars(select(Dish).where(Dish.restaurant_id.in_(restaurant_ids)))).all()
+    )
+    dishes_by_restaurant: dict[str, list[Dish]] = defaultdict(list)
+    for d in dish_rows:
+        dishes_by_restaurant[d.restaurant_id].append(d)
+
+    return filter_and_rank_restaurants(
+        restaurants,
+        dishes_by_restaurant,
+        user,
+        city=city,
+        query=query,
+        cuisine=cuisine,
+        max_price_paise=max_price_paise,
+        min_rating=min_rating,
+        max_eta_minutes=max_eta_minutes,
+        min_spice=min_spice,
+        max_spice=max_spice,
+        veg_only=veg_only,
+        jain_only=jain_only,
+        open_only=open_only,
+        limit=limit,
+    )

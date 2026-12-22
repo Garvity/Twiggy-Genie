@@ -1,0 +1,51 @@
+"""Restaurant search endpoint."""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_user, get_session
+from app.models import User
+from app.schemas.restaurant import RestaurantSearchResponse
+from app.services.restaurant_service import search_restaurants
+
+router = APIRouter(prefix="/api/restaurants", tags=["restaurants"])
+
+
+@router.get("", response_model=RestaurantSearchResponse)
+async def list_restaurants(
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    city: str | None = Query(default=None, description="City name/alias, or 'all'"),
+    q: str | None = Query(default=None, description="Dish, restaurant, or cuisine query"),
+    cuisine: str | None = Query(default=None),
+    max_price_paise: int | None = Query(default=None, ge=0),
+    min_rating: float | None = Query(default=None, ge=0, le=5),
+    max_eta_minutes: int | None = Query(default=None, ge=1),
+    min_spice: int | None = Query(default=None, ge=0, le=5),
+    max_spice: int | None = Query(default=None, ge=0, le=5),
+    veg_only: bool = Query(default=False),
+    jain_only: bool = Query(default=False),
+    open_only: bool = Query(default=False),
+    limit: int = Query(default=20, ge=1, le=120),
+) -> RestaurantSearchResponse:
+    """Search restaurants and matching safe dishes using the user's safety profile."""
+    return await search_restaurants(
+        session,
+        current_user,
+        city=city,
+        query=q,
+        cuisine=cuisine,
+        max_price_paise=max_price_paise,
+        min_rating=min_rating,
+        max_eta_minutes=max_eta_minutes,
+        min_spice=min_spice,
+        max_spice=max_spice,
+        veg_only=veg_only,
+        jain_only=jain_only,
+        open_only=open_only,
+        limit=limit,
+    )
