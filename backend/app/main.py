@@ -12,12 +12,16 @@ from app.core.config import settings
 from app.core.db import dispose_db
 from app.core.errors import register_exception_handlers
 from app.core.limiter import limiter
+from app.mcp_server.server import create_mcp_asgi_app, mcp_server
+
+mcp_asgi_app = create_mcp_asgi_app()
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Manage application startup and shutdown."""
-    yield
+    """Manage DB pool shutdown and the MCP Streamable HTTP session manager lifecycle."""
+    async with mcp_server.session_manager.run():
+        yield
     await dispose_db()
 
 
@@ -56,6 +60,8 @@ def create_app() -> FastAPI:
             "status": "running",
         }
 
+    # Mount Streamable HTTP MCP sub-app last so all REST routes take precedence.
+    application.mount("/", mcp_asgi_app)
     return application
 
 
