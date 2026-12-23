@@ -1,0 +1,183 @@
+"""Real Streamable HTTP MCP client converting the 8 Twiggy /mcp tools into LangChain tools."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from typing import Any, Literal
+
+import httpx
+from langchain_core.tools import StructuredTool
+from pydantic import BaseModel, Field
+
+from app.core.config import settings
+
+
+def _decode_mcp_response(resp: httpx.Response) -> dict[str, Any]:
+    ctype = resp.headers.get("content-type", "")
+    if "text/event-stream" in ctype:
+        for line in resp.text.splitlines():
+            if line.startswith("data:"):
+                raw = line[5:].strip()
+                if raw:
+                    return json.loads(raw)  # type: ignore[no-any-return]
+        raise ValueError(f"Empty SSE response from /mcp: {resp.text[:200]}")
+    return resp.json()  # type: ignore[no-any-return]
+
+
+async def call_mcp_tool(
+    *,
+    mcp_url: str,
+    bearer_token: str,
+    name: str,
+    arguments: dict[str, Any],
+    timeout: float = 30.0,
+) -> str:
+    """Execute one tool call against /mcp over Streamable HTTP with the user's bearer JWT."""
+    headers = {
+        "Authorization": f"Bearer {bearer_token}",
+        "Accept": "application/json, text/event-stream",
+        "Content-Type": "application/json",
+    }
+    payload = {
+        "jsonrpc": "2.0",
+        "id": uuid.uuid4().hex,
+        "method": "tools/call",
+        "params": {"name": name, "arguments": arguments},
+    }
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        resp = await client.post(mcp_url, headers=headers, json=payload)
+        resp.raise_for_status()
+        body = _decode_mcp_response(resp)
+
+    result = body.get("result", {})
+    if result.get("isError"):
+        content = result.get("content") or []
+        return content[0].get("text", '{"error":{"code":"TOOL_ERROR"}}') if content else "{}"
+    if result.get("structuredContent") is not None:
+        return json.dumps(result["structuredContent"])
+    content = result.get("content") or []
+    return content[0].get("text", "{}") if content else "{}"
+
+
+class _SearchArgs(BaseModel):
+    city: str | None = None
+    query: str | None = None
+    cuisine: str | None = None
+    max_price_inr: float | None = None
+    min_rating: float | None = None
+    max_eta_minutes: int | None = None
+    min_spice: int | None = None
+    max_spice: int | None = None
+    veg_only: bool = False
+    jain_only: bool = False
+    open_only: bool = False
+    limit: int = Field(default=10, ge=1, le=50)
+
+
+class _MenuArgs(BaseModel):
+    restaurant_id: str
+    include_unavailable: bool = False
+
+
+class _AddCartArgs(BaseModel):
+    dish_id: str
+    qty: int = Field(default=1, ge=1)
+    mode: Literal["add", "set"] = "add"
+    replace_cart: bool = False
+
+
+class _EmptyArgs(BaseModel):
+    pass
+
+
+class _PlaceOrderArgs(BaseModel):
+    confirmation_id: str
+    ack_high_value: bool = False
+    idempotency_key: str | None = None
+
+
+class _OrderIdArgs(BaseModel):
+    order_id: str
+
+
+def build_mcp_tools(
+    bearer_token: str,
+    *,
+    mcp_url: str | None = None,
+) -> list[StructuredTool]:
+    """Bind the exact 8 Twiggy /mcp tools as LangChain StructuredTools for one user turn."""
+    target_url = (mcp_url or settings.effective_mcp_url).rstrip("/")
+
+    def _make_coro(tool_name: str) -> Any:
+        async def _run(**kwargs: Any) -> str:
+            cleaned = {k: v for k, v in kwargs.items() if v is not None}
+            return await call_mcp_tool(
+                mcp_url=target_url,
+                bearer_token=bearer_token,
+                name=tool_name,
+                arguments=cleaned,
+            )
+
+        return _run
+
+    return [
+        StructuredTool.from_function(
+            coroutine=_make_coro("search_restaurants"),
+            name="search_restaurants",
+            description=(
+                "Search restaurants and matching safe dishes using the user's diet and allergens. "
+                "Prices are in INR. Closed restaurants appear last."
+            ),
+            args_schema=_SearchArgs,
+        ),
+        StructuredTool.from_function(
+            coroutine=_make_coro("get_menu"),
+            name="get_menu",
+            description="Return the safety-filtered menu for one restaurant id (e.g. R001).",
+            args_schema=_MenuArgs,
+        ),
+        StructuredTool.from_function(
+            coroutine=_make_coro("add_to_cart"),
+            name="add_to_cart",
+            description=(
+                "Add (mode='add') or set exact quantity (mode='set') for a dish id in the cart."
+            ),
+            args_schema=_AddCartArgs,
+        ),
+        StructuredTool.from_function(
+            coroutine=_make_coro("view_cart"),
+            name="view_cart",
+            description="Show the user's active cart lines, INR totals, ETA, and warnings.",
+            args_schema=_EmptyArgs,
+        ),
+        StructuredTool.from_function(
+            coroutine=_make_coro("preview_order"),
+            name="preview_order",
+            description=(
+                "Validate the cart and return a summary plus a single-use confirmation_id."
+            ),
+            args_schema=_EmptyArgs,
+        ),
+        StructuredTool.from_function(
+            coroutine=_make_coro("place_order"),
+            name="place_order",
+            description=(
+                "Place the order using a valid confirmation_id from preview_order. "
+                "Orders above INR 2,000 require ack_high_value=true."
+            ),
+            args_schema=_PlaceOrderArgs,
+        ),
+        StructuredTool.from_function(
+            coroutine=_make_coro("track_order"),
+            name="track_order",
+            description="Get the current simulated status, ETA, and events for an order id.",
+            args_schema=_OrderIdArgs,
+        ),
+        StructuredTool.from_function(
+            coroutine=_make_coro("cancel_order"),
+            name="cancel_order",
+            description="Cancel an order if it is still PLACED, ACCEPTED, or PREPARING.",
+            args_schema=_OrderIdArgs,
+        ),
+    ]

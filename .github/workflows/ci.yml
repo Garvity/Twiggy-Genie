@@ -15,7 +15,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16-alpine
+        image: pgvector/pgvector:pg17
         env:
           POSTGRES_USER: twiggy
           POSTGRES_PASSWORD: twiggy_dev_password
@@ -61,6 +61,7 @@ jobs:
           uv run alembic upgrade head
           uv run python -m scripts.seed
           uv run python -m scripts.seed
+          uv run python -m scripts.setup_agent_db
 
       - name: Run pytest suite
         run: uv run pytest -v
