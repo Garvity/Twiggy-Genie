@@ -33,7 +33,7 @@ The brief says the stack can be **any**. The suggested list is examples, not a w
 |---|---|---|
 | Ordering agent | **LangGraph** + `AsyncPostgresSaver` | Stateful graph with tool loop, `interrupt()` approval gate before `place_order`, Postgres short-term memory keyed by `thread_id`, and SSE JSON event streaming. |
 | Long-term memory | **Mem0 (open-source `mem0ai`) + `pgvector`** | Keyed by `user_id` behind a swappable `recall()` / `remember()` module; `history_db_path` stored on a persistent Docker volume. |
-| LLM gateway & provider | **Cloudflare AI Gateway only** (`langchain-openai`) | Single model factory pointing at Cloudflare's OpenAI-compatible gateway endpoint. |
+| LLM gateway & provider | **Cloudflare AI Gateway** (`langchain-openai`) + **Gemini fallback** (`langchain-google-genai`) | Single model factory with `.with_fallbacks(...)` if Cloudflare is unset or fails. |
 | Guardrails | Plain Python (`services/guardrails.py`) | Deterministic, enforced in the service layer |
 | Evals | Custom `run_evals.py` + no-LLM `adversarial_test.py` | Ground-truth checks against the DB. `pydantic-evals` is optional |
 

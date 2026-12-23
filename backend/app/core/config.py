@@ -56,7 +56,7 @@ class Settings(BaseSettings):
     cloudinary_api_key: str = ""
     cloudinary_api_secret: str = ""
 
-    # --- Cloudflare AI Gateway (agent + Mem0 LLM/embedder) ---
+    # --- Cloudflare AI Gateway (primary LLM & Mem0 LLM/embedder) ---
     cloudflare_account_id: str = ""
     cloudflare_gateway_id: str = "twiggy-genie"
     cloudflare_api_token: str = ""
@@ -64,6 +64,11 @@ class Settings(BaseSettings):
     cloudflare_embed_model: str = "text-embedding-3-small"
     ai_max_tokens: int = 2048
     ai_temperature: float = 0.0
+
+    # --- Gemini direct fallback (used when Cloudflare AI Gateway is missing or fails) ---
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_embed_model: str = "gemini-embedding-2-preview"
 
     # --- long-term memory (open-source Mem0 + pgvector) ---
     mem0_collection_name: str = "twiggy_memories"

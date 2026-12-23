@@ -232,7 +232,7 @@ All tool outputs return structured typed schemas with prices in rupees (`*_inr`)
 
 ## 11. Agent & Memory Architecture (`app/agent/`)
 
-- **Model factory (`app/agent/llm.py`):** Single module configuring `ChatOpenAI` (and Mem0 LLM/embedder configs) exclusively through Cloudflare AI Gateway's OpenAI-compatible endpoint (`https://gateway.ai.cloudflare.com/v1/{account_id}/{gateway_id}/compat`).
+- **Model factory (`app/agent/llm.py`):** Single module configuring `ChatOpenAI` through Cloudflare AI Gateway's OpenAI-compatible endpoint (`https://gateway.ai.cloudflare.com/v1/{account_id}/{gateway_id}/compat`), with automatic direct **Gemini fallback** (`langchain-google-genai`, bound on both models via `.with_fallbacks(...)`) when Cloudflare is unconfigured or fails. Mem0 LLM/embedder configs follow the same primary/fallback order.
 - **MCP tool bridge (`app/agent/mcp_tools.py`):** Connects to `/mcp` over Streamable HTTP with the caller's exact `Authorization: Bearer <token>` header so every agent action passes through the live MCP surface and service-layer guardrails.
 - **Short-term memory:** LangGraph `AsyncPostgresSaver` (`langgraph-checkpoint-postgres` + `psycopg` pool with `prepare_threshold=0`), keyed by `thread_id`. Never uses in-memory checkpointers in production.
 - **Long-term memory (`app/agent/memory.py`):** Open-source `mem0ai` with `vector_store.provider="pgvector"` keyed by `user_id`, explicit `history_db_path` on a persistent Docker volume, wrapped behind swappable `recall(user_id, query)` and `remember(user_id, messages)` functions. Any memory read/write failure is logged and never breaks a chat reply.
