@@ -19,6 +19,8 @@ COPY backend/scripts /app/backend/scripts
 COPY backend/evals /app/backend/evals
 COPY data /app/data
 
+RUN mkdir -p /data/mem0
+
 EXPOSE 8000
 
-CMD ["sh", "-c", "alembic upgrade head && python -m scripts.seed && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers"]
+CMD ["sh", "-c", "alembic upgrade head && python -m scripts.seed && python -m scripts.setup_agent_db && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers"]

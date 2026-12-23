@@ -1,0 +1,272 @@
+"""LangGraph ordering agent with AsyncPostgresSaver, Mem0 recall/remember, and approval gate."""
+
+from __future__ import annotations
+
+import json
+import logging
+from collections.abc import AsyncIterator, Sequence
+from typing import Annotated, Any, TypedDict
+
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.tools import BaseTool
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.message import add_messages
+from langgraph.types import Command, interrupt
+from psycopg_pool import AsyncConnectionPool
+
+from app.agent.llm import get_chat_model
+from app.agent.mcp_tools import build_mcp_tools
+from app.agent.memory import recall as mem0_recall
+from app.agent.memory import remember as mem0_remember
+from app.agent.prompts import build_system_message
+from app.core.config import settings
+from app.models import User
+from app.schemas.common import paise_to_rupees
+
+logger = logging.getLogger(__name__)
+
+
+class AgentState(TypedDict):
+    messages: Annotated[list[BaseMessage], add_messages]
+
+
+def format_sse(event: str, data: dict[str, Any]) -> str:
+    """Format a single SSE JSON event."""
+    return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
+
+
+def build_agent_graph(
+    *,
+    model: Any,
+    tools: Sequence[BaseTool],
+    system_prompt: str,
+    checkpointer: Any,
+) -> Any:
+    """Compile the LangGraph ordering graph with an explicit interrupt gate before place_order."""
+    tool_map = {t.name: t for t in tools}
+    bound_model = model.bind_tools(list(tools)) if hasattr(model, "bind_tools") else model
+
+    async def agent_node(state: AgentState) -> dict[str, list[BaseMessage]]:
+        prompt_messages = [SystemMessage(content=system_prompt), *state["messages"]]
+        response = await bound_model.ainvoke(prompt_messages)
+        return {"messages": [response]}
+
+    async def tools_node(state: AgentState) -> dict[str, list[BaseMessage]]:
+        last = state["messages"][-1]
+        tool_calls = getattr(last, "tool_calls", None) or []
+        outputs: list[BaseMessage] = []
+
+        for tc in tool_calls:
+            name = str(tc["name"])
+            args = dict(tc.get("args") or {})
+            call_id = str(tc["id"])
+
+            if name == "place_order":
+                # Hard code-level human-in-the-loop gate before any destructive order placement.
+                decision = interrupt(
+                    {
+                        "type": "order_approval",
+                        "tool": name,
+                        "args": args,
+                        "message": "Confirm placing this order?",
+                    }
+                )
+                approved = (
+                    bool(decision.get("approved"))
+                    if isinstance(decision, dict)
+                    else str(decision).strip().lower()
+                    in ("yes", "y", "approve", "approved", "true")
+                )
+                if not approved:
+                    outputs.append(
+                        ToolMessage(
+                            content=json.dumps(
+                                {
+                                    "error": {
+                                        "code": "USER_DECLINED",
+                                        "message": "User declined order placement.",
+                                    }
+                                }
+                            ),
+                            tool_call_id=call_id,
+                            name=name,
+                        )
+                    )
+                    continue
+                if isinstance(decision, dict) and decision.get("ack_high_value") is not None:
+                    args["ack_high_value"] = bool(decision["ack_high_value"])
+
+            tool = tool_map.get(name)
+            if tool is None:
+                outputs.append(
+                    ToolMessage(
+                        content=json.dumps(
+                            {
+                                "error": {
+                                    "code": "UNKNOWN_TOOL",
+                                    "message": f"Tool '{name}' is not available.",
+                                }
+                            }
+                        ),
+                        tool_call_id=call_id,
+                        name=name,
+                    )
+                )
+                continue
+
+            raw_result = await tool.ainvoke(args)
+            content = raw_result if isinstance(raw_result, str) else json.dumps(raw_result)
+            outputs.append(ToolMessage(content=content, tool_call_id=call_id, name=name))
+
+        return {"messages": outputs}
+
+    def route_after_agent(state: AgentState) -> str:
+        last = state["messages"][-1]
+        if isinstance(last, AIMessage) and getattr(last, "tool_calls", None):
+            return "tools"
+        return END
+
+    graph = StateGraph(AgentState)
+    graph.add_node("agent", agent_node)
+    graph.add_node("tools", tools_node)
+    graph.add_edge(START, "agent")
+    graph.add_conditional_edges("agent", route_after_agent, {"tools": "tools", END: END})
+    graph.add_edge("tools", "agent")
+    return graph.compile(checkpointer=checkpointer)
+
+
+def _create_checkpointer_pool() -> AsyncConnectionPool[Any]:
+    return AsyncConnectionPool(
+        conninfo=settings.agent_database_url,
+        min_size=1,
+        max_size=5,
+        kwargs={"autocommit": True, "prepare_threshold": 0},
+        open=False,
+    )
+
+
+async def stream_chat_turn(
+    *,
+    user: User,
+    bearer_token: str,
+    thread_id: str,
+    message: str | None = None,
+    approve: bool | None = None,
+    ack_high_value: bool | None = None,
+    model: Any | None = None,
+    tools: Sequence[BaseTool] | None = None,
+    checkpointer: Any | None = None,
+    recall_fn: Any = mem0_recall,
+    remember_fn: Any = mem0_remember,
+) -> AsyncIterator[str]:
+    """Run one LangGraph turn and emit simple SSE JSON events."""
+    query_for_memory = message or ""
+    memories: list[str] = []
+    if query_for_memory:
+        memories = await recall_fn(str(user.id), query_for_memory)
+
+    system_prompt = build_system_message(
+        diet=user.diet,
+        allergens=list(user.allergens or []),
+        city=user.city,
+        budget_inr=paise_to_rupees(user.default_budget_paise),
+        memories=memories,
+    )
+
+    chat_model = model if model is not None else get_chat_model()
+    mcp_tools = list(tools) if tools is not None else build_mcp_tools(bearer_token)
+    config: dict[str, Any] = {"configurable": {"thread_id": thread_id}}
+
+    if approve is not None:
+        resume_payload: dict[str, Any] = {"approved": approve}
+        if ack_high_value is not None:
+            resume_payload["ack_high_value"] = ack_high_value
+        graph_input: Any = Command(resume=resume_payload)
+    else:
+        graph_input = {"messages": [HumanMessage(content=message or "")]}
+
+    async def _run_with_checkpointer(cp: Any) -> AsyncIterator[str]:
+        compiled = build_agent_graph(
+            model=chat_model,
+            tools=mcp_tools,
+            system_prompt=system_prompt,
+            checkpointer=cp,
+        )
+        assistant_texts: list[str] = []
+        interrupted = False
+
+        async for chunk in compiled.astream(graph_input, config=config, stream_mode="updates"):
+            if "__interrupt__" in chunk:
+                interrupted = True
+                for intr in chunk["__interrupt__"]:
+                    val = getattr(intr, "value", intr)
+                    yield format_sse(
+                        "preview",
+                        {"thread_id": thread_id, "approval_required": True, "payload": val},
+                    )
+                continue
+
+            if "agent" in chunk:
+                for msg in chunk["agent"].get("messages", []):
+                    for tc in getattr(msg, "tool_calls", None) or []:
+                        yield format_sse(
+                            "tool_call",
+                            {"id": tc["id"], "name": tc["name"], "args": tc.get("args", {})},
+                        )
+                    content = getattr(msg, "content", "")
+                    if isinstance(content, str) and content.strip():
+                        assistant_texts.append(content)
+                        yield format_sse("text", {"delta": content})
+
+            if "tools" in chunk:
+                for msg in chunk["tools"].get("messages", []):
+                    raw = msg.content if isinstance(msg.content, str) else json.dumps(msg.content)
+                    try:
+                        parsed = json.loads(raw)
+                    except json.JSONDecodeError:
+                        parsed = {"raw": raw}
+                    yield format_sse(
+                        "tool_result",
+                        {"id": msg.tool_call_id, "name": msg.name, "result": parsed},
+                    )
+                    if (
+                        msg.name == "preview_order"
+                        and isinstance(parsed, dict)
+                        and "error" not in parsed
+                    ):
+                        yield format_sse("preview", {"thread_id": thread_id, "preview": parsed})
+
+        if message and assistant_texts:
+            try:
+                await remember_fn(
+                    str(user.id),
+                    [
+                        {"role": "user", "content": message},
+                        {"role": "assistant", "content": "\n".join(assistant_texts)},
+                    ],
+                )
+            except Exception:
+                logger.exception("memory remember callback failed for user_id=%s", user.id)
+
+        yield format_sse(
+            "done",
+            {"thread_id": thread_id, "status": "awaiting_approval" if interrupted else "completed"},
+        )
+
+    try:
+        if checkpointer is not None:
+            async for event in _run_with_checkpointer(checkpointer):
+                yield event
+        else:
+            pool = _create_checkpointer_pool()
+            await pool.open()
+            try:
+                saver = AsyncPostgresSaver(pool)
+                async for event in _run_with_checkpointer(saver):
+                    yield event
+            finally:
+                await pool.close()
+    except Exception as exc:
+        logger.exception("agent turn failed for thread_id=%s", thread_id)
+        yield format_sse("error", {"code": "AGENT_ERROR", "message": str(exc)})

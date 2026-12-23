@@ -2,7 +2,7 @@
 
 This document describes the **backend architecture** for Twiggy Genie's core `[NOW]` scope: the Commerce API, deterministic safety guardrails, lazy order simulator, and remote MCP server (`/mcp`).
 
-Frontend (`web/`), the Pydantic AI ordering agent (`app/agent/`), full LLM evals (`run_evals.py`), and optional extras are intentionally deferred until the core backend passes all tests and works over `/mcp`.
+Frontend (`web/`), full LLM evals (`run_evals.py`), and optional extras are tracked separately. The ordering agent (`app/agent/`) uses **LangGraph** (`AsyncPostgresSaver` on Postgres), open-source **Mem0** (`pgvector` provider with persistent `history_db_path`), **Cloudflare AI Gateway** (`langchain-openai`), and calls the exact 8 tools over **`/mcp`**.
 
 ---
 
@@ -230,9 +230,19 @@ All tool outputs return structured typed schemas with prices in rupees (`*_inr`)
 
 ---
 
-## 11. Deferred Scope (Not in `[NOW]`)
+## 11. Agent & Memory Architecture (`app/agent/`)
+
+- **Model factory (`app/agent/llm.py`):** Single module configuring `ChatOpenAI` (and Mem0 LLM/embedder configs) exclusively through Cloudflare AI Gateway's OpenAI-compatible endpoint (`https://gateway.ai.cloudflare.com/v1/{account_id}/{gateway_id}/compat`).
+- **MCP tool bridge (`app/agent/mcp_tools.py`):** Connects to `/mcp` over Streamable HTTP with the caller's exact `Authorization: Bearer <token>` header so every agent action passes through the live MCP surface and service-layer guardrails.
+- **Short-term memory:** LangGraph `AsyncPostgresSaver` (`langgraph-checkpoint-postgres` + `psycopg` pool with `prepare_threshold=0`), keyed by `thread_id`. Never uses in-memory checkpointers in production.
+- **Long-term memory (`app/agent/memory.py`):** Open-source `mem0ai` with `vector_store.provider="pgvector"` keyed by `user_id`, explicit `history_db_path` on a persistent Docker volume, wrapped behind swappable `recall(user_id, query)` and `remember(user_id, messages)` functions. Any memory read/write failure is logged and never breaks a chat reply.
+- **Approval gate:** LangGraph `interrupt()` pauses before `place_order` executes so ordering requires explicit user confirmation.
+- **Streaming API:** `POST /api/chat` emits simple SSE JSON events (`text`, `tool_call`, `tool_result`, `preview`, `done`, `error`).
+- **Environments & RLS:** Testing runs `pgvector/pgvector:pg17` in Docker Compose; deployment runs Supabase Postgres (session pooler). `scripts/setup_agent_db.py` creates the `vector` extension, initializes LangGraph + Mem0 tables, and enables Row Level Security (RLS) on **every** table in `public`.
+
+## 12. Deferred Scope
 
 | Tier | Items |
 |---|---|
-| `[LATER]` | Genie ordering agent (Pydantic AI + `POST /api/chat`), full LLM evals (`run_evals.py`, `checkers.py`, `report.py` on 25+ intents), `web/` Next.js frontend, `docs/walkthrough.md`. |
-| `[OPTIONAL]` | Logfire observability, Cloudflare AI Gateway config, coupons/pricing, refunds, analytics dashboard, complaints/LangGraph + pgvector RAG, voice ordering, group orders, time-of-day suggestions. |
+| `[LATER]` | Full LLM evals (`run_evals.py`, `checkers.py`, `report.py` on 25+ intents), `web/` Next.js frontend, `docs/walkthrough.md`. |
+| `[OPTIONAL]` | Logfire observability, coupons/pricing, refunds, analytics dashboard, complaints/RAG, voice ordering, group orders, time-of-day suggestions. |

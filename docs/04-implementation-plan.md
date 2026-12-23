@@ -162,8 +162,8 @@ Do **not** move to the next phase until the current phase's check passes.
 9. Phase 9: Remote `/mcp` server (exact 8 tools)
 10. Phase 10: Adversarial suite, Docker, CI & live deploy
 
-### After backend `[NOW]` works live — `[LATER]`
-1. **Genie ordering agent** (`backend/app/agent/` using Pydantic AI + Cloudflare AI Gateway + `POST /api/chat` with streaming & human approval before `place_order`).
+### Completed Backend Phases + Agent Layer
+1. **Genie ordering agent** (`backend/app/agent/`): **LangGraph** + `AsyncPostgresSaver` (`thread_id`), open-source **Mem0 (`mem0ai`) + `pgvector`** (`user_id`, persistent `history_db_path`, swappable `recall()` / `remember()`), **Cloudflare AI Gateway only** (`langchain-openai`), calling the exact 8 tools over **`/mcp`**, `interrupt()` approval gate before `place_order`, `POST /api/chat` simple SSE JSON events, `pgvector/pgvector:pg17` Docker Compose, and `scripts/setup_agent_db.py` (enabling `vector` extension + Supabase RLS on every `public` table).
 2. **Full agent evals** (`backend/evals/run_evals.py`, `checkers.py`, `report.py` on 25+ intents from `data/intents.json`, results written to root `README.md`).
 3. **Frontend** (`web/` Next.js App Router app: auth, profile onboarding, Genie chat with tool trace + live cart, restaurant/menu pages, order tracking, MCP connect page).
 4. **Root `README.md` & `docs/walkthrough.md`** (setup, eval token instructions, eval numbers, 1 failure + fix, answers to the 3 walkthrough questions).
