@@ -45,7 +45,11 @@ def build_agent_graph(
 ) -> Any:
     """Compile the LangGraph ordering graph with an explicit interrupt gate before place_order."""
     tool_map = {t.name: t for t in tools}
-    bound_model = model.bind_tools(list(tools)) if hasattr(model, "bind_tools") else model
+    bound_model = (
+        model.bind_tools(list(tools))
+        if tools and hasattr(model, "bind_tools")
+        else model
+    )
 
     async def agent_node(state: AgentState) -> dict[str, list[BaseMessage]]:
         prompt_messages = [SystemMessage(content=system_prompt), *state["messages"]]
@@ -174,8 +178,8 @@ async def stream_chat_turn(
         memories=memories,
     )
 
-    chat_model = model if model is not None else get_chat_model()
     mcp_tools = list(tools) if tools is not None else build_mcp_tools(bearer_token)
+    chat_model = model if model is not None else get_chat_model(tools=mcp_tools)
     config: dict[str, Any] = {"configurable": {"thread_id": thread_id}}
 
     if approve is not None:

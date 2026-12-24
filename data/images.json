@@ -14,7 +14,9 @@
       "credit": "Radhikamprabhu82 / Wikimedia Commons / CC BY-SA 4.0",
       "file": "images/dishes/dal_makhani.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091333/twiggy-genie/dishes/dal_makhani.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/dal_makhani"
     },
     "Aloo Paratha": {
       "title": "\"Amazing Aloo Paratha and Lovely Lassi\".jpg",
@@ -30,7 +32,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/e/eb/%22Amazing_Aloo_Paratha_and_Lovely_Lassi%22.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/aloo_paratha.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091337/twiggy-genie/dishes/aloo_paratha.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/aloo_paratha"
     },
     "Bhel Puri": {
       "title": "BHEL PURI PUNE 050.jpg",
@@ -46,7 +50,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/ca/BHEL_PURI_PUNE_050.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/bhel_puri.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091333/twiggy-genie/dishes/bhel_puri.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/bhel_puri"
     },
     "Butter Chicken": {
       "title": "Butter Chicken, City Grill Kottayam.jpg",
@@ -62,7 +68,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/f/fb/Butter_Chicken%2C_City_Grill_Kottayam.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/butter_chicken.jpg",
       "source": "Wikimedia Commons",
-      "diet": "mixed"
+      "diet": "mixed",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091335/twiggy-genie/dishes/butter_chicken.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/butter_chicken"
     },
     "Chettinad Chicken": {
       "title": "A close-up of Chicken Chettinad.jpg",
@@ -78,7 +86,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/6/6d/A_close-up_of_Chicken_Chettinad.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/chettinad_chicken.jpg",
       "source": "Wikimedia Commons",
-      "diet": "mixed"
+      "diet": "mixed",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091332/twiggy-genie/dishes/chettinad_chicken.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/chettinad_chicken"
     },
     "Chicken Kathi Roll": {
       "title": "Chicken Kathi Roll (5646735923).jpg",
@@ -94,7 +104,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/2/25/Chicken_Kathi_Roll_%285646735923%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/chicken_kathi_roll.jpg",
       "source": "Wikimedia Commons",
-      "diet": "mixed"
+      "diet": "mixed",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091336/twiggy-genie/dishes/chicken_kathi_roll.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/chicken_kathi_roll"
     },
     "Chocolate Brownie": {
       "title": "Chocolate Brownie Decorated.jpg",
@@ -110,7 +122,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/4/48/Chocolate_Brownie_Decorated.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/chocolate_brownie.jpg",
       "source": "Wikimedia Commons",
-      "diet": "mixed"
+      "diet": "mixed",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091335/twiggy-genie/dishes/chocolate_brownie.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/chocolate_brownie"
     },
     "Chole Bhature": {
       "title": "Bikaner chole bhature.jpg",
@@ -126,7 +140,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/6/6a/Bikaner_chole_bhature.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/chole_bhature.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091336/twiggy-genie/dishes/chole_bhature.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/chole_bhature"
     },
     "Crab Masala": {
       "title": "Crab Masala, Inani Beach Cafe (201551).jpg",
@@ -142,7 +158,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/9/93/Crab_Masala%2C_Inani_Beach_Cafe_%28201551%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/crab_masala.jpg",
       "source": "Wikimedia Commons",
-      "diet": "mixed"
+      "diet": "mixed",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091338/twiggy-genie/dishes/crab_masala.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/crab_masala"
     },
     "Dabeli": {
       "title": "Dabeli-rajasthan-1.jpg",
@@ -158,7 +176,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/4/4e/Dabeli-rajasthan-1.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/dabeli.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091337/twiggy-genie/dishes/dabeli.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/dabeli"
     },
     "Egg Biryani": {
       "title": "Egg Biriyani.jpg",
@@ -174,7 +194,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/e/e3/Egg_Biriyani.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/egg_biryani.jpg",
       "source": "Wikimedia Commons",
-      "diet": "mixed"
+      "diet": "mixed",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091339/twiggy-genie/dishes/egg_biryani.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/egg_biryani"
     },
     "Fish Fry": {
       "title": "A fish fry in the southern United States in Brasstown, North Carolina 01.jpg",
@@ -190,7 +212,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/7/73/A_fish_fry_in_the_southern_United_States_in_Brasstown%2C_North_Carolina_01.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/fish_fry.jpg",
       "source": "Wikimedia Commons",
-      "diet": "mixed"
+      "diet": "mixed",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091340/twiggy-genie/dishes/fish_fry.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/fish_fry"
     },
     "Fruit Custard": {
       "title": "Fruit custard tarts.jpg",
@@ -206,7 +230,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/4/4a/Fruit_custard_tarts.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/fruit_custard.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091339/twiggy-genie/dishes/fruit_custard.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/fruit_custard"
     },
     "Grilled Chicken Bowl": {
       "title": "Beef, grilled chicken and egg bowl of Matsuya.jpg",
@@ -216,13 +242,15 @@
       "height": 2147,
       "mime": "image/jpeg",
       "licence": "CC0",
-      "author": "毒島みるく",
+      "author": "\u6bd2\u5cf6\u307f\u308b\u304f",
       "query": "Grilled chicken bowl",
-      "credit": "毒島みるく / Wikimedia Commons / CC0",
+      "credit": "\u6bd2\u5cf6\u307f\u308b\u304f / Wikimedia Commons / CC0",
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/d/d6/Beef%2C_grilled_chicken_and_egg_bowl_of_Matsuya.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/grilled_chicken_bowl.jpg",
       "source": "Wikimedia Commons",
-      "diet": "mixed"
+      "diet": "mixed",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091341/twiggy-genie/dishes/grilled_chicken_bowl.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/grilled_chicken_bowl"
     },
     "Gulab Jamun": {
       "title": "Diwali greetings shot with Gulab Jamun and Milk Cake.jpg",
@@ -238,7 +266,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/83/Diwali_greetings_shot_with_Gulab_Jamun_and_Milk_Cake.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/gulab_jamun.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091343/twiggy-genie/dishes/gulab_jamun.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/gulab_jamun"
     },
     "Hyderabadi Chicken Biryani": {
       "title": "Chicken Hyderabadi Biryani.JPG",
@@ -254,7 +284,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/c0/Chicken_Hyderabadi_Biryani.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/hyderabadi_chicken_biryani.jpg",
       "source": "Wikimedia Commons",
-      "diet": "mixed"
+      "diet": "mixed",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091342/twiggy-genie/dishes/hyderabadi_chicken_biryani.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/hyderabadi_chicken_biryani"
     },
     "Idli Sambar": {
       "title": "Idli, sambar and coconut chutney.jpg",
@@ -270,7 +302,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/d/d9/Idli%2C_sambar_and_coconut_chutney.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/idli_sambar.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091343/twiggy-genie/dishes/idli_sambar.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/idli_sambar"
     },
     "Jeera Rice": {
       "title": "Jeera-rice.JPG",
@@ -286,7 +320,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/5/5e/Jeera-rice.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/jeera_rice.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091342/twiggy-genie/dishes/jeera_rice.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/jeera_rice"
     },
     "Kadai Paneer": {
       "title": "Green pepper Kadai paneer.jpg",
@@ -302,7 +338,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/a/a3/Green_pepper_Kadai_paneer.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/kadai_paneer.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091342/twiggy-genie/dishes/kadai_paneer.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/kadai_paneer"
     },
     "Kung Pao Chicken": {
       "title": "Kung Pao Chicken 1.jpg",
@@ -318,7 +356,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/0/04/Kung_Pao_Chicken_1.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/kung_pao_chicken.jpg",
       "source": "Wikimedia Commons",
-      "diet": "mixed"
+      "diet": "mixed",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091348/twiggy-genie/dishes/kung_pao_chicken.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/kung_pao_chicken"
     },
     "Masala Dosa": {
       "title": "\"Plian Dosa\".jpg",
@@ -334,7 +374,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/b/b0/%22Plian_Dosa%22.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/masala_dosa.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091344/twiggy-genie/dishes/masala_dosa.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/masala_dosa"
     },
     "Medu Vada": {
       "title": "Aesthetic Medu Vadai.jpg",
@@ -350,7 +392,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/c9/Aesthetic_Medu_Vadai.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/medu_vada.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091345/twiggy-genie/dishes/medu_vada.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/medu_vada"
     },
     "Millet Khichdi": {
       "title": "Vegetable Khichdi 1.jpg",
@@ -366,7 +410,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/c8/Vegetable_Khichdi_1.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/millet_khichdi.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091347/twiggy-genie/dishes/millet_khichdi.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/millet_khichdi"
     },
     "Mutton Biryani": {
       "title": "A home made plate of mutton biryani served with chicken kassa cooked in the bengali style.jpg",
@@ -382,7 +428,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/2/23/A_home_made_plate_of_mutton_biryani_served_with_chicken_kassa_cooked_in_the_bengali_style.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/mutton_biryani.jpg",
       "source": "Wikimedia Commons",
-      "diet": "mixed"
+      "diet": "mixed",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091347/twiggy-genie/dishes/mutton_biryani.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/mutton_biryani"
     },
     "Mysore Masala Dosa": {
       "title": "Cheese mysore masala dosa.jpg",
@@ -398,7 +446,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/b/ba/Cheese_mysore_masala_dosa.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/mysore_masala_dosa.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091346/twiggy-genie/dishes/mysore_masala_dosa.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/mysore_masala_dosa"
     },
     "Paneer Biryani": {
       "title": "Biryani in Hyderabad.jpg",
@@ -414,7 +464,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/b/b1/Biryani_in_Hyderabad.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/paneer_biryani.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091347/twiggy-genie/dishes/paneer_biryani.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/paneer_biryani"
     },
     "Paneer Butter Masala": {
       "title": "Butter Naan With Paneer Butter Masala.jpg",
@@ -430,7 +482,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/c6/Butter_Naan_With_Paneer_Butter_Masala.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/paneer_butter_masala.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091347/twiggy-genie/dishes/paneer_butter_masala.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/paneer_butter_masala"
     },
     "Paneer Tikka Salad": {
       "title": "Paneer Tikka (2172840954).jpg",
@@ -446,7 +500,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/3/39/Paneer_Tikka_%282172840954%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/paneer_tikka_salad.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091348/twiggy-genie/dishes/paneer_tikka_salad.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/paneer_tikka_salad"
     },
     "Pani Puri": {
       "title": "Crispy Pani Puri.jpg",
@@ -462,7 +518,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/5/5c/Crispy_Pani_Puri.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/pani_puri.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091349/twiggy-genie/dishes/pani_puri.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/pani_puri"
     },
     "Pav Bhaji": {
       "title": "Homemade Pav Bhaji.jpg",
@@ -478,7 +536,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/89/Homemade_Pav_Bhaji.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/pav_bhaji.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091349/twiggy-genie/dishes/pav_bhaji.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/pav_bhaji"
     },
     "Peanut Chikki": {
       "title": "Gachak.JPG",
@@ -494,7 +554,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/4/49/Gachak.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/peanut_chikki.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091350/twiggy-genie/dishes/peanut_chikki.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/peanut_chikki"
     },
     "Prawn Curry": {
       "title": "Bangladeshi Prawn Curry.jpg",
@@ -510,7 +572,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/3/3f/Bangladeshi_Prawn_Curry.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/prawn_curry.jpg",
       "source": "Wikimedia Commons",
-      "diet": "mixed"
+      "diet": "mixed",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091351/twiggy-genie/dishes/prawn_curry.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/prawn_curry"
     },
     "Quinoa Salad": {
       "title": "20200720 174557 Red Quinoa Salad, Market TLV - King George Tel Aviv anagoria.jpg",
@@ -526,7 +590,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/8a/20200720_174557_Red_Quinoa_Salad%2C_Market_TLV_-_King_George_Tel_Aviv_anagoria.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/quinoa_salad.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091350/twiggy-genie/dishes/quinoa_salad.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/quinoa_salad"
     },
     "Rasmalai": {
       "title": "Mela Rasmalai (4688397958).jpg",
@@ -542,7 +608,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/2/2c/Mela_Rasmalai_%284688397958%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/rasmalai.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091350/twiggy-genie/dishes/rasmalai.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/rasmalai"
     },
     "Rava Upma": {
       "title": "Rava Upma.jpg",
@@ -558,7 +626,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/e/ec/Rava_Upma.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/rava_upma.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091351/twiggy-genie/dishes/rava_upma.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/rava_upma"
     },
     "Rogan Josh": {
       "title": "Lamb Rogan Josh at Restaurant Guru, Tallinn.jpg",
@@ -574,7 +644,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/1/1c/Lamb_Rogan_Josh_at_Restaurant_Guru%2C_Tallinn.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/rogan_josh.jpg",
       "source": "Wikimedia Commons",
-      "diet": "mixed"
+      "diet": "mixed",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091351/twiggy-genie/dishes/rogan_josh.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/rogan_josh"
     },
     "Sprouts Chaat": {
       "title": "Sprout Chaat.jpg",
@@ -590,7 +662,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/0/09/Sprout_Chaat.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/sprouts_chaat.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091356/twiggy-genie/dishes/sprouts_chaat.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/sprouts_chaat"
     },
     "Vada Pav": {
       "title": "Crunchy Crispy Vada pav.jpg",
@@ -606,7 +680,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/4/4d/Crunchy_Crispy_Vada_pav.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/vada_pav.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091354/twiggy-genie/dishes/vada_pav.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/vada_pav"
     },
     "Veg Dum Biryani": {
       "title": "Dum veg biryani by fatima.jpg",
@@ -622,7 +698,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/84/Dum_veg_biryani_by_fatima.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/veg_dum_biryani.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091353/twiggy-genie/dishes/veg_dum_biryani.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/veg_dum_biryani"
     },
     "Veg Hakka Noodles": {
       "title": "Hakka Noodles Veg.jpg",
@@ -638,7 +716,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/a/a9/Hakka_Noodles_Veg.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/veg_hakka_noodles.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091353/twiggy-genie/dishes/veg_hakka_noodles.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/veg_hakka_noodles"
     },
     "Veg Manchurian": {
       "title": "Veg manchurian recipe.jpg",
@@ -654,7 +734,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/4/47/Veg_manchurian_recipe.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/veg_manchurian.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091355/twiggy-genie/dishes/veg_manchurian.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/veg_manchurian"
     },
     "Veg Thali (Coastal)": {
       "title": "Indian vegetarian thali in Paris, France.jpg",
@@ -670,7 +752,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/9/96/Indian_vegetarian_thali_in_Paris%2C_France.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/veg_thali_coastal.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091355/twiggy-genie/dishes/veg_thali_coastal.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/veg_thali_coastal"
     },
     "Chilli Paneer": {
       "title": "A full plate chilli paneer in Kolkata, West Bengal.jpg",
@@ -686,7 +770,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/9/96/A_full_plate_chilli_paneer_in_Kolkata%2C_West_Bengal.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/chilli_paneer.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091355/twiggy-genie/dishes/chilli_paneer.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/chilli_paneer"
     },
     "Lemon Rice": {
       "title": "Lime rice.jpg",
@@ -702,7 +788,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/cb/Lime_rice.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/lemon_rice.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091355/twiggy-genie/dishes/lemon_rice.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/lemon_rice"
     },
     "Schezwan Fried Rice": {
       "title": "Salt & Pepper Tofu Rice Bowl - Tiger Bites Pig 2025-11-20.jpg",
@@ -718,7 +806,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/6/66/Salt_%26_Pepper_Tofu_Rice_Bowl_-_Tiger_Bites_Pig_2025-11-20.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/schezwan_fried_rice.jpg",
       "source": "Wikimedia Commons",
-      "diet": "veg"
+      "diet": "veg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091358/twiggy-genie/dishes/schezwan_fried_rice.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/schezwan_fried_rice"
     },
     "Egg Fried Rice": {
       "title": "Eggs and Green peppers fried rice (9123923411).jpg",
@@ -734,7 +824,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/f/fe/Eggs_and_Green_peppers_fried_rice_%289123923411%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/dishes/egg_fried_rice.jpg",
       "source": "Wikimedia Commons",
-      "diet": "egg"
+      "diet": "egg",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091358/twiggy-genie/dishes/egg_fried_rice.jpg",
+      "cloudinary_public_id": "twiggy-genie/dishes/egg_fried_rice"
     }
   },
   "restaurants": {
@@ -752,7 +844,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/83/Dhaba_Estd._1986_Delhi_interior.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r001.jpg",
       "cuisine": "South Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091357/twiggy-genie/restaurants/r001.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r001"
     },
     "R002": {
       "title": "Buhari Restaurant, Mount Road - Anna Salai, Chennai (1).jpg",
@@ -768,7 +862,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/c4/Buhari_Restaurant%2C_Mount_Road_-_Anna_Salai%2C_Chennai_%281%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r002.jpg",
       "cuisine": "South Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091358/twiggy-genie/restaurants/r002.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r002"
     },
     "R003": {
       "title": "Interior, Chinese Restaurant, Dupont Street, Chinatown, California, from Robert N. Dennis collection of stereoscopic views.jpg",
@@ -784,7 +880,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/0/07/Interior%2C_Chinese_Restaurant%2C_Dupont_Street%2C_Chinatown%2C_California%2C_from_Robert_N._Dennis_collection_of_stereoscopic_views.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r003.jpg",
       "cuisine": "Chinese",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091359/twiggy-genie/restaurants/r003.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r003"
     },
     "R004": {
       "title": "Marhi , roadside restaurant midway town between Manali and Rohtang, Himachal Pardes India.JPG",
@@ -800,7 +898,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/c5/Marhi_%2C_roadside_restaurant_midway_town_between_Manali_and_Rohtang%2C_Himachal_Pardes_India.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r004.jpg",
       "cuisine": "Biryani",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091360/twiggy-genie/restaurants/r004.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r004"
     },
     "R005": {
       "title": "Rajasthani Ghevar Sweet making inside a street stall in Kolkata, India.jpg",
@@ -816,7 +916,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/2/2b/Rajasthani_Ghevar_Sweet_making_inside_a_street_stall_in_Kolkata%2C_India.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r005.jpg",
       "cuisine": "Street Food",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091363/twiggy-genie/restaurants/r005.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r005"
     },
     "R006": {
       "title": "Interior of Leopold Cafe - Colaba District - Mumbai - Maharashtra - India (25787484134).jpg",
@@ -832,7 +934,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/a/a4/Interior_of_Leopold_Cafe_-_Colaba_District_-_Mumbai_-_Maharashtra_-_India_%2825787484134%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r006.jpg",
       "cuisine": "Healthy",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091360/twiggy-genie/restaurants/r006.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r006"
     },
     "R007": {
       "title": "Naaz Bakery, East Street, Pune by Faizan Ansari.JPG",
@@ -848,7 +952,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/6/62/Naaz_Bakery%2C_East_Street%2C_Pune_by_Faizan_Ansari.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r007.jpg",
       "cuisine": "Desserts",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091362/twiggy-genie/restaurants/r007.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r007"
     },
     "R008": {
       "title": "Street Food Stall - Chowringhee Road - Kolkata 2015-02-07 2147.JPG",
@@ -864,7 +970,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/2/27/Street_Food_Stall_-_Chowringhee_Road_-_Kolkata_2015-02-07_2147.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r008.jpg",
       "cuisine": "Street Food",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091361/twiggy-genie/restaurants/r008.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r008"
     },
     "R009": {
       "title": "Indiandhaba-interior.jpg",
@@ -880,7 +988,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/82/Indiandhaba-interior.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r009.jpg",
       "cuisine": "North Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091361/twiggy-genie/restaurants/r009.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r009"
     },
     "R010": {
       "title": "Dindigul Thalappakatti restaurant - Mount Road - Anna Salai, Chennai.jpg",
@@ -896,7 +1006,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/5/52/Dindigul_Thalappakatti_restaurant_-_Mount_Road_-_Anna_Salai%2C_Chennai.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r010.jpg",
       "cuisine": "South Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091363/twiggy-genie/restaurants/r010.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r010"
     },
     "R011": {
       "title": "Interior of a Chinese restaurant in Kolkata.jpg",
@@ -912,7 +1024,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/7/7a/Interior_of_a_Chinese_restaurant_in_Kolkata.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r011.jpg",
       "cuisine": "Chinese",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091365/twiggy-genie/restaurants/r011.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r011"
     },
     "R012": {
       "title": "Front view of epic cafe.jpg",
@@ -928,7 +1042,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/1/15/Front_view_of_epic_cafe.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r012.jpg",
       "cuisine": "Biryani",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091363/twiggy-genie/restaurants/r012.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r012"
     },
     "R013": {
       "title": "Street Food Making - Durga Puja Festival - Motilal Nehru Road - Kolkata 2017-09-27 4547.JPG",
@@ -944,7 +1060,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/3/33/Street_Food_Making_-_Durga_Puja_Festival_-_Motilal_Nehru_Road_-_Kolkata_2017-09-27_4547.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r013.jpg",
       "cuisine": "Street Food",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091367/twiggy-genie/restaurants/r013.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r013"
     },
     "R014": {
       "title": "Cafe and Shops in Terminal Rajiv Gandhi International Hyderabad Airport India.jpg",
@@ -960,7 +1078,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/5/5a/Cafe_and_Shops_in_Terminal_Rajiv_Gandhi_International_Hyderabad_Airport_India.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r014.jpg",
       "cuisine": "Healthy",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091365/twiggy-genie/restaurants/r014.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r014"
     },
     "R017": {
       "title": "\"A\" table and decoration inside a restaurant, Delhi India 2012.jpg",
@@ -976,7 +1096,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/6/69/%22A%22_table_and_decoration_inside_a_restaurant%2C_Delhi_India_2012.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r017.jpg",
       "cuisine": "North Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091364/twiggy-genie/restaurants/r017.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r017"
     },
     "R018": {
       "title": "Veena Stores, Malleshwaram, Margosa Road Bengaluru popular eatery.webp",
@@ -992,10 +1114,12 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/6/6a/Veena_Stores%2C_Malleshwaram%2C_Margosa_Road_Bengaluru_popular_eatery.webp?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r018.webp",
       "cuisine": "South Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091365/twiggy-genie/restaurants/r018.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r018"
     },
     "R019": {
-      "title": "HK SKD TKO 將軍澳 Tseung Kwan O PopCorn mall Pop Deli shop 稻香超級漁港 Tao Heung Chinese Restaurant interior July 2024 R12S.jpg",
+      "title": "HK SKD TKO \u5c07\u8ecd\u6fb3 Tseung Kwan O PopCorn mall Pop Deli shop \u7a3b\u9999\u8d85\u7d1a\u6f01\u6e2f Tao Heung Chinese Restaurant interior July 2024 R12S.jpg",
       "page_url": "https://commons.wikimedia.org/wiki/File:HK_SKD_TKO_%E5%B0%87%E8%BB%8D%E6%BE%B3_Tseung_Kwan_O_PopCorn_mall_Pop_Deli_shop_%E7%A8%BB%E9%A6%99%E8%B6%85%E7%B4%9A%E6%BC%81%E6%B8%AF_Tao_Heung_Chinese_Restaurant_interior_July_2024_R12S.jpg",
       "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/81/HK_SKD_TKO_%E5%B0%87%E8%BB%8D%E6%BE%B3_Tseung_Kwan_O_PopCorn_mall_Pop_Deli_shop_%E7%A8%BB%E9%A6%99%E8%B6%85%E7%B4%9A%E6%BC%81%E6%B8%AF_Tao_Heung_Chinese_Restaurant_interior_July_2024_R12S.jpg/1280px-HK_SKD_TKO_%E5%B0%87%E8%BB%8D%E6%BE%B3_Tseung_Kwan_O_PopCorn_mall_Pop_Deli_shop_%E7%A8%BB%E9%A6%99%E8%B6%85%E7%B4%9A%E6%BC%81%E6%B8%AF_Tao_Heung_Chinese_Restaurant_interior_July_2024_R12S.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
       "width": 4000,
@@ -1008,7 +1132,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/81/HK_SKD_TKO_%E5%B0%87%E8%BB%8D%E6%BE%B3_Tseung_Kwan_O_PopCorn_mall_Pop_Deli_shop_%E7%A8%BB%E9%A6%99%E8%B6%85%E7%B4%9A%E6%BC%81%E6%B8%AF_Tao_Heung_Chinese_Restaurant_interior_July_2024_R12S.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r019.jpg",
       "cuisine": "Chinese",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091366/twiggy-genie/restaurants/r019.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r019"
     },
     "R020": {
       "title": "Alpha Hotel ,Secundrabad.jpg",
@@ -1024,7 +1150,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/cf/Alpha_Hotel_%2CSecundrabad.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r020.jpg",
       "cuisine": "Biryani",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091367/twiggy-genie/restaurants/r020.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r020"
     },
     "R021": {
       "title": "Indian Street Food stall in Cwmbran - geograph.org.uk - 8112255.jpg",
@@ -1040,7 +1168,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/6/60/Indian_Street_Food_stall_in_Cwmbran_-_geograph.org.uk_-_8112255.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r021.jpg",
       "cuisine": "Street Food",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091368/twiggy-genie/restaurants/r021.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r021"
     },
     "R023": {
       "title": "Street shop for sweets, mithai Rajasthan India.jpg",
@@ -1056,7 +1186,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/0/05/Street_shop_for_sweets%2C_mithai_Rajasthan_India.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r023.jpg",
       "cuisine": "Desserts",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091370/twiggy-genie/restaurants/r023.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r023"
     },
     "R025": {
       "title": "ABC House And Yummyies Dhaba - 432 NH 16 - Phulnakhara - Bhubaneswar 2018-01-26 0199.JPG",
@@ -1072,7 +1204,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/e/e8/ABC_House_And_Yummyies_Dhaba_-_432_NH_16_-_Phulnakhara_-_Bhubaneswar_2018-01-26_0199.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r025.jpg",
       "cuisine": "North Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091367/twiggy-genie/restaurants/r025.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r025"
     },
     "R026": {
       "title": "Hotel Buhari Mount Road night (1).jpg",
@@ -1088,7 +1222,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/f/fe/Hotel_Buhari_Mount_Road_night_%281%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r026.jpg",
       "cuisine": "South Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091368/twiggy-genie/restaurants/r026.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r026"
     },
     "R027": {
       "title": "HK Shatin Yu Chui Shopping Centre Chinese restaurant interior visitors Sept-2012.JPG",
@@ -1104,7 +1240,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/2/22/HK_Shatin_Yu_Chui_Shopping_Centre_Chinese_restaurant_interior_visitors_Sept-2012.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r027.jpg",
       "cuisine": "Chinese",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091369/twiggy-genie/restaurants/r027.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r027"
     },
     "R028": {
       "title": "Amantran Bengali Restaurant in Hyderabad.jpg",
@@ -1120,7 +1258,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/e/e6/Amantran_Bengali_Restaurant_in_Hyderabad.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r028.jpg",
       "cuisine": "Biryani",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091370/twiggy-genie/restaurants/r028.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r028"
     },
     "R029": {
       "title": "The Kitchen of Joy Bangalore interior.jpg",
@@ -1136,7 +1276,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/5/5f/The_Kitchen_of_Joy_Bangalore_interior.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r029.jpg",
       "cuisine": "South Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091371/twiggy-genie/restaurants/r029.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r029"
     },
     "R030": {
       "title": "KIET Building - Cafeteria (View-2).jpg",
@@ -1152,7 +1294,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/a/a5/KIET_Building_-_Cafeteria_%28View-2%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r030.jpg",
       "cuisine": "Healthy",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091371/twiggy-genie/restaurants/r030.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r030"
     },
     "R031": {
       "title": "Street side sweets shop Goa, India 2009.jpg",
@@ -1168,7 +1312,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/5/55/Street_side_sweets_shop_Goa%2C_India_2009.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r031.jpg",
       "cuisine": "Desserts",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091372/twiggy-genie/restaurants/r031.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r031"
     },
     "R033": {
       "title": "11 East Street Cafe, East Street, Pune Camp, Pune.JPG",
@@ -1184,7 +1330,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/e/e0/11_East_Street_Cafe%2C_East_Street%2C_Pune_Camp%2C_Pune.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r033.jpg",
       "cuisine": "North Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091373/twiggy-genie/restaurants/r033.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r033"
     },
     "R034": {
       "title": "Ginger Hotel In Chennai OMR.jpg",
@@ -1200,10 +1348,12 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/b/b5/Ginger_Hotel_In_Chennai_OMR.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r034.jpg",
       "cuisine": "South Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091372/twiggy-genie/restaurants/r034.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r034"
     },
     "R035": {
-      "title": "HK TKO 將軍澳 Tseung Kwan O 坑口 Hang Hau 南豐廣場 Nan Fung Plaza shop 稻香茶居 Tao Heung Chinese Restaurant interior morning June 2025 R12S 01.jpg",
+      "title": "HK TKO \u5c07\u8ecd\u6fb3 Tseung Kwan O \u5751\u53e3 Hang Hau \u5357\u8c50\u5ee3\u5834 Nan Fung Plaza shop \u7a3b\u9999\u8336\u5c45 Tao Heung Chinese Restaurant interior morning June 2025 R12S 01.jpg",
       "page_url": "https://commons.wikimedia.org/wiki/File:HK_TKO_%E5%B0%87%E8%BB%8D%E6%BE%B3_Tseung_Kwan_O_%E5%9D%91%E5%8F%A3_Hang_Hau_%E5%8D%97%E8%B1%90%E5%BB%A3%E5%A0%B4_Nan_Fung_Plaza_shop_%E7%A8%BB%E9%A6%99%E8%8C%B6%E5%B1%85_Tao_Heung_Chinese_Restaurant_interior_morning_June_2025_R12S_01.jpg",
       "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cf/HK_TKO_%E5%B0%87%E8%BB%8D%E6%BE%B3_Tseung_Kwan_O_%E5%9D%91%E5%8F%A3_Hang_Hau_%E5%8D%97%E8%B1%90%E5%BB%A3%E5%A0%B4_Nan_Fung_Plaza_shop_%E7%A8%BB%E9%A6%99%E8%8C%B6%E5%B1%85_Tao_Heung_Chinese_Restaurant_interior_morning_June_2025_R12S_01.jpg/1280px-HK_TKO_%E5%B0%87%E8%BB%8D%E6%BE%B3_Tseung_Kwan_O_%E5%9D%91%E5%8F%A3_Hang_Hau_%E5%8D%97%E8%B1%90%E5%BB%A3%E5%A0%B4_Nan_Fung_Plaza_shop_%E7%A8%BB%E9%A6%99%E8%8C%B6%E5%B1%85_Tao_Heung_Chinese_Restaurant_interior_morning_June_2025_R12S_01.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
       "width": 4000,
@@ -1216,7 +1366,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/cf/HK_TKO_%E5%B0%87%E8%BB%8D%E6%BE%B3_Tseung_Kwan_O_%E5%9D%91%E5%8F%A3_Hang_Hau_%E5%8D%97%E8%B1%90%E5%BB%A3%E5%A0%B4_Nan_Fung_Plaza_shop_%E7%A8%BB%E9%A6%99%E8%8C%B6%E5%B1%85_Tao_Heung_Chinese_Restaurant_interior_morning_June_2025_R12S_01.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r035.jpg",
       "cuisine": "Chinese",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091375/twiggy-genie/restaurants/r035.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r035"
     },
     "R036": {
       "title": "Cafe Niloufer, Nampally, Hyderabad.jpg",
@@ -1232,7 +1384,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/2/20/Cafe_Niloufer%2C_Nampally%2C_Hyderabad.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r036.jpg",
       "cuisine": "Biryani",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091377/twiggy-genie/restaurants/r036.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r036"
     },
     "R037": {
       "title": "Jama Masjid Food Street, New Delhi.jpg",
@@ -1248,7 +1402,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/4/4d/Jama_Masjid_Food_Street%2C_New_Delhi.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r037.jpg",
       "cuisine": "Street Food",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091377/twiggy-genie/restaurants/r037.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r037"
     },
     "R038": {
       "title": "Cafe Mondegar, Colaba Causeway, interior wall murals.jpg",
@@ -1264,7 +1420,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/cb/Cafe_Mondegar%2C_Colaba_Causeway%2C_interior_wall_murals.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r038.jpg",
       "cuisine": "Healthy",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091377/twiggy-genie/restaurants/r038.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r038"
     },
     "R039": {
       "title": "Street side sweets shop Uttarakhand, India 2010.jpg",
@@ -1280,7 +1438,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/f/fc/Street_side_sweets_shop_Uttarakhand%2C_India_2010.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r039.jpg",
       "cuisine": "Desserts",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091376/twiggy-genie/restaurants/r039.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r039"
     },
     "R041": {
       "title": "Restaurant interior at Usha Kiran Palace hotel, Gwalior.jpg",
@@ -1296,7 +1456,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/cb/Restaurant_interior_at_Usha_Kiran_Palace_hotel%2C_Gwalior.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r041.jpg",
       "cuisine": "North Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091377/twiggy-genie/restaurants/r041.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r041"
     },
     "R042": {
       "title": "Pandian Hotel in Tondiarpet, Chennai.jpg",
@@ -1312,7 +1474,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/3/3f/Pandian_Hotel_in_Tondiarpet%2C_Chennai.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r042.jpg",
       "cuisine": "South Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091379/twiggy-genie/restaurants/r042.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r042"
     },
     "R043": {
       "title": "Punjabi Dhaba, KSR Road, Mangalore (2025) 01.jpg",
@@ -1328,7 +1492,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/f/fe/Punjabi_Dhaba%2C_KSR_Road%2C_Mangalore_%282025%29_01.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r043.jpg",
       "cuisine": "North Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091380/twiggy-genie/restaurants/r043.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r043"
     },
     "R044": {
       "title": "Hyderabad House1.jpg",
@@ -1344,7 +1510,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/cb/Hyderabad_House1.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r044.jpg",
       "cuisine": "Biryani",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091380/twiggy-genie/restaurants/r044.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r044"
     },
     "R045": {
       "title": "Litthi, the Indian street food in Delhi 01.jpg",
@@ -1360,7 +1528,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/0/01/Litthi%2C_the_Indian_street_food_in_Delhi_01.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r045.jpg",
       "cuisine": "Street Food",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091381/twiggy-genie/restaurants/r045.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r045"
     },
     "R046": {
       "title": "Iranian-Restaurant-In-Chennai-5.JPG",
@@ -1371,12 +1541,14 @@
       "mime": "image/jpeg",
       "licence": "CC BY-SA 3.0",
       "author": "Destination8infinity",
-      "query": "category:Cafés in India",
+      "query": "category:Caf\u00e9s in India",
       "credit": "Destination8infinity / Wikimedia Commons / CC BY-SA 3.0",
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/a/a9/Iranian-Restaurant-In-Chennai-5.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r046.jpg",
       "cuisine": "Healthy",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091380/twiggy-genie/restaurants/r046.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r046"
     },
     "R047": {
       "title": "Street sweets mithai shop in Goa, India.jpg",
@@ -1392,7 +1564,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/d/de/Street_sweets_mithai_shop_in_Goa%2C_India.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r047.jpg",
       "cuisine": "Desserts",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091380/twiggy-genie/restaurants/r047.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r047"
     },
     "R049": {
       "title": "The bar at 1911 restaurant, Imperial Hotel, New Delhi.jpg",
@@ -1408,7 +1582,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/e/ec/The_bar_at_1911_restaurant%2C_Imperial_Hotel%2C_New_Delhi.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r049.jpg",
       "cuisine": "North Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091381/twiggy-genie/restaurants/r049.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r049"
     },
     "R050": {
       "title": "Real Street Food of India...!!.JPG",
@@ -1424,10 +1600,12 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/5/5e/Real_Street_Food_of_India...%21%21.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r050.jpg",
       "cuisine": "Street Food",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091382/twiggy-genie/restaurants/r050.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r050"
     },
     "R051": {
-      "title": "HK TKO 將軍澳 Tseung Kwan O 坑口 Hang Hau 南豐廣場 Nan Fung Plaza shop 稻香超級漁港 Tao Heung Chinese Restaurant interior 17pm October 2026 N13P 01.jpg",
+      "title": "HK TKO \u5c07\u8ecd\u6fb3 Tseung Kwan O \u5751\u53e3 Hang Hau \u5357\u8c50\u5ee3\u5834 Nan Fung Plaza shop \u7a3b\u9999\u8d85\u7d1a\u6f01\u6e2f Tao Heung Chinese Restaurant interior 17pm October 2026 N13P 01.jpg",
       "page_url": "https://commons.wikimedia.org/wiki/File:HK_TKO_%E5%B0%87%E8%BB%8D%E6%BE%B3_Tseung_Kwan_O_%E5%9D%91%E5%8F%A3_Hang_Hau_%E5%8D%97%E8%B1%90%E5%BB%A3%E5%A0%B4_Nan_Fung_Plaza_shop_%E7%A8%BB%E9%A6%99%E8%B6%85%E7%B4%9A%E6%BC%81%E6%B8%AF_Tao_Heung_Chinese_Restaurant_interior_17pm_October_2026_N13P_01.jpg",
       "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ac/HK_TKO_%E5%B0%87%E8%BB%8D%E6%BE%B3_Tseung_Kwan_O_%E5%9D%91%E5%8F%A3_Hang_Hau_%E5%8D%97%E8%B1%90%E5%BB%A3%E5%A0%B4_Nan_Fung_Plaza_shop_%E7%A8%BB%E9%A6%99%E8%B6%85%E7%B4%9A%E6%BC%81%E6%B8%AF_Tao_Heung_Chinese_Restaurant_interior_17pm_October_2026_N13P_01.jpg/1280px-thumbnail.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
       "width": 4080,
@@ -1440,7 +1618,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/a/ac/HK_TKO_%E5%B0%87%E8%BB%8D%E6%BE%B3_Tseung_Kwan_O_%E5%9D%91%E5%8F%A3_Hang_Hau_%E5%8D%97%E8%B1%90%E5%BB%A3%E5%A0%B4_Nan_Fung_Plaza_shop_%E7%A8%BB%E9%A6%99%E8%B6%85%E7%B4%9A%E6%BC%81%E6%B8%AF_Tao_Heung_Chinese_Restaurant_interior_17pm_October_2026_N13P_01.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r051.jpg",
       "cuisine": "Chinese",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091384/twiggy-genie/restaurants/r051.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r051"
     },
     "R052": {
       "title": "\"A\" Lodi Garden restaurant, New Delhi India 2012.jpg",
@@ -1456,7 +1636,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/3/35/%22A%22_Lodi_Garden_restaurant%2C_New_Delhi_India_2012.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r052.jpg",
       "cuisine": "Biryani",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091384/twiggy-genie/restaurants/r052.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r052"
     },
     "R053": {
       "title": "Street Food of Old Delhi.jpg",
@@ -1472,7 +1654,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/e/eb/Street_Food_of_Old_Delhi.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r053.jpg",
       "cuisine": "Street Food",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091383/twiggy-genie/restaurants/r053.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r053"
     },
     "R054": {
       "title": "Moon Light Cafe, Mcleodganj.jpg",
@@ -1483,12 +1667,14 @@
       "mime": "image/jpeg",
       "licence": "CC BY-SA 2.0",
       "author": "Jace",
-      "query": "category:Cafés in India",
+      "query": "category:Caf\u00e9s in India",
       "credit": "Jace / Wikimedia Commons / CC BY-SA 2.0",
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/3/37/Moon_Light_Cafe%2C_Mcleodganj.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r054.jpg",
       "cuisine": "Healthy",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091384/twiggy-genie/restaurants/r054.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r054"
     },
     "R055": {
       "title": "A sweet shop at Tarapith, West Bengal.jpg",
@@ -1504,7 +1690,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/a/a3/A_sweet_shop_at_Tarapith%2C_West_Bengal.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r055.jpg",
       "cuisine": "Desserts",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091384/twiggy-genie/restaurants/r055.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r055"
     },
     "R057": {
       "title": "Pondicherry, Cafe, India.jpg",
@@ -1515,12 +1703,14 @@
       "mime": "image/jpeg",
       "licence": "CC BY 4.0",
       "author": "Vyacheslav Argenberg",
-      "query": "category:Cafés in India",
+      "query": "category:Caf\u00e9s in India",
       "credit": "Vyacheslav Argenberg / Wikimedia Commons / CC BY 4.0",
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/7/7d/Pondicherry%2C_Cafe%2C_India.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r057.jpg",
       "cuisine": "Healthy",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091386/twiggy-genie/restaurants/r057.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r057"
     },
     "R058": {
       "title": "Vegan-Restaurant-in-Chennai-VeganeR-1.JPG",
@@ -1536,7 +1726,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/9/97/Vegan-Restaurant-in-Chennai-VeganeR-1.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r058.jpg",
       "cuisine": "South Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091386/twiggy-genie/restaurants/r058.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r058"
     },
     "R059": {
       "title": "Interior view of Chinese Restaurant, San Francisco (NBY 422787).jpg",
@@ -1552,7 +1744,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/6/6b/Interior_view_of_Chinese_Restaurant%2C_San_Francisco_%28NBY_422787%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r059.jpg",
       "cuisine": "Chinese",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091385/twiggy-genie/restaurants/r059.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r059"
     },
     "R060": {
       "title": "Hinglish Colonial Cafe, Delhi India 2012.jpg",
@@ -1568,7 +1762,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/89/Hinglish_Colonial_Cafe%2C_Delhi_India_2012.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r060.jpg",
       "cuisine": "Biryani",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091388/twiggy-genie/restaurants/r060.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r060"
     },
     "R061": {
       "title": "Street food, Connaught Place, New Delhi (942611029).jpg",
@@ -1584,7 +1780,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/cd/Street_food%2C_Connaught_Place%2C_New_Delhi_%28942611029%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r061.jpg",
       "cuisine": "Street Food",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091388/twiggy-genie/restaurants/r061.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r061"
     },
     "R062": {
       "title": "Rudra Cafe, Kasauli.jpg",
@@ -1595,12 +1793,14 @@
       "mime": "image/jpeg",
       "licence": "CC BY-SA 4.0",
       "author": "Lillottama",
-      "query": "category:Cafés in India",
+      "query": "category:Caf\u00e9s in India",
       "credit": "Lillottama / Wikimedia Commons / CC BY-SA 4.0",
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/2/21/Rudra_Cafe%2C_Kasauli.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r062.jpg",
       "cuisine": "Healthy",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091386/twiggy-genie/restaurants/r062.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r062"
     },
     "R063": {
       "title": "Diabetics-Dezire-Sweets-shop-Chennai-1.JPG",
@@ -1616,7 +1816,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/6/66/Diabetics-Dezire-Sweets-shop-Chennai-1.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r063.jpg",
       "cuisine": "Desserts",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091388/twiggy-genie/restaurants/r063.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r063"
     },
     "R064": {
       "title": "A restaurant in Bangalore, India 2011.jpg",
@@ -1632,7 +1834,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/6/69/A_restaurant_in_Bangalore%2C_India_2011.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r064.jpg",
       "cuisine": "South Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091389/twiggy-genie/restaurants/r064.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r064"
     },
     "R065": {
       "title": "At the Dhaba - Jaipur (11851853476).jpg",
@@ -1648,7 +1852,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/4/43/At_the_Dhaba_-_Jaipur_%2811851853476%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r065.jpg",
       "cuisine": "North Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091389/twiggy-genie/restaurants/r065.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r065"
     },
     "R066": {
       "title": "Aliyans Cafe T. Dasarahalli Bangalore (4).jpg",
@@ -1664,7 +1870,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/b/ba/Aliyans_Cafe_T._Dasarahalli_Bangalore_%284%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r066.jpg",
       "cuisine": "South Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091390/twiggy-genie/restaurants/r066.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r066"
     },
     "R067": {
       "title": "Aegis restaurant interior 2020.jpg",
@@ -1674,13 +1882,15 @@
       "height": 898,
       "mime": "image/jpeg",
       "licence": "Public domain",
-      "author": "美国之音记者黄丽玲拍摄",
+      "author": "\u7f8e\u56fd\u4e4b\u97f3\u8bb0\u8005\u9ec4\u4e3d\u73b2\u62cd\u6444",
       "query": "Chinese restaurant interior",
-      "credit": "美国之音记者黄丽玲拍摄 / Wikimedia Commons / Public domain",
+      "credit": "\u7f8e\u56fd\u4e4b\u97f3\u8bb0\u8005\u9ec4\u4e3d\u73b2\u62cd\u6444 / Wikimedia Commons / Public domain",
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/1/1b/Aegis_restaurant_interior_2020.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r067.jpg",
       "cuisine": "Chinese",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091390/twiggy-genie/restaurants/r067.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r067"
     },
     "R068": {
       "title": "Indique Bar and Kitchen, Mcleodganj.jpg",
@@ -1696,7 +1906,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/f/f7/Indique_Bar_and_Kitchen%2C_Mcleodganj.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r068.jpg",
       "cuisine": "Biryani",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091390/twiggy-genie/restaurants/r068.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r068"
     },
     "R069": {
       "title": "A street vendor preparing Malpua Sweet in Kolkata, India.jpg",
@@ -1712,7 +1924,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/4/4f/A_street_vendor_preparing_Malpua_Sweet_in_Kolkata%2C_India.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r069.jpg",
       "cuisine": "Street Food",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091394/twiggy-genie/restaurants/r069.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r069"
     },
     "R070": {
       "title": "The Cafe, Mcleodganj, Dharamsala.jpg",
@@ -1723,12 +1937,14 @@
       "mime": "image/jpeg",
       "licence": "CC BY-SA 4.0",
       "author": "Lillottama",
-      "query": "category:Cafés in India",
+      "query": "category:Caf\u00e9s in India",
       "credit": "Lillottama / Wikimedia Commons / CC BY-SA 4.0",
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/d/d6/The_Cafe%2C_Mcleodganj%2C_Dharamsala.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r070.jpg",
       "cuisine": "Healthy",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091392/twiggy-genie/restaurants/r070.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r070"
     },
     "R071": {
       "title": "Anjappar Restaurant on Inner Ring Road Koramangala.JPG",
@@ -1744,7 +1960,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/9/96/Anjappar_Restaurant_on_Inner_Ring_Road_Koramangala.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r071.jpg",
       "cuisine": "South Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091394/twiggy-genie/restaurants/r071.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r071"
     },
     "R073": {
       "title": "Doon Punjabi Dhaba.jpg",
@@ -1760,7 +1978,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/4/43/Doon_Punjabi_Dhaba.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r073.jpg",
       "cuisine": "North Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091393/twiggy-genie/restaurants/r073.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r073"
     },
     "R074": {
       "title": "Bendakaluru Naati Biriyani hotel, Bengaluru (2026).jpg",
@@ -1776,10 +1996,12 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/87/Bendakaluru_Naati_Biriyani_hotel%2C_Bengaluru_%282026%29.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r074.jpg",
       "cuisine": "South Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091393/twiggy-genie/restaurants/r074.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r074"
     },
     "R075": {
-      "title": "BJ 北京 Tour Beijing 嵗吉府餐廳 restaurant Chinese interior Ceiling Lamp Lantern Aug-2010.JPG",
+      "title": "BJ \u5317\u4eac Tour Beijing \u5d57\u5409\u5e9c\u9910\u5ef3 restaurant Chinese interior Ceiling Lamp Lantern Aug-2010.JPG",
       "page_url": "https://commons.wikimedia.org/wiki/File:BJ_%E5%8C%97%E4%BA%AC_Tour_Beijing_%E5%B5%97%E5%90%89%E5%BA%9C%E9%A4%90%E5%BB%B3_restaurant_Chinese_interior_Ceiling_Lamp_Lantern_Aug-2010.JPG",
       "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9d/BJ_%E5%8C%97%E4%BA%AC_Tour_Beijing_%E5%B5%97%E5%90%89%E5%BA%9C%E9%A4%90%E5%BB%B3_restaurant_Chinese_interior_Ceiling_Lamp_Lantern_Aug-2010.JPG/1280px-BJ_%E5%8C%97%E4%BA%AC_Tour_Beijing_%E5%B5%97%E5%90%89%E5%BA%9C%E9%A4%90%E5%BB%B3_restaurant_Chinese_interior_Ceiling_Lamp_Lantern_Aug-2010.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
       "width": 3264,
@@ -1792,7 +2014,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/9/9d/BJ_%E5%8C%97%E4%BA%AC_Tour_Beijing_%E5%B5%97%E5%90%89%E5%BA%9C%E9%A4%90%E5%BB%B3_restaurant_Chinese_interior_Ceiling_Lamp_Lantern_Aug-2010.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r075.jpg",
       "cuisine": "Chinese",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091393/twiggy-genie/restaurants/r075.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r075"
     },
     "R076": {
       "title": "In side view of Arabian Mandi Restaurant at Moosapet.jpg",
@@ -1808,7 +2032,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/5/50/In_side_view_of_Arabian_Mandi_Restaurant_at_Moosapet.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r076.jpg",
       "cuisine": "Biryani",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091395/twiggy-genie/restaurants/r076.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r076"
     },
     "R077": {
       "title": "India - Kolkata food stall - 4386.jpg",
@@ -1824,7 +2050,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/6/69/India_-_Kolkata_food_stall_-_4386.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r077.jpg",
       "cuisine": "Street Food",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091395/twiggy-genie/restaurants/r077.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r077"
     },
     "R078": {
       "title": "\"A\" restaurant in Hauz Khas Village, New Delhi India 2013.jpg",
@@ -1840,7 +2068,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/3/38/%22A%22_restaurant_in_Hauz_Khas_Village%2C_New_Delhi_India_2013.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r078.jpg",
       "cuisine": "North Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091396/twiggy-genie/restaurants/r078.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r078"
     },
     "R079": {
       "title": "House of Candy Tamil Nadu India.jpg",
@@ -1856,7 +2086,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/0/07/House_of_Candy_Tamil_Nadu_India.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r079.jpg",
       "cuisine": "Desserts",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091398/twiggy-genie/restaurants/r079.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r079"
     },
     "R081": {
       "title": "Indian veg restaurant at Delhi, India.jpg",
@@ -1872,7 +2104,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/c6/Indian_veg_restaurant_at_Delhi%2C_India.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r081.jpg",
       "cuisine": "North Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091397/twiggy-genie/restaurants/r081.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r081"
     },
     "R082": {
       "title": "Choki Dhani - A Rajasthani Restaurant on Inner Ring Road on Inner Ring Road - Domlur.JPG",
@@ -1888,10 +2122,12 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/1/1a/Choki_Dhani_-_A_Rajasthani_Restaurant_on_Inner_Ring_Road_on_Inner_Ring_Road_-_Domlur.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r082.jpg",
       "cuisine": "South Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091398/twiggy-genie/restaurants/r082.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r082"
     },
     "R083": {
-      "title": "HK Causeway Bay 警官俱樂部 Police Officers' Club Chinese restaurant interior Mar-2013.JPG",
+      "title": "HK Causeway Bay \u8b66\u5b98\u4ff1\u6a02\u90e8 Police Officers' Club Chinese restaurant interior Mar-2013.JPG",
       "page_url": "https://commons.wikimedia.org/wiki/File:HK_Causeway_Bay_%E8%AD%A6%E5%AE%98%E4%BF%B1%E6%A8%82%E9%83%A8_Police_Officers%27_Club_Chinese_restaurant_interior_Mar-2013.JPG",
       "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bd/HK_Causeway_Bay_%E8%AD%A6%E5%AE%98%E4%BF%B1%E6%A8%82%E9%83%A8_Police_Officers%27_Club_Chinese_restaurant_interior_Mar-2013.JPG/1280px-HK_Causeway_Bay_%E8%AD%A6%E5%AE%98%E4%BF%B1%E6%A8%82%E9%83%A8_Police_Officers%27_Club_Chinese_restaurant_interior_Mar-2013.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
       "width": 2048,
@@ -1904,7 +2140,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/b/bd/HK_Causeway_Bay_%E8%AD%A6%E5%AE%98%E4%BF%B1%E6%A8%82%E9%83%A8_Police_Officers%27_Club_Chinese_restaurant_interior_Mar-2013.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r083.jpg",
       "cuisine": "Chinese",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091399/twiggy-genie/restaurants/r083.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r083"
     },
     "R084": {
       "title": "Haveli - Punjabi Restaurant.jpg",
@@ -1920,7 +2158,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/d/d9/Haveli_-_Punjabi_Restaurant.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r084.jpg",
       "cuisine": "Biryani",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091398/twiggy-genie/restaurants/r084.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r084"
     },
     "R085": {
       "title": "Dhaba Estd. 1986 Delhi bar.jpg",
@@ -1936,7 +2176,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/b/b3/Dhaba_Estd._1986_Delhi_bar.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r085.jpg",
       "cuisine": "South Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091400/twiggy-genie/restaurants/r085.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r085"
     },
     "R086": {
       "title": "Cafeteria of the Indian museum, Kolkata 02.jpg",
@@ -1952,7 +2194,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/5/54/Cafeteria_of_the_Indian_museum%2C_Kolkata_02.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r086.jpg",
       "cuisine": "Healthy",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091399/twiggy-genie/restaurants/r086.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r086"
     },
     "R087": {
       "title": "A bakery, Pallikkunnu, Kannur.jpg",
@@ -1968,7 +2212,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/5/5e/A_bakery%2C_Pallikkunnu%2C_Kannur.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r087.jpg",
       "cuisine": "Desserts",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091400/twiggy-genie/restaurants/r087.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r087"
     },
     "R089": {
       "title": "Om Hotel, Jangpura, Delhi.jpg",
@@ -1984,7 +2230,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/7/79/Om_Hotel%2C_Jangpura%2C_Delhi.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r089.jpg",
       "cuisine": "North Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091402/twiggy-genie/restaurants/r089.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r089"
     },
     "R090": {
       "title": "Dhaba Estd. 1986 Delhi.jpg",
@@ -2000,7 +2248,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/8f/Dhaba_Estd._1986_Delhi.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r090.jpg",
       "cuisine": "South Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091402/twiggy-genie/restaurants/r090.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r090"
     },
     "R091": {
       "title": "HK Central City Hall lower block Chinese restaurant interior Oct-2012.jpg",
@@ -2016,7 +2266,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/c0/HK_Central_City_Hall_lower_block_Chinese_restaurant_interior_Oct-2012.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r091.jpg",
       "cuisine": "Chinese",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091401/twiggy-genie/restaurants/r091.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r091"
     },
     "R092": {
       "title": "Interior, Chinese Restaurant, S.F, from Robert N. Dennis collection of stereoscopic views.jpg",
@@ -2032,7 +2284,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/9/90/Interior%2C_Chinese_Restaurant%2C_S.F%2C_from_Robert_N._Dennis_collection_of_stereoscopic_views.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r092.jpg",
       "cuisine": "Chinese",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091402/twiggy-genie/restaurants/r092.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r092"
     },
     "R093": {
       "title": "Kolkata street food vendor.jpg",
@@ -2048,7 +2302,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/82/Kolkata_street_food_vendor.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r093.jpg",
       "cuisine": "Street Food",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091402/twiggy-genie/restaurants/r093.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r093"
     },
     "R094": {
       "title": "UIT Cafeteria at United Institute of Technology campus in Prayagraj.jpg",
@@ -2064,7 +2320,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/c2/UIT_Cafeteria_at_United_Institute_of_Technology_campus_in_Prayagraj.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r094.jpg",
       "cuisine": "Healthy",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091402/twiggy-genie/restaurants/r094.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r094"
     },
     "R095": {
       "title": "Bakery Kerala.jpg",
@@ -2080,7 +2338,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/80/Bakery_Kerala.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r095.jpg",
       "cuisine": "Desserts",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091406/twiggy-genie/restaurants/r095.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r095"
     },
     "R097": {
       "title": "Restaurant in Delhi, vegetarian.jpg",
@@ -2096,7 +2356,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/89/Restaurant_in_Delhi%2C_vegetarian.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r097.jpg",
       "cuisine": "North Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091404/twiggy-genie/restaurants/r097.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r097"
     },
     "R098": {
       "title": "Le Rosa Restaurant, 15 the cross, 6th sector, HSR layout, Bangalore- 560102, India.jpg",
@@ -2112,7 +2374,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/f/f5/Le_Rosa_Restaurant%2C_15_the_cross%2C_6th_sector%2C_HSR_layout%2C_Bangalore-_560102%2C_India.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r098.jpg",
       "cuisine": "South Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091404/twiggy-genie/restaurants/r098.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r098"
     },
     "R100": {
       "title": "Cafe Niloufer Hitech City Hyderabad Telangana 5.jpg",
@@ -2128,7 +2392,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/2/24/Cafe_Niloufer_Hitech_City_Hyderabad_Telangana_5.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r100.jpg",
       "cuisine": "Biryani",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091405/twiggy-genie/restaurants/r100.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r100"
     },
     "R101": {
       "title": "Kolkata Street Food-Kolkata - West Bengal - DSC 0002.jpg",
@@ -2144,7 +2410,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/d/d2/Kolkata_Street_Food-Kolkata_-_West_Bengal_-_DSC_0002.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r101.jpg",
       "cuisine": "Street Food",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091404/twiggy-genie/restaurants/r101.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r101"
     },
     "R102": {
       "title": "India-coffee-house-kolkata.jpg",
@@ -2160,7 +2428,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/f/fe/India-coffee-house-kolkata.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r102.jpg",
       "cuisine": "Healthy",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091404/twiggy-genie/restaurants/r102.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r102"
     },
     "R103": {
       "title": "Sri Krishna Bakery in Mysuru, July 2013.jpg",
@@ -2176,7 +2446,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/f/f1/Sri_Krishna_Bakery_in_Mysuru%2C_July_2013.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r103.jpg",
       "cuisine": "Desserts",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091406/twiggy-genie/restaurants/r103.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r103"
     },
     "R105": {
       "title": "Veg restaurant in Delhi.jpg",
@@ -2192,7 +2464,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/80/Veg_restaurant_in_Delhi.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r105.jpg",
       "cuisine": "North Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091410/twiggy-genie/restaurants/r105.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r105"
     },
     "R106": {
       "title": "Interior of a cafe near collage..jpg",
@@ -2208,7 +2482,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/7/7e/Interior_of_a_cafe_near_collage..jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r106.jpg",
       "cuisine": "Healthy",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091406/twiggy-genie/restaurants/r106.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r106"
     },
     "R107": {
       "title": "Interior, Hunan Manor Chinese restaurant.jpg",
@@ -2224,7 +2500,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/3/35/Interior%2C_Hunan_Manor_Chinese_restaurant.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r107.jpg",
       "cuisine": "Chinese",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091407/twiggy-genie/restaurants/r107.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r107"
     },
     "R108": {
       "title": "Cafe Niloufer Raidurg Hyderabad Telangana 2.jpg",
@@ -2240,7 +2518,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/2/28/Cafe_Niloufer_Raidurg_Hyderabad_Telangana_2.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r108.jpg",
       "cuisine": "Biryani",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091407/twiggy-genie/restaurants/r108.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r108"
     },
     "R109": {
       "title": "Puri Frying - Sun Yat-sen Street - Kolkata 2013-03-03 5312.JPG",
@@ -2256,7 +2536,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/9/9c/Puri_Frying_-_Sun_Yat-sen_Street_-_Kolkata_2013-03-03_5312.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r109.jpg",
       "cuisine": "Street Food",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091408/twiggy-genie/restaurants/r109.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r109"
     },
     "R110": {
       "title": "Eight-point Gallery Cafe, Kollam.jpg",
@@ -2272,7 +2554,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/6/61/Eight-point_Gallery_Cafe%2C_Kollam.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r110.jpg",
       "cuisine": "Healthy",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091409/twiggy-genie/restaurants/r110.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r110"
     },
     "R111": {
       "title": "India - Varanasi pastry shop - 0198.jpg",
@@ -2288,7 +2572,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/9/9d/India_-_Varanasi_pastry_shop_-_0198.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r111.jpg",
       "cuisine": "Desserts",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091410/twiggy-genie/restaurants/r111.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r111"
     },
     "R113": {
       "title": "Bhadait Misal, Karve Road, Pune.jpg",
@@ -2304,7 +2590,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/2/2f/Bhadait_Misal%2C_Karve_Road%2C_Pune.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r113.jpg",
       "cuisine": "North Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091411/twiggy-genie/restaurants/r113.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r113"
     },
     "R114": {
       "title": "Moghul Durbar restaurant, Bangalore.jpg",
@@ -2320,7 +2608,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/9/95/Moghul_Durbar_restaurant%2C_Bangalore.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r114.jpg",
       "cuisine": "South Indian",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091409/twiggy-genie/restaurants/r114.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r114"
     },
     "R115": {
       "title": "Interior decoration of a chinese restaurant in Dhaka.jpeg",
@@ -2336,10 +2626,12 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/d/d3/Interior_decoration_of_a_chinese_restaurant_in_Dhaka.jpeg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r115.jpg",
       "cuisine": "Chinese",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091411/twiggy-genie/restaurants/r115.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r115"
     },
     "R116": {
-      "title": "Café Niloufer, Hyderabad.jpg",
+      "title": "Caf\u00e9 Niloufer, Hyderabad.jpg",
       "page_url": "https://commons.wikimedia.org/wiki/File:Caf%C3%A9_Niloufer,_Hyderabad.jpg",
       "download_url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c9/Caf%C3%A9_Niloufer%2C_Hyderabad.jpg/1280px-Caf%C3%A9_Niloufer%2C_Hyderabad.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
       "width": 1728,
@@ -2352,7 +2644,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/c9/Caf%C3%A9_Niloufer%2C_Hyderabad.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r116.jpg",
       "cuisine": "Biryani",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091413/twiggy-genie/restaurants/r116.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r116"
     },
     "R117": {
       "title": "Puri Vendors - Sun Yat-sen Street - Kolkata 2013-03-03 5311.JPG",
@@ -2368,7 +2662,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/f/fe/Puri_Vendors_-_Sun_Yat-sen_Street_-_Kolkata_2013-03-03_5311.JPG?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r117.jpg",
       "cuisine": "Street Food",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091412/twiggy-genie/restaurants/r117.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r117"
     },
     "R118": {
       "title": "The Palace Cafe, City Palace complex, Jaipur.jpg",
@@ -2379,12 +2675,14 @@
       "mime": "image/jpeg",
       "licence": "CC BY-SA 2.0",
       "author": "Fernando Nunes from Cacau",
-      "query": "category:Cafés in India",
+      "query": "category:Caf\u00e9s in India",
       "credit": "Fernando Nunes from Cacau / Wikimedia Commons / CC BY-SA 2.0",
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/b/b4/The_Palace_Cafe%2C_City_Palace_complex%2C_Jaipur.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r118.jpg",
       "cuisine": "Healthy",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091413/twiggy-genie/restaurants/r118.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r118"
     },
     "R119": {
       "title": "Rajbhog from a sweet shop in Meerut, Uttar Pradesh, India.jpg",
@@ -2400,7 +2698,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/3/3a/Rajbhog_from_a_sweet_shop_in_Meerut%2C_Uttar_Pradesh%2C_India.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r119.jpg",
       "cuisine": "Desserts",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091414/twiggy-genie/restaurants/r119.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r119"
     },
     "R120": {
       "title": "Interior of Chinese restaurant, Kingston, Australian Capital Territory, December 2016.jpg",
@@ -2416,7 +2716,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/a/aa/Interior_of_Chinese_restaurant%2C_Kingston%2C_Australian_Capital_Territory%2C_December_2016.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r120.jpg",
       "cuisine": "Chinese",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091415/twiggy-genie/restaurants/r120.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r120"
     },
     "R015": {
       "title": "Club house cafe and restaurant in Fort Kochi Kerela india.jpg",
@@ -2432,7 +2734,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/9/90/Club_house_cafe_and_restaurant_in_Fort_Kochi_Kerela_india.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r015.jpg",
       "cuisine": "Seafood",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091417/twiggy-genie/restaurants/r015.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r015"
     },
     "R016": {
       "title": "Goa, early 2022 01, roadside restaurant and meals eatery at Taleigao.jpg",
@@ -2448,7 +2752,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/2/21/Goa%2C_early_2022_01%2C_roadside_restaurant_and_meals_eatery_at_Taleigao.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r016.jpg",
       "cuisine": "Seafood",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091415/twiggy-genie/restaurants/r016.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r016"
     },
     "R022": {
       "title": "Kerala Restaurant 15 Great Castle Street 2007-03-09.jpg",
@@ -2464,7 +2770,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/0/05/Kerala_Restaurant_15_Great_Castle_Street_2007-03-09.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r022.jpg",
       "cuisine": "Seafood",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091415/twiggy-genie/restaurants/r022.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r022"
     },
     "R024": {
       "title": "Staff in a kitchen restaurant, Goa.jpg",
@@ -2480,7 +2788,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/1/1f/Staff_in_a_kitchen_restaurant%2C_Goa.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r024.jpg",
       "cuisine": "Seafood",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091416/twiggy-genie/restaurants/r024.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r024"
     },
     "R032": {
       "title": "Working class restaurant and eatery in Margao, Salcete, South Goa, India.jpg",
@@ -2496,7 +2806,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/3/39/Working_class_restaurant_and_eatery_in_Margao%2C_Salcete%2C_South_Goa%2C_India.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r032.jpg",
       "cuisine": "Seafood",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091415/twiggy-genie/restaurants/r032.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r032"
     },
     "R040": {
       "title": "A view of the Morjim beach from the beachfront cafe.jpg",
@@ -2512,7 +2824,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/6/67/A_view_of_the_Morjim_beach_from_the_beachfront_cafe.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r040.jpg",
       "cuisine": "Seafood",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091416/twiggy-genie/restaurants/r040.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r040"
     },
     "R048": {
       "title": "Grand Rasoi Restaurant building at Mother Theresa Road in Mangalore.jpg",
@@ -2528,7 +2842,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/d/dc/Grand_Rasoi_Restaurant_building_at_Mother_Theresa_Road_in_Mangalore.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r048.jpg",
       "cuisine": "Seafood",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091418/twiggy-genie/restaurants/r048.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r048"
     },
     "R056": {
       "title": "A restaurant in Goa 3.jpg",
@@ -2544,7 +2860,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/1/1e/A_restaurant_in_Goa_3.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r056.jpg",
       "cuisine": "Seafood",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091418/twiggy-genie/restaurants/r056.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r056"
     },
     "R072": {
       "title": "A restaurant in Margao, Goa, heart of the city... 15.jpg",
@@ -2560,7 +2878,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/2/2f/A_restaurant_in_Margao%2C_Goa%2C_heart_of_the_city..._15.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r072.jpg",
       "cuisine": "Seafood",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091417/twiggy-genie/restaurants/r072.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r072"
     },
     "R080": {
       "title": "At a tiny Goan eating house, which serves daily working-class meals and is called a 'hotel'.jpg",
@@ -2576,7 +2896,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/89/At_a_tiny_Goan_eating_house%2C_which_serves_daily_working-class_meals_and_is_called_a_%27hotel%27.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r080.jpg",
       "cuisine": "Seafood",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091419/twiggy-genie/restaurants/r080.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r080"
     },
     "R088": {
       "title": "At a village restaurant in Goa, India. Sharada at Bambolim village. 6.jpg",
@@ -2592,7 +2914,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/f/f9/At_a_village_restaurant_in_Goa%2C_India._Sharada_at_Bambolim_village._6.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r088.jpg",
       "cuisine": "Seafood",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091418/twiggy-genie/restaurants/r088.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r088"
     },
     "R096": {
       "title": "At a village restaurant in Goa, India.jpg",
@@ -2608,7 +2932,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/8/88/At_a_village_restaurant_in_Goa%2C_India.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r096.jpg",
       "cuisine": "Seafood",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091419/twiggy-genie/restaurants/r096.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r096"
     },
     "R099": {
       "title": "Cafe in Calangute, Goa.jpg",
@@ -2624,7 +2950,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/7/71/Cafe_in_Calangute%2C_Goa.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r099.jpg",
       "cuisine": "Seafood",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091420/twiggy-genie/restaurants/r099.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r099"
     },
     "R104": {
       "title": "Calendar and deities at a modest restaurant in Margao, Goa, India.jpg",
@@ -2640,7 +2968,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/a/a2/Calendar_and_deities_at_a_modest_restaurant_in_Margao%2C_Goa%2C_India.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r104.jpg",
       "cuisine": "Seafood",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091419/twiggy-genie/restaurants/r104.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r104"
     },
     "R112": {
       "title": "Colva Marginal Road , Colva , Goa - panoramio.jpg",
@@ -2656,7 +2986,9 @@
       "original_url": "https://upload.wikimedia.org/wikipedia/commons/c/c4/Colva_Marginal_Road_%2C_Colva_%2C_Goa_-_panoramio.jpg?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original",
       "file": "images/restaurants/r112.jpg",
       "cuisine": "Seafood",
-      "source": "Wikimedia Commons"
+      "source": "Wikimedia Commons",
+      "cloudinary_url": "https://res.cloudinary.com/iche93pw/image/upload/v1798091421/twiggy-genie/restaurants/r112.jpg",
+      "cloudinary_public_id": "twiggy-genie/restaurants/r112"
     }
   },
   "generated_at": "2026-12-23T06:09:43.851371+00:00"

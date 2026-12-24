@@ -56,19 +56,26 @@ class Settings(BaseSettings):
     cloudinary_api_key: str = ""
     cloudinary_api_secret: str = ""
 
-    # --- Cloudflare AI Gateway (agent + Mem0 LLM/embedder) ---
+    # --- Cloudflare AI Gateway (primary LLM chat & memory extraction) ---
     cloudflare_account_id: str = ""
     cloudflare_gateway_id: str = "twiggy-genie"
     cloudflare_api_token: str = ""
     cloudflare_model_alias: str = "custom/twiggy-genie"
-    cloudflare_embed_model: str = "text-embedding-3-small"
     ai_max_tokens: int = 2048
     ai_temperature: float = 0.0
 
-    # --- long-term memory (open-source Mem0 + pgvector) ---
+    # --- Gemini direct fallback (LLM chat & extraction only) ---
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+
+    # --- Jina AI (embeddings only) ---
+    jina_embeddings_api_key: str = ""
+    jina_embed_model: str = "jina-embeddings-v3"
+    jina_embed_base_url: str = "https://api.jina.ai/v1"
+
+    # --- long-term memory (open-source Mem0 + pgvector + Postgres history) ---
     mem0_collection_name: str = "twiggy_memories"
-    mem0_embedding_dims: int = 1536
-    mem0_history_db_path: str = "/data/mem0/history.db"
+    mem0_embedding_dims: int = 1024
 
     @property
     def direct_database_url(self) -> str:

@@ -1,7 +1,7 @@
-"""Swappable long-term memory layer backed by open-source Mem0 + pgvector.
+"""Swappable long-term memory layer backed by open-source Mem0 + pgvector + Postgres history.
 
 Exposes only recall(user_id, query) and remember(user_id, messages).
-Never uses Mem0's default in-memory/local-qdrant Memory().
+Never uses Mem0's default in-memory/local-qdrant Memory() or SQLite history on disk.
 Memory failures are always logged and never break the chat reply.
 """
 
@@ -10,11 +10,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import tempfile
 import threading
-from pathlib import Path
 from typing import Any
 
 from app.agent.llm import get_mem0_embedder_config, get_mem0_llm_config
+from app.agent.mem0_pg_history import PostgresHistoryManager
 from app.core.config import Settings, settings
 
 logger = logging.getLogger(__name__)
@@ -30,8 +31,11 @@ MEMORY_INSTRUCTIONS = (
 
 
 def build_mem0_config(*, cfg: Settings = settings) -> dict[str, Any]:
-    """Build explicit Mem0 config using pgvector + persistent history_db_path."""
-    history_path = Path(cfg.mem0_history_db_path)
+    """Build explicit Mem0 config using pgvector + Jina embeddings + Cloudflare/Gemini LLM.
+
+    history_db_path is set to ':memory:' solely to satisfy Memory.from_config(); it is
+    immediately closed and replaced with PostgresHistoryManager so no SQLite file is used.
+    """
     return {
         "vector_store": {
             "provider": "pgvector",
@@ -44,13 +48,13 @@ def build_mem0_config(*, cfg: Settings = settings) -> dict[str, Any]:
         },
         "llm": get_mem0_llm_config(cfg=cfg),
         "embedder": get_mem0_embedder_config(cfg=cfg),
-        "history_db_path": str(history_path),
+        "history_db_path": ":memory:",
         "custom_instructions": MEMORY_INSTRUCTIONS,
     }
 
 
 def _get_memory_client(*, cfg: Settings = settings) -> Any:
-    """Lazily initialize the singleton open-source Mem0 Memory client."""
+    """Lazily initialize the singleton open-source Mem0 Memory client backed by Postgres."""
     global _memory_client
     if _memory_client is not None:
         return _memory_client
@@ -59,16 +63,22 @@ def _get_memory_client(*, cfg: Settings = settings) -> Any:
         if _memory_client is not None:
             return _memory_client
 
-        # Ensure Mem0 does not try to write telemetry or create ~/.mem0 in read-only envs.
-        history_path = Path(cfg.mem0_history_db_path)
-        history_path.parent.mkdir(parents=True, exist_ok=True)
-        os.environ.setdefault("MEM0_DIR", str(history_path.parent))
+        # Keep Mem0 from touching ~/.mem0 or emitting telemetry.
+        os.environ.setdefault("MEM0_DIR", tempfile.gettempdir())
         os.environ.setdefault("MEM0_TELEMETRY", "false")
 
         from mem0 import Memory
 
         config = build_mem0_config(cfg=cfg)
-        _memory_client = Memory.from_config(config)
+        client = Memory.from_config(config)
+
+        # Swap out Mem0's throwaway in-memory SQLite handle for Supabase/Docker Postgres.
+        old_db = getattr(client, "db", None)
+        if old_db is not None and hasattr(old_db, "close"):
+            old_db.close()
+        client.db = PostgresHistoryManager(cfg.agent_database_url)
+
+        _memory_client = client
         return _memory_client
 
 

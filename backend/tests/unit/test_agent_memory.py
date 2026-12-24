@@ -1,4 +1,4 @@
-"""Unit tests for swappable Mem0 + pgvector memory layer."""
+"""Unit tests for swappable Mem0 + pgvector + Postgres-history memory layer."""
 
 from __future__ import annotations
 
@@ -41,25 +41,29 @@ class _FakeMemory:
         self.added.append((user_id, messages))
 
 
-def test_mem0_config_uses_pgvector_and_persistent_history_path() -> None:
+def test_mem0_config_uses_pgvector_jina_and_no_disk_sqlite() -> None:
     cfg = Settings(
+        _env_file=None,
         DATABASE_URL="postgresql+asyncpg://twiggy:pw@localhost:5433/twiggy_test",
         JWT_SECRET="test-secret",
         CLOUDFLARE_ACCOUNT_ID="acct123",
         CLOUDFLARE_GATEWAY_ID="twiggy-genie",
         CLOUDFLARE_API_TOKEN="cf-token",
+        JINA_EMBEDDINGS_API_KEY="jina-key",
         MEM0_COLLECTION_NAME="twiggy_memories",
-        MEM0_EMBEDDING_DIMS=1536,
-        MEM0_HISTORY_DB_PATH="/data/mem0/history.db",
+        MEM0_EMBEDDING_DIMS=1024,
     )  # type: ignore[call-arg]
     conf = build_mem0_config(cfg=cfg)
     assert conf["vector_store"]["provider"] == "pgvector"
     assert conf["vector_store"]["config"]["collection_name"] == "twiggy_memories"
+    assert conf["vector_store"]["config"]["embedding_model_dims"] == 1024
     assert conf["vector_store"]["config"]["connection_string"] == (
         "postgresql://twiggy:pw@localhost:5433/twiggy_test"
     )
     assert conf["vector_store"]["config"]["hnsw"] is True
-    assert conf["history_db_path"] == "/data/mem0/history.db"
+    assert conf["embedder"]["config"]["openai_base_url"] == "https://api.jina.ai/v1"
+    # Throwaway ':memory:' handle is replaced with PostgresHistoryManager at init time.
+    assert conf["history_db_path"] == ":memory:"
 
 
 async def test_recall_and_remember_key_by_user_id() -> None:

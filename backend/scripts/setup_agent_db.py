@@ -18,6 +18,12 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg import sql
 from psycopg_pool import AsyncConnectionPool
 
+from app.agent.mem0_pg_history import (
+    HISTORY_INDEX_DDL,
+    HISTORY_TABLE_DDL,
+    MESSAGES_INDEX_DDL,
+    MESSAGES_TABLE_DDL,
+)
 from app.core.config import settings
 
 
@@ -100,11 +106,18 @@ async def setup_agent_database(
         saver = AsyncPostgresSaver(pool)
         await saver.setup()
 
-        # 2. Ensure Mem0 pgvector collection table and indexes match mem0ai 2.2.1.
+        # 2. Ensure Mem0 pgvector collection table, indexes, and Postgres history tables exist.
         async with pool.connection() as conn:
             async with conn.cursor() as cur:
                 for stmt in _mem0_ddl_statements(col_name, dims):
                     await cur.execute(stmt)
+                for raw_ddl in (
+                    HISTORY_TABLE_DDL,
+                    HISTORY_INDEX_DDL,
+                    MESSAGES_TABLE_DDL,
+                    MESSAGES_INDEX_DDL,
+                ):
+                    await cur.execute(raw_ddl)
 
             # 3. Enable RLS on EVERY table in public (app + LangGraph + Mem0).
             rls_tables = await enable_rls_on_public_tables(conn)

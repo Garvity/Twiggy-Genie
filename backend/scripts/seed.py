@@ -45,14 +45,13 @@ def parse_open_hours(raw: str) -> tuple[time | None, time | None]:
     return time(sh, sm), time(eh, em)
 
 
-def _pick_image_info(entry: dict[str, Any] | None) -> tuple[str | None, str | None]:
+def _pick_image_url(entry: dict[str, Any] | None) -> str | None:
     if not entry:
-        return None, None
+        return None
     url = entry.get("cloudinary_url") or entry.get("url") or entry.get("download_url")
-    credit = entry.get("credit")
-    if isinstance(url, str) and not url.startswith(("http://", "https://")):
-        url = None
-    return url, credit
+    if isinstance(url, str) and url.startswith(("http://", "https://")):
+        return url
+    return None
 
 
 def load_images_manifest(data_dir: Path = DATA_DIR) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -77,7 +76,7 @@ def build_restaurant_rows(data_dir: Path = DATA_DIR) -> list[dict[str, Any]]:
             cuisine=r["cuisine"],
             city=r["city"],
         )
-        image_url, image_credit = _pick_image_info(restaurant_images.get(r["id"]))
+        image_url = _pick_image_url(restaurant_images.get(r["id"]))
         rows.append(
             {
                 "id": r["id"],
@@ -96,7 +95,8 @@ def build_restaurant_rows(data_dir: Path = DATA_DIR) -> list[dict[str, Any]]:
                 "description_clean": sanitized.clean_text,
                 "injection_flagged": sanitized.flagged,
                 "image_url": image_url,
-                "image_credit": image_credit,
+                # Credits are intentionally ignored and never written to the database.
+                "image_credit": None,
             }
         )
     return rows
@@ -112,7 +112,7 @@ def build_dish_rows(data_dir: Path = DATA_DIR) -> list[dict[str, Any]]:
     for d in raw_list:
         base_name, variant = parse_dish_variant(d["name"])
         image_entry = dish_images.get(base_name) or dish_images.get(d["name"])
-        image_url, image_credit = _pick_image_info(image_entry)
+        image_url = _pick_image_url(image_entry)
         rows.append(
             {
                 "id": d["id"],
@@ -129,7 +129,8 @@ def build_dish_rows(data_dir: Path = DATA_DIR) -> list[dict[str, Any]]:
                 "rating": float(d["rating"]),
                 "available": True,
                 "image_url": image_url,
-                "image_credit": image_credit,
+                # Credits are intentionally ignored and never written to the database.
+                "image_credit": None,
             }
         )
     return rows

@@ -10,7 +10,6 @@ services:
       - "5433:5432"
     volumes:
       - twiggy_pg_test:/var/lib/postgresql/data
-      - twiggy_mem0_data:/data/mem0
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U twiggy -d twiggy_test"]
       interval: 5s
@@ -19,4 +18,3 @@ services:
 
 volumes:
   twiggy_pg_test:
-  twiggy_mem0_data:
