@@ -1,0 +1,286 @@
+/**
+ * TypeScript mirrors of backend/app/schemas/*.py and SSE event payloads.
+ * Money fields from REST are always integer paise (`*_paise`).
+ */
+
+export type DietLiteral = "veg" | "jain" | "eggetarian" | "nonveg";
+
+export interface ErrorDetail {
+  code: string;
+  message: string;
+  details: Record<string, unknown>;
+}
+
+export interface ErrorEnvelope {
+  error: ErrorDetail;
+}
+
+export interface TokenResponse {
+  token: string;
+  token_type: string;
+  user_id: string;
+  is_new_user: boolean;
+}
+
+export interface EvalTokenRequest {
+  diet: DietLiteral;
+  allergens: string[];
+  city: string;
+  budget: number;
+  address?: string;
+  name?: string;
+}
+
+export interface EvalTokenResponse {
+  token: string;
+}
+
+export interface ProfileOut {
+  id: string;
+  email: string | null;
+  name: string;
+  city: string;
+  address: string | null;
+  lat: number | null;
+  lng: number | null;
+  diet: DietLiteral;
+  allergens: string[];
+  default_budget_paise: number;
+  is_eval: boolean;
+}
+
+export interface ProfileUpdate {
+  name?: string;
+  city?: string;
+  address?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  diet?: DietLiteral;
+  allergens?: string[];
+  default_budget_paise?: number;
+}
+
+export interface DishOut {
+  id: string;
+  restaurant_id: string;
+  name: string;
+  base_name: string;
+  variant: string | null;
+  diet_class: string;
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  price_paise: number;
+  prep_minutes: number;
+  rating: number;
+  available: boolean;
+  image_url: string | null;
+}
+
+export interface RestaurantSummary {
+  id: string;
+  name: string;
+  city: string;
+  cuisine: string;
+  lat: number;
+  lng: number;
+  rating: number;
+  open_hours: string;
+  is_open: boolean;
+  price_band: number;
+  distance_km: number | null;
+  eta_minutes: number | null;
+  image_url: string | null;
+}
+
+export interface RestaurantSearchResult {
+  restaurant: RestaurantSummary;
+  matching_dishes: DishOut[];
+  hidden_for_safety: number;
+}
+
+export interface RestaurantSearchResponse {
+  city: string | null;
+  total: number;
+  results: RestaurantSearchResult[];
+}
+
+export interface RestaurantSearchParams {
+  city?: string;
+  q?: string;
+  cuisine?: string;
+  max_price_paise?: number;
+  min_rating?: number;
+  max_eta_minutes?: number;
+  min_spice?: number;
+  max_spice?: number;
+  veg_only?: boolean;
+  jain_only?: boolean;
+  open_only?: boolean;
+  limit?: number;
+}
+
+export interface MenuOut {
+  restaurant: RestaurantSummary;
+  dishes: DishOut[];
+  hidden_for_safety: number;
+}
+
+export interface CartAddRequest {
+  dish_id: string;
+  qty?: number;
+  mode?: "add" | "set";
+  replace_cart?: boolean;
+}
+
+export interface CartLineOut {
+  dish_id: string;
+  name: string;
+  diet_class: string;
+  jain_friendly: boolean;
+  allergens: string[];
+  unit_price_paise: number;
+  qty: number;
+  line_total_paise: number;
+  prep_minutes: number;
+  available: boolean;
+  image_url: string | null;
+}
+
+export interface CartOut {
+  cart_id: string | null;
+  restaurant_id: string | null;
+  restaurant_name: string | null;
+  restaurant_is_open: boolean | null;
+  items: CartLineOut[];
+  item_count: number;
+  subtotal_paise: number;
+  delivery_fee_paise: number;
+  discount_paise: number;
+  total_paise: number;
+  eta_minutes: number | null;
+  exceeds_budget: boolean;
+  requires_high_value_ack: boolean;
+  warnings: string[];
+}
+
+export interface OrderPreviewOut {
+  confirmation_id: string;
+  cart_id: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  items: CartLineOut[];
+  subtotal_paise: number;
+  delivery_fee_paise: number;
+  discount_paise: number;
+  total_paise: number;
+  eta_minutes: number;
+  address_snapshot: {
+    address?: string | null;
+    lat?: number | null;
+    lng?: number | null;
+    city?: string | null;
+  };
+  requires_ack: boolean;
+  exceeds_budget: boolean;
+  warnings: string[];
+  expires_at: string;
+}
+
+export interface PlaceOrderRequest {
+  confirmation_id: string;
+  ack_high_value?: boolean;
+  idempotency_key?: string;
+}
+
+export interface OrderItemOut {
+  dish_id: string;
+  name: string;
+  unit_price_paise: number;
+  qty: number;
+  line_total_paise: number;
+}
+
+export interface OrderEventOut {
+  status: string;
+  at: string;
+}
+
+export interface OrderOut {
+  id: string;
+  restaurant_id: string;
+  restaurant_name: string | null;
+  confirmation_id: string;
+  status: string;
+  subtotal_paise: number;
+  delivery_fee_paise: number;
+  discount_paise: number;
+  total_paise: number;
+  eta_minutes: number;
+  address_snapshot: {
+    address?: string | null;
+    lat?: number | null;
+    lng?: number | null;
+    city?: string | null;
+  };
+  placed_at: string;
+  cancelled_at: string | null;
+  items: OrderItemOut[];
+  events: OrderEventOut[];
+}
+
+export interface CancelOrderOut {
+  id: string;
+  status: string;
+  cancelled_at: string;
+  message: string;
+}
+
+export interface ChatRequest {
+  thread_id?: string;
+  message?: string;
+  approve?: boolean;
+  ack_high_value?: boolean;
+}
+
+export type ChatEventName =
+  | "text"
+  | "tool_call"
+  | "tool_result"
+  | "preview"
+  | "done"
+  | "error";
+
+export interface McpPreviewPayload {
+  confirmation_id?: string;
+  restaurant_id?: string;
+  restaurant_name?: string;
+  items?: Array<{
+    dish_id: string;
+    name: string;
+    qty: number;
+    unit_price_inr?: number;
+    line_total_inr?: number;
+  }>;
+  subtotal_inr?: number;
+  delivery_fee_inr?: number;
+  discount_inr?: number;
+  total_inr?: number;
+  eta_minutes?: number;
+  requires_ack?: boolean;
+  exceeds_budget?: boolean;
+  warnings?: string[];
+  expires_at?: string;
+}
+
+export interface ChatPreviewEventData {
+  thread_id: string;
+  approval_required?: boolean;
+  payload?: {
+    type?: string;
+    tool?: string;
+    args?: Record<string, unknown>;
+    message?: string;
+  };
+  preview?: McpPreviewPayload;
+}

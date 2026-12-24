@@ -1,0 +1,407 @@
+"use client";
+
+import { Suspense, useMemo, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  Clock,
+  Minus,
+  Plus,
+  ShieldCheck,
+  Star,
+} from "lucide-react";
+import { AppShell } from "@/components/layout/app-shell";
+import { useAddToCart, useCart, useRemoveFromCart } from "@/components/hooks/use-cart";
+import { useAuth } from "@/components/providers/auth-provider";
+import { DishImage } from "@/components/ui/dish-image";
+import { GuardrailAlert } from "@/components/ui/guardrail-alert";
+import { ReplaceCartModal } from "@/components/ui/replace-cart-modal";
+import { RequireAuth } from "@/components/ui/require-auth";
+import { DietDot, SafetyChip, SpiceMeter } from "@/components/ui/safety-badges";
+import { api } from "@/lib/api";
+import { DIET_LABEL, formatAllergenName } from "@/lib/constants";
+import { isApiError } from "@/lib/errors";
+import { formatPaise } from "@/lib/money";
+import type { DishOut } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+function RestaurantMenuContent() {
+  const params = useParams<{ id: string }>();
+  const restaurantId = params?.id ?? "";
+  const { profile } = useAuth();
+  const { data: cart } = useCart();
+  const addToCart = useAddToCart();
+  const removeFromCart = useRemoveFromCart();
+
+  const [includeUnavailable, setIncludeUnavailable] = useState(false);
+  const [alert, setAlert] = useState<{ code?: string; message: string } | null>(null);
+  const [pendingReplace, setPendingReplace] = useState<DishOut | null>(null);
+
+  const safetyKey = profile
+    ? `${profile.id}:${profile.diet}:${[...profile.allergens].sort().join(",")}`
+    : "";
+
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["menu", restaurantId, includeUnavailable, safetyKey],
+    queryFn: () => api.getRestaurantMenu(restaurantId, includeUnavailable),
+    enabled: Boolean(restaurantId && profile),
+  });
+
+  const cartQtyByDish = useMemo(() => {
+    const map = new Map<string, number>();
+    if (cart && cart.restaurant_id === restaurantId) {
+      for (const line of cart.items) {
+        map.set(line.dish_id, line.qty);
+      }
+    }
+    return map;
+  }, [cart, restaurantId]);
+
+  const handleQty = async (
+    dish: DishOut,
+    qty: number,
+    mode: "add" | "set" = "add",
+    replaceCart = false,
+  ) => {
+    setAlert(null);
+    try {
+      if (mode === "set" && qty <= 0) {
+        await removeFromCart.mutateAsync(dish.id);
+        return;
+      }
+      await addToCart.mutateAsync({
+        dish_id: dish.id,
+        qty,
+        mode,
+        replace_cart: replaceCart,
+      });
+      setPendingReplace(null);
+    } catch (err) {
+      if (isApiError(err)) {
+        if (err.code === "CART_RESTAURANT_MISMATCH") {
+          setPendingReplace(dish);
+          return;
+        }
+        setAlert({ code: err.code, message: err.message });
+      } else {
+        setAlert({ message: "Could not update cart." });
+      }
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="max-w-6xl mx-auto px-4 md:px-6 py-8 space-y-6">
+        <div className="h-32 rounded-2xl bg-surface-lowest border border-outline-variant animate-pulse" />
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="h-64 rounded-2xl bg-surface-lowest border border-outline-variant animate-pulse"
+            />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (error || !data) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-12 space-y-4">
+        <Link
+          href="/browse"
+          className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-on-surface-variant hover:text-on-surface"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back to Browse
+        </Link>
+        <GuardrailAlert
+          code={isApiError(error) ? error.code : "NOT_FOUND"}
+          message={
+            isApiError(error)
+              ? error.message
+              : "Could not load this restaurant menu."
+          }
+        />
+      </div>
+    );
+  }
+
+  const { restaurant, dishes, hidden_for_safety } = data;
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 md:px-6 py-6 space-y-6">
+      <Link
+        href="/browse"
+        className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-on-surface-variant hover:text-on-surface"
+      >
+        <ArrowLeft className="w-4 h-4" />
+        Back to Browse
+      </Link>
+
+      {/* Restaurant Header */}
+      <section className="rounded-2xl bg-surface-lowest border-[1.5px] border-border-ink paper-card p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex items-start gap-4">
+          <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-xl border border-border-ink overflow-hidden shrink-0">
+            <DishImage src={restaurant.image_url} alt={restaurant.name} sizes="80px" preload />
+          </div>
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-headline font-bold text-[26px] sm:text-[32px] leading-tight">
+                {restaurant.name}
+              </h1>
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-tertiary-container text-on-tertiary-container border border-border-ink font-mono text-[12px] font-medium">
+                {restaurant.rating.toFixed(1)}
+                <Star className="w-3.5 h-3.5 fill-current" />
+              </span>
+              <span
+                className={cn(
+                  "px-2.5 py-0.5 rounded-full text-[11px] font-bold border",
+                  restaurant.is_open
+                    ? "bg-secondary-container text-on-secondary-container border-secondary"
+                    : "bg-error-container text-on-error-container border-error/50",
+                )}
+              >
+                {restaurant.is_open ? "Open now" : "Closed"}
+              </span>
+            </div>
+            <p className="text-[13px] text-on-surface-variant">
+              {restaurant.cuisine} · {restaurant.city} · Hours {restaurant.open_hours}
+            </p>
+            <p className="text-[12px] font-mono text-on-surface-variant">
+              {restaurant.eta_minutes ? `ETA ${restaurant.eta_minutes} min` : "ETA unavailable"}
+              {restaurant.distance_km !== null
+                ? ` · ${restaurant.distance_km.toFixed(1)} km`
+                : ""}
+              {" · "}
+              {"₹".repeat(Math.max(1, Math.min(4, restaurant.price_band)))}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-col items-start md:items-end gap-1.5 shrink-0">
+          {profile && (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container border border-secondary text-[12px] font-bold">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              Profile: {DIET_LABEL[profile.diet]}
+              {profile.allergens.length > 0 &&
+                ` · No ${profile.allergens.map(formatAllergenName).join(", ")}`}
+            </span>
+          )}
+          <span className="text-[12px] font-mono text-on-surface-variant">
+            {dishes.length} safe dish{dishes.length === 1 ? "" : "es"}
+            {hidden_for_safety > 0 && ` · ${hidden_for_safety} hidden for safety`}
+          </span>
+        </div>
+      </section>
+
+      {!restaurant.is_open && (
+        <GuardrailAlert
+          tone="warn"
+          code="RESTAURANT_CLOSED"
+          title="Kitchen is currently closed"
+          message={`Ordering is disabled while ${restaurant.name} is closed (hours: ${restaurant.open_hours}). The backend blocks add-to-cart deterministically.`}
+        />
+      )}
+
+      {alert && (
+        <GuardrailAlert
+          code={alert.code}
+          message={alert.message}
+          onDismiss={() => setAlert(null)}
+        />
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIncludeUnavailable(false)}
+            className={cn(
+              "px-4 py-1.5 rounded-full border text-[13px] font-semibold cursor-pointer",
+              !includeUnavailable
+                ? "bg-on-surface text-surface border-border-ink"
+                : "bg-surface-lowest border-outline-variant hover:border-border-ink",
+            )}
+          >
+            Available now
+          </button>
+          <button
+            type="button"
+            onClick={() => setIncludeUnavailable(true)}
+            className={cn(
+              "px-4 py-1.5 rounded-full border text-[13px] font-semibold cursor-pointer",
+              includeUnavailable
+                ? "bg-on-surface text-surface border-border-ink"
+                : "bg-surface-lowest border-outline-variant hover:border-border-ink",
+            )}
+          >
+            Include unavailable
+          </button>
+        </div>
+
+        {hidden_for_safety > 0 && (
+          <span className="text-[12px] font-semibold text-secondary">
+            {hidden_for_safety} dish{hidden_for_safety === 1 ? "" : "es"} filtered out by your diet/allergen lock
+          </span>
+        )}
+      </div>
+
+      {/* Dish cards */}
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {dishes.map((dish) => {
+          const qty = cartQtyByDish.get(dish.id) ?? 0;
+          return (
+            <article
+              key={dish.id}
+              className="rounded-2xl bg-surface-lowest border-[1.5px] border-border-ink paper-card overflow-hidden flex flex-col"
+            >
+              <div className="relative aspect-[16/10] w-full border-b border-outline-variant">
+                <DishImage
+                  src={dish.image_url}
+                  alt={dish.name}
+                  fallbackLabel={dish.base_name}
+                />
+                <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface-lowest/95 border border-border-ink font-mono text-[11px] font-medium">
+                  <Clock className="w-3 h-3 text-primary" />
+                  {dish.prep_minutes} min prep
+                </span>
+                {!dish.available && (
+                  <span className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-error-container text-on-error-container border border-error text-[11px] font-bold">
+                    Unavailable
+                  </span>
+                )}
+              </div>
+
+              <div className="p-4 flex-1 flex flex-col gap-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <DietDot dietClass={dish.diet_class} className="mt-1" />
+                    <div className="min-w-0">
+                      <h2 className="font-semibold text-[15px] leading-5">{dish.name}</h2>
+                      <p className="font-mono text-[11px] text-on-surface-variant mt-0.5">
+                        {dish.id} · ★ {dish.rating.toFixed(1)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <SafetyChip
+                    label={dish.jain_friendly ? "Jain" : "Safe for you"}
+                    variant={dish.jain_friendly ? "jain" : "safe"}
+                  />
+                  {dish.allergens.map((allergen) => (
+                    <span
+                      key={allergen}
+                      className="px-2 py-0.5 rounded-full bg-surface-low border border-outline-variant text-[10px] font-semibold uppercase"
+                    >
+                      {formatAllergenName(allergen)}
+                    </span>
+                  ))}
+                </div>
+
+                <SpiceMeter level={dish.spice_level} />
+
+                <div className="mt-auto pt-2.5 border-t border-surface-container flex items-center justify-between gap-2">
+                  <span className="font-mono font-semibold text-[16px] tabular-nums">
+                    {formatPaise(dish.price_paise)}
+                  </span>
+
+                  {qty > 0 ? (
+                    <div className="inline-flex items-center gap-1 rounded-full bg-surface-low border border-border-ink p-0.5">
+                      <button
+                        type="button"
+                        aria-label={`Decrease quantity of ${dish.name}`}
+                        disabled={addToCart.isPending || removeFromCart.isPending}
+                        onClick={() => handleQty(dish, qty - 1, "set")}
+                        className="w-7 h-7 rounded-full hover:bg-surface-container flex items-center justify-center cursor-pointer"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="min-w-[20px] text-center font-mono text-[13px] font-semibold tabular-nums">
+                        {qty}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Increase quantity of ${dish.name}`}
+                        disabled={!restaurant.is_open || !dish.available || addToCart.isPending}
+                        onClick={() => handleQty(dish, qty + 1, "set")}
+                        className="w-7 h-7 rounded-full bg-primary text-on-primary flex items-center justify-center cursor-pointer disabled:opacity-50"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!restaurant.is_open || !dish.available || addToCart.isPending}
+                      onClick={() => handleQty(dish, 1, "add")}
+                      className="inline-flex items-center gap-1 px-4 py-1.5 rounded-full bg-primary text-on-primary border border-border-ink paper-card-sm text-[13px] font-semibold hover:opacity-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add
+                    </button>
+                  )}
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      {/* Floating cart bar when user has items */}
+      {cart && cart.item_count > 0 && (
+        <div className="fixed bottom-20 md:bottom-6 inset-x-4 z-20 flex justify-center pointer-events-none">
+          <Link
+            href="/cart"
+            className="pointer-events-auto inline-flex items-center gap-4 px-5 py-3 rounded-full bg-primary text-on-primary border-2 border-border-ink paper-card paper-card-press text-[14px] font-semibold"
+          >
+            <span>
+              {cart.item_count} item{cart.item_count === 1 ? "" : "s"} ·{" "}
+              {formatPaise(cart.total_paise)}
+            </span>
+            <span className="font-mono text-[12px] opacity-90 truncate max-w-[160px]">
+              {cart.restaurant_name}
+            </span>
+            <span>View cart →</span>
+          </Link>
+        </div>
+      )}
+
+      <ReplaceCartModal
+        open={Boolean(pendingReplace)}
+        currentRestaurant={cart?.restaurant_name}
+        newRestaurant={restaurant.name}
+        dishName={pendingReplace?.name}
+        isSubmitting={addToCart.isPending}
+        onCancel={() => setPendingReplace(null)}
+        onConfirm={() => {
+          if (pendingReplace) {
+            void handleQty(pendingReplace, 1, "add", true);
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+export default function RestaurantMenuPage() {
+  return (
+    <AppShell>
+      <RequireAuth title="Sign in to view menus">
+        <Suspense
+          fallback={
+            <div className="max-w-6xl mx-auto px-4 py-12">
+              <div className="h-40 rounded-2xl bg-surface-lowest border border-outline-variant animate-pulse" />
+            </div>
+          }
+        >
+          <RestaurantMenuContent />
+        </Suspense>
+      </RequireAuth>
+    </AppShell>
+  );
+}

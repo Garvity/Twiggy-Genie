@@ -1,0 +1,197 @@
+import { parseErrorEnvelope, ApiError } from "./errors";
+import type {
+  CancelOrderOut,
+  CartAddRequest,
+  CartOut,
+  EvalTokenRequest,
+  EvalTokenResponse,
+  MenuOut,
+  OrderOut,
+  OrderPreviewOut,
+  PlaceOrderRequest,
+  ProfileOut,
+  ProfileUpdate,
+  RestaurantSearchParams,
+  RestaurantSearchResponse,
+  TokenResponse,
+} from "./types";
+
+const TOKEN_STORAGE_KEY = "twiggy_jwt";
+
+export function getBackendUrl(): string {
+  const raw = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
+  return raw.replace(/\/+$/, "");
+}
+
+export function getStoredToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredToken(token: string | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (token) {
+      window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } else {
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors (private browsing / quota).
+  }
+}
+
+interface RequestOptions extends Omit<RequestInit, "body"> {
+  body?: unknown;
+  token?: string | null;
+  skipAuth?: boolean;
+}
+
+async function requestJson<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { body, token, skipAuth = false, headers: customHeaders, ...rest } = options;
+  const headers = new Headers(customHeaders);
+
+  if (body !== undefined && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  if (!skipAuth) {
+    const jwt = token ?? getStoredToken();
+    if (jwt) {
+      headers.set("Authorization", `Bearer ${jwt}`);
+    }
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${getBackendUrl()}${path}`, {
+      ...rest,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      cache: "no-store",
+    });
+  } catch {
+    throw new ApiError(
+      0,
+      "NETWORK_ERROR",
+      `Cannot reach the Twiggy API at ${getBackendUrl()}. Is the FastAPI backend running?`,
+    );
+  }
+
+  const contentType = response.headers.get("content-type") ?? "";
+  let parsed: unknown = null;
+  if (contentType.includes("application/json")) {
+    parsed = await response.json().catch(() => null);
+  }
+
+  if (!response.ok) {
+    throw parseErrorEnvelope(
+      response.status,
+      parsed,
+      `Request failed with status ${response.status}`,
+    );
+  }
+
+  return parsed as T;
+}
+
+export const api = {
+  exchangeFirebaseToken(idToken: string) {
+    return requestJson<TokenResponse>("/api/auth/firebase", {
+      method: "POST",
+      body: { id_token: idToken },
+      skipAuth: true,
+    });
+  },
+
+  mintEvalToken(payload: EvalTokenRequest) {
+    return requestJson<EvalTokenResponse>("/api/eval/token", {
+      method: "POST",
+      body: payload,
+      skipAuth: true,
+    });
+  },
+
+  getProfile(token?: string | null) {
+    return requestJson<ProfileOut>("/api/profile", { token });
+  },
+
+  updateProfile(payload: ProfileUpdate) {
+    return requestJson<ProfileOut>("/api/profile", {
+      method: "PATCH",
+      body: payload,
+    });
+  },
+
+  searchRestaurants(params: RestaurantSearchParams = {}) {
+    const search = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value === undefined || value === null || value === "" || value === false) return;
+      search.set(key, String(value));
+    });
+    const qs = search.toString();
+    return requestJson<RestaurantSearchResponse>(`/api/restaurants${qs ? `?${qs}` : ""}`);
+  },
+
+  getRestaurantMenu(restaurantId: string, includeUnavailable = false) {
+    const qs = includeUnavailable ? "?include_unavailable=true" : "";
+    return requestJson<MenuOut>(
+      `/api/restaurants/${encodeURIComponent(restaurantId)}/menu${qs}`,
+    );
+  },
+
+  getCart() {
+    return requestJson<CartOut>("/api/cart");
+  },
+
+  addCartItem(payload: CartAddRequest) {
+    return requestJson<CartOut>("/api/cart/items", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  removeCartItem(dishId: string) {
+    return requestJson<CartOut>(`/api/cart/items/${encodeURIComponent(dishId)}`, {
+      method: "DELETE",
+    });
+  },
+
+  clearCart() {
+    return requestJson<CartOut>("/api/cart", {
+      method: "DELETE",
+    });
+  },
+
+  previewOrder() {
+    return requestJson<OrderPreviewOut>("/api/orders/preview", {
+      method: "POST",
+    });
+  },
+
+  placeOrder(payload: PlaceOrderRequest) {
+    return requestJson<OrderOut>("/api/orders", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  listOrders(limit = 30) {
+    return requestJson<OrderOut[]>(`/api/orders?limit=${limit}`);
+  },
+
+  getOrder(orderId: string, signal?: AbortSignal) {
+    return requestJson<OrderOut>(`/api/orders/${encodeURIComponent(orderId)}`, { signal });
+  },
+
+  cancelOrder(orderId: string) {
+    return requestJson<CancelOrderOut>(
+      `/api/orders/${encodeURIComponent(orderId)}/cancel`,
+      { method: "POST" },
+    );
+  },
+};
