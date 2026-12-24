@@ -27,7 +27,7 @@ def _make_settings(**overrides: object) -> Settings:
         "CLOUDFLARE_API_TOKEN": "cf-token",
         "CLOUDFLARE_MODEL_ALIAS": "custom/twiggy-genie",
         "GEMINI_API_KEY": "",
-        "GEMINI_MODEL": "gemini-2.5-flash",
+        "GEMINI_MODEL": "gemini-3.5-flash-lite",
         "JINA_EMBEDDINGS_API_KEY": "jina-key",
         "JINA_EMBED_MODEL": "jina-embeddings-v3",
         "JINA_EMBED_BASE_URL": "https://api.jina.ai/v1",
@@ -82,12 +82,12 @@ def test_model_factory_uses_gemini_for_llm_only_while_embedder_stays_jina() -> N
     cfg = _make_settings(CLOUDFLARE_API_TOKEN="", GEMINI_API_KEY="gem-key")
     model = get_chat_model(cfg=cfg)
     assert isinstance(model, ChatGoogleGenerativeAI)
-    assert model.model == "gemini-2.5-flash"
+    assert model.model == "gemini-3.5-flash-lite"
 
     llm_cfg = get_mem0_llm_config(cfg=cfg)
     embed_cfg = get_mem0_embedder_config(cfg=cfg)
     assert llm_cfg["provider"] == "gemini"
-    assert llm_cfg["config"]["model"] == "gemini-2.5-flash"
+    assert llm_cfg["config"]["model"] == "gemini-3.5-flash-lite"
     # Embeddings MUST remain Jina-only even when LLM falls back to Gemini.
     assert embed_cfg["config"]["openai_base_url"] == "https://api.jina.ai/v1"
     assert embed_cfg["config"]["model"] == "jina-embeddings-v3"

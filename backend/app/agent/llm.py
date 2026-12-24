@@ -38,6 +38,8 @@ def get_primary_chat_model(
     temperature: float | None = None,
     max_tokens: int | None = None,
     streaming: bool = True,
+    timeout: float = 15.0,
+    max_retries: int = 0,
     cfg: Settings = settings,
 ) -> ChatOpenAI | None:
     """Build the primary Cloudflare AI Gateway model, or None if unconfigured."""
@@ -52,6 +54,8 @@ def get_primary_chat_model(
         temperature=cfg.ai_temperature if temperature is None else temperature,
         max_completion_tokens=cfg.ai_max_tokens if max_tokens is None else max_tokens,
         streaming=streaming,
+        timeout=timeout,
+        max_retries=max_retries,
     )
 
 

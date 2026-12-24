@@ -237,7 +237,7 @@ async def place_order(
     session.add(order)
     cart.status = CartStatus.ORDERED.value
     await session.commit()
-    await session.refresh(order)
+    await session.refresh(order, attribute_names=["items", "events"])
 
     return _to_order_out(order, restaurant.name)
 
@@ -328,7 +328,7 @@ async def cancel_order(
     order.cancelled_at = current_time
     order.events.append(OrderEvent(status=OrderStatus.CANCELLED.value, at=current_time))
     await session.commit()
-    await session.refresh(order)
+    await session.refresh(order, attribute_names=["items", "events"])
 
     return CancelOrderOut(
         id=order.id,

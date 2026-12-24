@@ -56,7 +56,8 @@ async def test_mcp_tools_end_to_end_order_flow(db_session: AsyncSession) -> None
         assert bad_place.is_error
         first_block = bad_place.content[0]
         assert isinstance(first_block, TextContent)
-        err_payload = json.loads(first_block.text)
+        raw_err = first_block.text
+        err_payload = json.loads(raw_err[raw_err.find("{") :] if "{" in raw_err else raw_err)
         assert err_payload["error"]["code"] == "CONFIRMATION_INVALID"
 
         preview_res = await _call("preview_order", {})

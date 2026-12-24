@@ -89,8 +89,11 @@ class MCPHttpClient:
         if is_error:
             content = result.get("content") or []
             text = content[0].get("text", "") if content else ""
+            # mcp==2.4.0 prefixes ToolError text with "Error executing tool <name>: "
+            json_start = text.find("{")
+            candidate = text[json_start:] if json_start != -1 else text
             try:
-                return True, json.loads(text)
+                return True, json.loads(candidate)
             except json.JSONDecodeError:
                 return True, {"raw": text}
         if result.get("structuredContent") is not None:

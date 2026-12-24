@@ -119,5 +119,5 @@ async def advance_order_if_needed(
 
     order.status = target_status.value
     await session.commit()
-    await session.refresh(order)
+    await session.refresh(order, attribute_names=["events"])
     return True

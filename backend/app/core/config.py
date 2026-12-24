@@ -66,7 +66,7 @@ class Settings(BaseSettings):
 
     # --- Gemini direct fallback (LLM chat & extraction only) ---
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
 
     # --- Jina AI (embeddings only) ---
     jina_embeddings_api_key: str = ""
