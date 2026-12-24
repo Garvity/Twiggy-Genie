@@ -1,0 +1,371 @@
+"use client";
+
+import { useState } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Loader2 } from "lucide-react";
+import { useAuth } from "@/components/providers/auth-provider";
+import { BrandMark } from "@/components/ui/brand-mark";
+import { GuardrailAlert } from "@/components/ui/guardrail-alert";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
+import { isApiError } from "@/lib/errors";
+import { cn } from "@/lib/utils";
+
+type AuthMode = "signup" | "login";
+
+function friendlyAuthError(err: unknown): string {
+  if (isApiError(err)) return err.message;
+  if (err && typeof err === "object" && "code" in err) {
+    const code = String((err as { code: unknown }).code);
+    if (code === "auth/invalid-credential" || code === "auth/wrong-password") {
+      return "Incorrect email or password.";
+    }
+    if (code === "auth/email-already-in-use") {
+      return "An account already exists for this email. Try logging in instead.";
+    }
+    if (code === "auth/weak-password") {
+      return "Password must be at least 6 characters.";
+    }
+    if (code === "auth/popup-closed-by-user") {
+      return "Google sign-in popup was closed before completing.";
+    }
+    if (code === "auth/user-not-found") {
+      return "No account found with that email.";
+    }
+  }
+  return err instanceof Error ? err.message : "Authentication failed. Please try again.";
+}
+
+export default function AuthPage() {
+  const router = useRouter();
+  const {
+    loginWithEmail,
+    signupWithEmail,
+    loginWithGoogle,
+    resetPassword,
+    firebaseConfigured,
+  } = useAuth();
+
+  const [mode, setMode] = useState<AuthMode>("signup");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    setSubmitting(true);
+    try {
+      const res =
+        mode === "signup"
+          ? await signupWithEmail(name, email, password)
+          : await loginWithEmail(email, password);
+      router.push(res.is_new_user ? "/onboarding" : "/genie");
+    } catch (err) {
+      setError(friendlyAuthError(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleGoogle = async () => {
+    setError(null);
+    setNotice(null);
+    setGoogleBusy(true);
+    try {
+      const res = await loginWithGoogle();
+      router.push(res.is_new_user ? "/onboarding" : "/genie");
+    } catch (err) {
+      setError(friendlyAuthError(err));
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
+
+  const handleForgot = async () => {
+    setError(null);
+    setNotice(null);
+    if (!email.trim()) {
+      setError("Enter your email address first so we can send a reset link.");
+      return;
+    }
+    try {
+      await resetPassword(email);
+      setNotice(`Password reset email sent to ${email.trim()}.`);
+    } catch (err) {
+      setError(friendlyAuthError(err));
+    }
+  };
+
+  return (
+    <div className="min-h-screen grid lg:grid-cols-2 bg-surface text-on-surface">
+      {/* Left auth form column */}
+      <div className="flex flex-col px-6 py-6 sm:px-10 lg:px-14">
+        <div className="flex items-center justify-between gap-4">
+          <BrandMark href="/" />
+          <ThemeToggle />
+        </div>
+
+        <div className="mt-5">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-surface-lowest border border-border-ink paper-card-sm text-[12px] font-semibold hover:bg-surface-low"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to homepage
+          </Link>
+        </div>
+
+        <div className="flex-1 flex flex-col justify-center max-w-md w-full mx-auto py-10 space-y-6">
+          <div className="space-y-1.5">
+            <h1 className="font-headline font-bold text-[34px] leading-10">
+              {mode === "signup" ? "Welcome to your table" : "Welcome back"}
+            </h1>
+            <p className="text-[14px] leading-5 text-on-surface-variant">
+              {mode === "signup"
+                ? "Save your dietary rules once and order safely across Genie, Claude, and Cursor."
+                : "Log in to access your saved diet lock, cart, and order history."}
+            </p>
+          </div>
+
+          {/* Pill mode switcher */}
+          <div
+            role="tablist"
+            aria-label="Authentication mode"
+            className="grid grid-cols-2 p-1 rounded-full bg-surface-low border border-outline-variant"
+          >
+            {(["signup", "login"] as const).map((tab) => {
+              const active = mode === tab;
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setMode(tab);
+                    setError(null);
+                    setNotice(null);
+                  }}
+                  className={cn(
+                    "py-2 rounded-full text-[13px] font-semibold transition-all cursor-pointer",
+                    active
+                      ? "bg-surface-lowest text-on-surface border-[1.5px] border-border-ink paper-card-sm"
+                      : "text-on-surface-variant hover:text-on-surface",
+                  )}
+                >
+                  {tab === "signup" ? "Sign up" : "Log in"}
+                </button>
+              );
+            })}
+          </div>
+
+          {!firebaseConfigured && (
+            <GuardrailAlert
+              tone="warn"
+              code="AUTH_NOT_CONFIGURED"
+              title="Firebase config missing"
+              message="Check NEXT_PUBLIC_FIREBASE_* values in frontend/.env and restart the dev server."
+            />
+          )}
+
+          {error && (
+            <GuardrailAlert
+              tone="error"
+              title="Sign-in failed"
+              message={error}
+              onDismiss={() => setError(null)}
+            />
+          )}
+
+          {notice && (
+            <GuardrailAlert
+              tone="info"
+              title="Check your inbox"
+              message={notice}
+              onDismiss={() => setNotice(null)}
+            />
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {mode === "signup" && (
+              <div className="space-y-1.5">
+                <label htmlFor="auth-name" className="text-[13px] font-semibold block">
+                  Full name
+                </label>
+                <input
+                  id="auth-name"
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Ananya Rao"
+                  className="w-full px-3.5 py-2.5 rounded-lg bg-surface-lowest border-[1.5px] border-border-ink text-[14px] focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label htmlFor="auth-email" className="text-[13px] font-semibold block">
+                Email address
+              </label>
+              <input
+                id="auth-email"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="w-full px-3.5 py-2.5 rounded-lg bg-surface-lowest border-[1.5px] border-border-ink text-[14px] focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="auth-password" className="text-[13px] font-semibold">
+                  Password
+                </label>
+                {mode === "login" && (
+                  <button
+                    type="button"
+                    onClick={handleForgot}
+                    className="text-[12px] font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </div>
+              <div className="relative">
+                <input
+                  id="auth-password"
+                  type={showPassword ? "text" : "password"}
+                  required
+                  minLength={6}
+                  autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="At least 6 characters"
+                  className="w-full px-3.5 py-2.5 pr-11 rounded-lg bg-surface-lowest border-[1.5px] border-border-ink text-[14px] focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+                <button
+                  type="button"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-on-surface-variant hover:text-on-surface cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={submitting || googleBusy}
+              className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-full bg-primary text-on-primary border-2 border-border-ink paper-card paper-card-press text-[14px] font-semibold disabled:opacity-60 cursor-pointer"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  {mode === "signup" ? "Creating account..." : "Signing in..."}
+                </>
+              ) : (
+                <>
+                  {mode === "signup" ? "Create account" : "Log in to Genie"}
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+          </form>
+
+          <div className="relative flex items-center gap-3">
+            <span className="h-px flex-1 bg-outline-variant" />
+            <span className="text-[11px] font-bold tracking-wider uppercase text-on-surface-variant">
+              OR
+            </span>
+            <span className="h-px flex-1 bg-outline-variant" />
+          </div>
+
+          <button
+            type="button"
+            onClick={handleGoogle}
+            disabled={submitting || googleBusy}
+            className="w-full inline-flex items-center justify-center gap-2.5 py-2.5 rounded-full bg-surface-lowest text-on-surface border-[1.5px] border-border-ink paper-card-sm hover:bg-surface-low text-[14px] font-semibold disabled:opacity-60 cursor-pointer"
+          >
+            {googleBusy ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <svg viewBox="0 0 24 24" className="w-4 h-4" aria-hidden="true">
+                <path
+                  fill="#4285F4"
+                  d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                />
+              </svg>
+            )}
+            {mode === "signup" ? "Sign up with Google" : "Log in with Google"}
+          </button>
+
+          <p className="text-[12px] text-center text-on-surface-variant">
+            Testing with Claude or MCP Inspector?{" "}
+            <Link href="/connect" className="font-semibold text-primary hover:underline">
+              Mint a sandbox MCP token →
+            </Link>
+          </p>
+        </div>
+      </div>
+
+      {/* Right editorial visual column */}
+      <div className="hidden lg:block relative lg:sticky lg:top-0 lg:h-screen border-l border-border-ink overflow-hidden">
+        <Image
+          src="/editorial/auth-paneer-biryani.jpg"
+          alt="Freshly cooked Paneer Biryani in clay handi"
+          fill
+          sizes="50vw"
+          preload
+          className="object-cover"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-black/20" />
+        <div className="absolute top-6 inset-x-6 flex items-center justify-between">
+          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cream-paper/95 text-ink-black border border-ink-black text-[11px] font-bold tracking-wider uppercase">
+            <span className="w-2 h-2 rounded-full bg-primary" />
+            Twiggy · Genie AI
+          </span>
+          <span className="px-3 py-1 rounded-full bg-black/55 text-cream-paper border border-white/25 text-[12px] font-medium">
+            6 Indian cities
+          </span>
+        </div>
+        <div className="absolute bottom-10 inset-x-10 text-cream-paper space-y-3">
+          <p className="inline-flex items-center gap-2 text-[12px] font-mono text-turmeric">
+            Freshly filtered for your plate
+          </p>
+          <h2 className="font-headline font-bold text-[42px] leading-[46px] tracking-tight">
+            Crave it in plain words. Ordered safe to your plate.
+          </h2>
+          <p className="text-[15px] leading-6 text-cream-paper/85 max-w-md">
+            Say what you&apos;re hungry for — spicy, Jain, or peanut-free — and
+            Genie builds a verified cart in seconds.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}

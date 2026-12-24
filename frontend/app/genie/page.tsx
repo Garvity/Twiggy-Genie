@@ -1,0 +1,1185 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  ArrowUp,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Loader2,
+  MapPin,
+  Minus,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  ShieldAlert,
+  ShieldCheck,
+  ShoppingBag,
+  Sparkles,
+  Square,
+  Trash2,
+  X,
+} from "lucide-react";
+import { AppShell } from "@/components/layout/app-shell";
+import { OrderPreviewModal } from "@/components/orders/order-preview-modal";
+import { useAddToCart, useCart, useRemoveFromCart } from "@/components/hooks/use-cart";
+import { useAuth } from "@/components/providers/auth-provider";
+import { GuardrailAlert } from "@/components/ui/guardrail-alert";
+import { RequireAuth } from "@/components/ui/require-auth";
+import { DIET_LABEL, formatAllergenName, QUICK_PROMPTS } from "@/lib/constants";
+import { isApiError } from "@/lib/errors";
+import { formatPaise, formatRupees } from "@/lib/money";
+import { streamSse } from "@/lib/sse";
+import type { ChatPreviewEventData, McpPreviewPayload } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+type ChatEntry =
+  | {
+      id: string;
+      kind: "user";
+      text: string;
+      at: string;
+    }
+  | {
+      id: string;
+      kind: "assistant";
+      text: string;
+      at: string;
+    }
+  | {
+      id: string;
+      kind: "tool";
+      callId: string;
+      name: string;
+      args: Record<string, unknown>;
+      result?: unknown;
+      isError?: boolean;
+      errorCode?: string;
+      errorMessage?: string;
+      startedAt: number;
+      durationMs?: number;
+    }
+  | {
+      id: string;
+      kind: "preview";
+      preview: McpPreviewPayload;
+    }
+  | {
+      id: string;
+      kind: "approval";
+      threadId: string;
+      message: string;
+      args: Record<string, unknown>;
+      requiresHighValueAck: boolean;
+      totalInr?: number;
+      status: "pending" | "approved" | "declined";
+    }
+  | {
+      id: string;
+      kind: "error";
+      code?: string;
+      message: string;
+    };
+
+interface SavedThread {
+  id: string;
+  title: string;
+  updatedAt: string;
+  entries: ChatEntry[];
+}
+
+function storageKeyForUser(userId: string) {
+  return `twiggy_genie_threads_${userId}`;
+}
+
+function makeThreadId(userId: string) {
+  const rand =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  return `${userId}:${rand}`;
+}
+
+function formatArgsSummary(args: Record<string, unknown>): string {
+  const pairs = Object.entries(args)
+    .filter(([, v]) => v !== undefined && v !== null && v !== "")
+    .slice(0, 3)
+    .map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
+  return pairs.join(", ");
+}
+
+function extractToolError(result: unknown): { code?: string; message?: string } | null {
+  if (!result || typeof result !== "object") return null;
+  if ("error" in result && result.error && typeof result.error === "object") {
+    const err = result.error as { code?: unknown; message?: unknown };
+    return {
+      code: typeof err.code === "string" ? err.code : "ERROR",
+      message: typeof err.message === "string" ? err.message : "Tool refused this action.",
+    };
+  }
+  return null;
+}
+
+function ToolTraceRow({
+  entry,
+}: {
+  entry: Extract<ChatEntry, { kind: "tool" }>;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const finished = entry.result !== undefined;
+
+  return (
+    <div className="space-y-1.5">
+      <div
+        className={cn(
+          "rounded-xl border overflow-hidden",
+          entry.isError
+            ? "bg-error-container/60 border-error"
+            : "bg-surface-low border-outline-variant",
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => setExpanded((prev) => !prev)}
+          className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer hover:bg-black/5 transition-colors"
+        >
+          <span className="inline-flex items-center gap-2 min-w-0 font-mono text-[12px]">
+            {!finished ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-primary shrink-0" />
+            ) : entry.isError ? (
+              <span className="w-2 h-2 rounded-full bg-error shrink-0" />
+            ) : (
+              <span className="w-2 h-2 rounded-full bg-secondary shrink-0" />
+            )}
+            <span className="font-semibold text-on-surface shrink-0">
+              {entry.name}
+            </span>
+            <span className="text-on-surface-variant truncate text-[11px]">
+              ({formatArgsSummary(entry.args)})
+            </span>
+            {entry.errorCode && (
+              <span className="px-1.5 py-0.5 rounded bg-error-container text-on-error-container border border-error/40 text-[10px] font-bold shrink-0">
+                {entry.errorCode}
+              </span>
+            )}
+          </span>
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-on-surface-variant shrink-0">
+            {entry.durationMs !== undefined ? `${entry.durationMs} ms` : "running"}
+            {expanded ? (
+              <ChevronUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </span>
+        </button>
+
+        {expanded && (
+          <div className="border-t border-outline-variant bg-surface-lowest px-3 py-2.5 space-y-2 font-mono text-[11px]">
+            <div>
+              <p className="uppercase text-[10px] font-bold text-on-surface-variant mb-1">
+                Arguments
+              </p>
+              <pre className="whitespace-pre-wrap break-all text-on-surface bg-surface-low rounded-lg p-2 max-h-40 overflow-y-auto">
+                {JSON.stringify(entry.args, null, 2)}
+              </pre>
+            </div>
+            {finished && (
+              <div>
+                <p className="uppercase text-[10px] font-bold text-on-surface-variant mb-1">
+                  Result
+                </p>
+                <pre className="whitespace-pre-wrap break-all text-on-surface bg-surface-low rounded-lg p-2 max-h-60 overflow-y-auto">
+                  {JSON.stringify(entry.result, null, 2)}
+                </pre>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {entry.isError && entry.errorMessage && (
+        <GuardrailAlert
+          code={entry.errorCode}
+          message={entry.errorMessage}
+        />
+      )}
+    </div>
+  );
+}
+
+function GenieContent() {
+  const { profile } = useAuth();
+  const queryClient = useQueryClient();
+  const { data: cart } = useCart();
+  const addToCart = useAddToCart();
+  const removeFromCart = useRemoveFromCart();
+
+  const [threads, setThreads] = useState<SavedThread[]>([]);
+  const [activeThreadId, setActiveThreadId] = useState<string>("");
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const [previewModalOpen, setPreviewModalOpen] = useState(false);
+
+  const [input, setInput] = useState("");
+  const [streaming, setStreaming] = useState(false);
+  const [highValueChecks, setHighValueChecks] = useState<Record<string, boolean>>({});
+  const abortRef = useRef<AbortController | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const latestPreviewRef = useRef<McpPreviewPayload | null>(null);
+
+  // Load saved threads per user from localStorage
+  useEffect(() => {
+    if (!profile) return;
+    try {
+      const raw = window.localStorage.getItem(storageKeyForUser(profile.id));
+      if (raw) {
+        const parsed = JSON.parse(raw) as SavedThread[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setThreads(parsed);
+          setActiveThreadId(parsed[0].id);
+          return;
+        }
+      }
+    } catch {
+      // ignore corrupted storage
+    }
+    const freshId = makeThreadId(profile.id);
+    setThreads([]);
+    setActiveThreadId(freshId);
+  }, [profile]);
+
+  const persistThreads = useCallback(
+    (next: SavedThread[]) => {
+      if (!profile) return;
+      try {
+        window.localStorage.setItem(
+          storageKeyForUser(profile.id),
+          JSON.stringify(next.slice(0, 20)),
+        );
+      } catch {
+        // ignore quota errors
+      }
+    },
+    [profile],
+  );
+
+  const activeEntries = useMemo(() => {
+    return threads.find((t) => t.id === activeThreadId)?.entries ?? [];
+  }, [threads, activeThreadId]);
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({
+      top: scrollRef.current.scrollHeight,
+      behavior: "smooth",
+    });
+  }, [activeEntries.length, streaming]);
+
+  const updateThreadEntries = useCallback(
+    (
+      threadId: string,
+      updater: (entries: ChatEntry[]) => ChatEntry[],
+      titleHint?: string,
+    ) => {
+      setThreads((prev) => {
+        const idx = prev.findIndex((t) => t.id === threadId);
+        let next: SavedThread[];
+        const now = new Date().toISOString();
+        if (idx === -1) {
+          next = [
+            {
+              id: threadId,
+              title: titleHint?.slice(0, 46) || "New craving",
+              updatedAt: now,
+              entries: updater([]),
+            },
+            ...prev,
+          ];
+        } else {
+          const updated: SavedThread = {
+            ...prev[idx],
+            updatedAt: now,
+            title:
+              prev[idx].title === "New craving" && titleHint
+                ? titleHint.slice(0, 46)
+                : prev[idx].title,
+            entries: updater(prev[idx].entries),
+          };
+          next = [updated, ...prev.filter((t) => t.id !== threadId)];
+        }
+        persistThreads(next);
+        return next;
+      });
+    },
+    [persistThreads],
+  );
+
+  const runChatStream = useCallback(
+    async (payload: {
+      threadId: string;
+      message?: string;
+      approve?: boolean;
+      ack_high_value?: boolean;
+    }) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setStreaming(true);
+
+      const handleEvent = (ev: { event: string; data: string }) => {
+        let parsed: Record<string, unknown> = {};
+        try {
+          parsed = JSON.parse(ev.data) as Record<string, unknown>;
+        } catch {
+          return;
+        }
+
+        if (ev.event === "text") {
+          const delta = typeof parsed.delta === "string" ? parsed.delta : "";
+          if (!delta) return;
+          updateThreadEntries(payload.threadId, (entries) => [
+            ...entries,
+            {
+              id: `asst-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+              kind: "assistant",
+              text: delta,
+              at: new Date().toISOString(),
+            },
+          ]);
+        } else if (ev.event === "tool_call") {
+          const callId = String(parsed.id ?? Date.now());
+          const name = String(parsed.name ?? "tool");
+          const args =
+            parsed.args && typeof parsed.args === "object"
+              ? (parsed.args as Record<string, unknown>)
+              : {};
+          updateThreadEntries(payload.threadId, (entries) => [
+            ...entries,
+            {
+              id: `tool-${callId}`,
+              kind: "tool",
+              callId,
+              name,
+              args,
+              startedAt: Date.now(),
+            },
+          ]);
+        } else if (ev.event === "tool_result") {
+          const callId = String(parsed.id ?? "");
+          const name = String(parsed.name ?? "");
+          const result = parsed.result;
+          const toolErr = extractToolError(result);
+          updateThreadEntries(payload.threadId, (entries) =>
+            entries.map((item) => {
+              if (item.kind === "tool" && item.callId === callId) {
+                return {
+                  ...item,
+                  result,
+                  isError: Boolean(toolErr),
+                  errorCode: toolErr?.code,
+                  errorMessage: toolErr?.message,
+                  durationMs: Math.max(1, Date.now() - item.startedAt),
+                };
+              }
+              return item;
+            }),
+          );
+          if (name === "add_to_cart" || name === "place_order") {
+            void queryClient.invalidateQueries({ queryKey: ["cart"] });
+          }
+          if (name === "place_order" || name === "cancel_order") {
+            void queryClient.invalidateQueries({ queryKey: ["orders"] });
+          }
+        } else if (ev.event === "preview") {
+          const data = parsed as unknown as ChatPreviewEventData;
+          if (data.approval_required) {
+            const latest = latestPreviewRef.current;
+            const totalInr = latest?.total_inr;
+            const requiresAck = Boolean(
+              latest?.requires_ack || (typeof totalInr === "number" && totalInr > 2000),
+            );
+            updateThreadEntries(payload.threadId, (entries) => [
+              ...entries,
+              {
+                id: `appr-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+                kind: "approval",
+                threadId: data.thread_id || payload.threadId,
+                message: data.payload?.message || "Confirm placing this order?",
+                args: data.payload?.args || {},
+                requiresHighValueAck: requiresAck,
+                totalInr,
+                status: "pending",
+              },
+            ]);
+          } else if (data.preview) {
+            latestPreviewRef.current = data.preview;
+            updateThreadEntries(payload.threadId, (entries) => [
+              ...entries,
+              {
+                id: `prev-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+                kind: "preview",
+                preview: data.preview!,
+              },
+            ]);
+          }
+        } else if (ev.event === "error") {
+          updateThreadEntries(payload.threadId, (entries) => [
+            ...entries,
+            {
+              id: `err-${Date.now()}`,
+              kind: "error",
+              code: typeof parsed.code === "string" ? parsed.code : "AGENT_ERROR",
+              message:
+                typeof parsed.message === "string"
+                  ? parsed.message
+                  : "Genie ran into an error.",
+            },
+          ]);
+        }
+      };
+
+      try {
+        await streamSse("/api/chat", {
+          method: "POST",
+          body:
+            payload.approve !== undefined
+              ? {
+                  thread_id: payload.threadId,
+                  approve: payload.approve,
+                  ...(payload.ack_high_value !== undefined
+                    ? { ack_high_value: payload.ack_high_value }
+                    : {}),
+                }
+              : {
+                  thread_id: payload.threadId,
+                  message: payload.message,
+                },
+          signal: controller.signal,
+          onEvent: handleEvent,
+        });
+      } catch (err) {
+        updateThreadEntries(payload.threadId, (entries) => [
+          ...entries,
+          {
+            id: `err-${Date.now()}`,
+            kind: "error",
+            code: isApiError(err) ? err.code : "STREAM_ERROR",
+            message: isApiError(err)
+              ? err.message
+              : "Lost connection to Genie stream.",
+          },
+        ]);
+      } finally {
+        setStreaming(false);
+        abortRef.current = null;
+        void queryClient.invalidateQueries({ queryKey: ["cart"] });
+      }
+    },
+    [queryClient, updateThreadEntries],
+  );
+
+  const handleSend = async (overrideText?: string) => {
+    const text = (overrideText ?? input).trim();
+    if (!text || streaming || !profile) return;
+    const threadId = activeThreadId || makeThreadId(profile.id);
+    if (!activeThreadId) setActiveThreadId(threadId);
+    setInput("");
+
+    updateThreadEntries(
+      threadId,
+      (entries) => [
+        ...entries,
+        {
+          id: `usr-${Date.now()}`,
+          kind: "user",
+          text,
+          at: new Date().toISOString(),
+        },
+      ],
+      text,
+    );
+
+    await runChatStream({ threadId, message: text });
+  };
+
+  const handleApprovalDecision = async (
+    entryId: string,
+    threadId: string,
+    approve: boolean,
+    ackHighValue: boolean,
+  ) => {
+    updateThreadEntries(threadId, (entries) =>
+      entries.map((entry) =>
+        entry.id === entryId && entry.kind === "approval"
+          ? { ...entry, status: approve ? "approved" : "declined" }
+          : entry,
+      ),
+    );
+
+    await runChatStream({
+      threadId,
+      approve,
+      ack_high_value: approve ? ackHighValue : undefined,
+    });
+  };
+
+  const handleNewThread = () => {
+    if (!profile) return;
+    abortRef.current?.abort();
+    latestPreviewRef.current = null;
+    setActiveThreadId(makeThreadId(profile.id));
+  };
+
+  const handleDeleteThread = (id: string) => {
+    setThreads((prev) => {
+      const next = prev.filter((t) => t.id !== id);
+      persistThreads(next);
+      return next;
+    });
+    if (activeThreadId === id && profile) {
+      setActiveThreadId(makeThreadId(profile.id));
+    }
+  };
+
+  const cartPanel = (
+    <div className="flex flex-col h-full">
+      <div className="p-4 border-b border-outline-variant flex items-center justify-between gap-2">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
+            Live cart
+          </p>
+          <p className="font-headline font-semibold text-[18px] leading-6">
+            {cart?.restaurant_name || "No kitchen yet"}
+          </p>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="px-2.5 py-0.5 rounded-full bg-surface-low border border-outline-variant font-mono text-[11px] font-medium">
+            {cart?.item_count ?? 0} item{(cart?.item_count ?? 0) === 1 ? "" : "s"}
+          </span>
+          <button
+            type="button"
+            onClick={() => setMobileCartOpen(false)}
+            className="lg:hidden p-1 rounded-full hover:bg-surface-low cursor-pointer"
+            aria-label="Close cart drawer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Address box */}
+      <div className="mx-4 mt-3 rounded-xl bg-surface-low border border-outline-variant p-3 flex items-start justify-between gap-2">
+        <div className="flex items-start gap-2 min-w-0">
+          <MapPin className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+              Delivering to
+            </p>
+            <p className="text-[12px] font-semibold truncate">
+              {profile?.address || profile?.city || "Set delivery address"}
+            </p>
+          </div>
+        </div>
+        <Link href="/profile" className="text-[11px] font-semibold text-primary hover:underline shrink-0">
+          Change
+        </Link>
+      </div>
+
+      {/* Cart lines */}
+      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5">
+        {!cart || cart.items.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-outline-variant p-6 text-center space-y-2 mt-2">
+            <ShoppingBag className="w-6 h-6 text-on-surface-variant mx-auto" />
+            <p className="text-[13px] font-medium text-on-surface-variant">
+              Ask Genie to add dishes, or browse kitchens manually.
+            </p>
+            <Link
+              href="/browse"
+              className="inline-block text-[12px] font-semibold text-primary hover:underline"
+            >
+              Browse restaurants →
+            </Link>
+          </div>
+        ) : (
+          <div className="rounded-2xl bg-surface-lowest border-[1.5px] border-border-ink p-3 space-y-3 paper-card-sm">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-surface-container">
+              <span className="text-[12px] font-bold truncate">
+                {cart.restaurant_name}
+              </span>
+              {cart.eta_minutes && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-tertiary-container border border-border-ink font-mono text-[10px] shrink-0">
+                  <Clock className="w-2.5 h-2.5" />
+                  {cart.eta_minutes}m
+                </span>
+              )}
+            </div>
+
+            {cart.items.map((line) => (
+              <div key={line.dish_id} className="space-y-1.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-semibold leading-4">{line.name}</p>
+                    <p className="text-[11px] font-mono text-on-surface-variant">
+                      {formatPaise(line.unit_price_paise)} each
+                    </p>
+                  </div>
+                  <span className="font-mono text-[13px] font-medium tabular-nums shrink-0">
+                    {formatPaise(line.line_total_paise)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() => removeFromCart.mutate(line.dish_id)}
+                    aria-label={`Remove ${line.name}`}
+                    className="p-1 text-on-surface-variant hover:text-error cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                  <div className="inline-flex items-center gap-1 rounded-full bg-surface-low border border-border-ink p-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        line.qty <= 1
+                          ? removeFromCart.mutate(line.dish_id)
+                          : addToCart.mutate({
+                              dish_id: line.dish_id,
+                              qty: line.qty - 1,
+                              mode: "set",
+                            })
+                      }
+                      aria-label={`Decrease ${line.name}`}
+                      className="w-6 h-6 rounded-full hover:bg-surface-container flex items-center justify-center cursor-pointer"
+                    >
+                      <Minus className="w-3 h-3" />
+                    </button>
+                    <span className="min-w-[18px] text-center font-mono text-[12px] font-semibold tabular-nums">
+                      {line.qty}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        addToCart.mutate({
+                          dish_id: line.dish_id,
+                          qty: line.qty + 1,
+                          mode: "set",
+                        })
+                      }
+                      aria-label={`Increase ${line.name}`}
+                      className="w-6 h-6 rounded-full bg-primary text-on-primary flex items-center justify-center cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {cart?.exceeds_budget && (
+          <div className="rounded-xl bg-tertiary-container text-on-tertiary-container border border-tertiary p-2.5 text-[11px] font-semibold">
+            Above your default budget ({formatPaise(profile?.default_budget_paise ?? 0)}).
+          </div>
+        )}
+
+        {cart?.requires_high_value_ack && (
+          <div className="rounded-xl bg-tertiary-container text-on-tertiary-container border border-border-ink p-2.5 text-[11px] font-semibold flex items-start gap-1.5">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span>Cart &gt; ₹2,000 requires explicit confirmation before ordering.</span>
+          </div>
+        )}
+      </div>
+
+      {/* Cart footer */}
+      <div className="p-4 border-t border-outline-variant bg-surface-lowest space-y-3">
+        <div className="flex items-center justify-between text-[13px] text-on-surface-variant">
+          <span>Subtotal</span>
+          <span className="font-mono tabular-nums">
+            {formatPaise(cart?.subtotal_paise ?? 0)}
+          </span>
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="font-semibold text-[15px]">Total</span>
+          <span className="font-headline font-bold text-[22px] tabular-nums">
+            {formatPaise(cart?.total_paise ?? 0)}
+          </span>
+        </div>
+        <button
+          type="button"
+          disabled={!cart || cart.item_count === 0}
+          onClick={() => {
+            setMobileCartOpen(false);
+            setPreviewModalOpen(true);
+          }}
+          className="w-full py-2.5 rounded-full bg-primary text-on-primary border-2 border-border-ink paper-card paper-card-press text-[14px] font-semibold disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+        >
+          Preview order →
+        </button>
+        <p className="text-[10px] font-mono text-center text-on-surface-variant">
+          Requires confirmation_id before placement
+        </p>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex h-[calc(100vh-4rem)] max-w-[1600px] mx-auto overflow-hidden">
+      {/* Left Thread Sidebar (desktop) */}
+      {sidebarOpen && (
+        <aside className="hidden md:flex w-64 shrink-0 flex-col border-r border-outline-variant bg-surface-low">
+          <div className="p-3 border-b border-outline-variant flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleNewThread}
+              className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-full bg-surface-lowest border border-border-ink paper-card-sm text-[13px] font-semibold hover:bg-surface-container cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              New craving
+            </button>
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(false)}
+              title="Collapse sidebar"
+              aria-label="Collapse sidebar"
+              className="p-2 rounded-full hover:bg-surface-container cursor-pointer"
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
+            {threads.length === 0 ? (
+              <p className="text-[12px] text-on-surface-variant px-2 py-4 text-center">
+                Your conversations are saved here per user.
+              </p>
+            ) : (
+              threads.map((thread) => {
+                const active = thread.id === activeThreadId;
+                return (
+                  <div
+                    key={thread.id}
+                    className={cn(
+                      "group rounded-xl border px-3 py-2 flex items-start justify-between gap-2 transition-colors",
+                      active
+                        ? "bg-surface-lowest border-border-ink paper-card-sm"
+                        : "border-transparent hover:bg-surface-container",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setActiveThreadId(thread.id)}
+                      className="flex-1 text-left min-w-0 cursor-pointer"
+                    >
+                      <p className="text-[13px] font-semibold truncate">{thread.title}</p>
+                      <p className="text-[10px] font-mono text-on-surface-variant mt-0.5">
+                        {new Date(thread.updatedAt).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteThread(thread.id)}
+                      aria-label={`Delete thread ${thread.title}`}
+                      className="opacity-0 group-hover:opacity-100 p-1 text-on-surface-variant hover:text-error cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Safety summary card */}
+          {profile && (
+            <div className="p-3 border-t border-outline-variant space-y-2">
+              <div className="rounded-xl bg-surface-lowest border border-border-ink p-3 space-y-1.5 text-[12px]">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+                    Safety &amp; lock
+                  </span>
+                  <Link href="/profile" className="text-[11px] font-semibold text-primary hover:underline">
+                    Change
+                  </Link>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-on-surface-variant">Diet</span>
+                  <span className="font-semibold">{DIET_LABEL[profile.diet]}</span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-on-surface-variant">Allergens</span>
+                  <span className="font-semibold text-right truncate">
+                    {profile.allergens.length
+                      ? profile.allergens.map(formatAllergenName).join(", ")
+                      : "None"}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-on-surface-variant">City</span>
+                  <span className="font-semibold">{profile.city}</span>
+                </div>
+              </div>
+            </div>
+          )}
+        </aside>
+      )}
+
+      {/* Main Chat Pane */}
+      <section className="flex-1 min-w-0 flex flex-col bg-surface">
+        {/* Chat top bar */}
+        <div className="px-4 py-3 border-b border-outline-variant flex items-center justify-between gap-3 bg-surface/95">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {!sidebarOpen && (
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(true)}
+                title="Open sidebar"
+                aria-label="Open sidebar"
+                className="hidden md:inline-flex p-1.5 rounded-full border border-border-ink bg-surface-lowest hover:bg-surface-low cursor-pointer"
+              >
+                <PanelLeftOpen className="w-4 h-4" />
+              </button>
+            )}
+            <h1 className="font-headline font-semibold text-[22px] leading-7 truncate">
+              Dinner with Genie
+            </h1>
+            <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-tertiary-container text-on-tertiary-container border border-border-ink text-[11px] font-bold">
+              <Sparkles className="w-3 h-3" />
+              Live MCP · 8 tools
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setMobileCartOpen(true)}
+            className="lg:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-lowest border border-border-ink paper-card-sm text-[12px] font-semibold cursor-pointer"
+          >
+            <ShoppingBag className="w-3.5 h-3.5 text-primary" />
+            {cart?.item_count ?? 0} · {formatPaise(cart?.total_paise ?? 0)}
+          </button>
+        </div>
+
+        {/* Message Scroll Area */}
+        <div
+          ref={scrollRef}
+          className="flex-1 overflow-y-auto px-4 md:px-6 py-5 space-y-4"
+        >
+          {activeEntries.length === 0 ? (
+            <div className="max-w-xl mx-auto py-10 space-y-6 text-center">
+              <span className="w-14 h-14 mx-auto rounded-2xl bg-tertiary-container text-on-tertiary-container border-2 border-border-ink paper-card flex items-center justify-center">
+                <Sparkles className="w-7 h-7" />
+              </span>
+              <div className="space-y-2">
+                <h2 className="font-headline font-bold text-[28px] leading-9">
+                  What are you craving today?
+                </h2>
+                <p className="text-[14px] leading-6 text-on-surface-variant">
+                  Ask naturally. Genie searches live menus over{" "}
+                  <span className="font-mono text-[12px]">/mcp</span>, enforces your{" "}
+                  <strong>{profile ? DIET_LABEL[profile.diet] : "veg"}</strong> lock
+                  {profile?.allergens.length
+                    ? ` and blocks ${profile.allergens.map(formatAllergenName).join(", ")}`
+                    : ""}
+                  , and always pauses for your confirmation before placing an order.
+                </p>
+              </div>
+              <div className="flex flex-wrap justify-center gap-2">
+                {QUICK_PROMPTS.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    onClick={() => handleSend(prompt)}
+                    className="px-4 py-2 rounded-full bg-surface-lowest border-[1.5px] border-border-ink paper-card-sm text-[13px] font-medium hover:bg-surface-low cursor-pointer transition-colors"
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="max-w-3xl mx-auto space-y-4">
+              {activeEntries.map((entry) => {
+                if (entry.kind === "user") {
+                  return (
+                    <div key={entry.id} className="flex justify-end">
+                      <div className="max-w-[82%] rounded-2xl rounded-tr-sm bg-primary text-on-primary border-[1.5px] border-border-ink paper-card-sm px-4 py-2.5 text-[14px] leading-5 font-medium whitespace-pre-wrap">
+                        {entry.text}
+                      </div>
+                    </div>
+                  );
+                }
+
+                if (entry.kind === "assistant") {
+                  return (
+                    <div key={entry.id} className="flex items-start gap-2.5">
+                      <span className="w-8 h-8 rounded-full bg-tertiary text-on-tertiary border border-border-ink flex items-center justify-center shrink-0 mt-0.5">
+                        <Sparkles className="w-4 h-4" />
+                      </span>
+                      <div className="max-w-[85%] rounded-2xl rounded-tl-sm bg-surface-lowest border-[1.5px] border-border-ink paper-card-sm px-4 py-3 text-[14px] leading-6 whitespace-pre-wrap">
+                        {entry.text}
+                      </div>
+                    </div>
+                  );
+                }
+
+                if (entry.kind === "tool") {
+                  return <ToolTraceRow key={entry.id} entry={entry} />;
+                }
+
+                if (entry.kind === "preview") {
+                  const p = entry.preview;
+                  return (
+                    <div
+                      key={entry.id}
+                      className="rounded-2xl bg-surface-lowest border-2 border-border-ink paper-card p-4 space-y-3"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-outline-variant">
+                        <div className="flex items-center gap-2">
+                          <ShieldCheck className="w-4 h-4 text-secondary" />
+                          <span className="font-semibold text-[14px]">
+                            Order Preview · {p.restaurant_name ?? "Twiggy Kitchen"}
+                          </span>
+                        </div>
+                        {p.confirmation_id && (
+                          <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-surface-low border border-border-ink">
+                            {p.confirmation_id.slice(0, 18)}
+                          </span>
+                        )}
+                      </div>
+
+                      {p.items && p.items.length > 0 && (
+                        <div className="space-y-1 text-[13px]">
+                          {p.items.map((item) => (
+                            <div key={item.dish_id} className="flex justify-between gap-2">
+                              <span>
+                                {item.qty} × {item.name}
+                              </span>
+                              <span className="font-mono tabular-nums">
+                                {formatRupees(item.line_total_inr)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between pt-2 border-t border-surface-container">
+                        <span className="text-[12px] font-mono text-on-surface-variant">
+                          {p.eta_minutes ? `ETA ${p.eta_minutes} min` : "Ready to confirm"}
+                        </span>
+                        <span className="font-headline font-bold text-[20px] tabular-nums">
+                          {formatRupees(p.total_inr)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                }
+
+                if (entry.kind === "approval") {
+                  const ackChecked = Boolean(highValueChecks[entry.id]);
+                  const canApprove =
+                    entry.status === "pending" &&
+                    (!entry.requiresHighValueAck || ackChecked) &&
+                    !streaming;
+
+                  return (
+                    <div
+                      key={entry.id}
+                      className="rounded-2xl bg-tertiary-container text-on-tertiary-container border-2 border-border-ink paper-card p-4 space-y-3"
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5" />
+                        <div className="space-y-1">
+                          <p className="font-semibold text-[15px]">{entry.message}</p>
+                          <p className="text-[12px] opacity-85">
+                            LangGraph paused before calling{" "}
+                            <span className="font-mono font-semibold">place_order</span>.
+                            Explicit human confirmation is required.
+                          </p>
+                        </div>
+                      </div>
+
+                      {entry.requiresHighValueAck && entry.status === "pending" && (
+                        <label className="flex items-center gap-2 rounded-xl bg-surface-lowest/80 border border-border-ink px-3 py-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={ackChecked}
+                            onChange={(e) =>
+                              setHighValueChecks((prev) => ({
+                                ...prev,
+                                [entry.id]: e.target.checked,
+                              }))
+                            }
+                            className="w-4 h-4 accent-primary"
+                          />
+                          <span className="text-[13px] font-semibold">
+                            I confirm this high-value order
+                            {entry.totalInr ? ` (${formatRupees(entry.totalInr)})` : ""}
+                          </span>
+                        </label>
+                      )}
+
+                      {entry.status === "pending" ? (
+                        <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                          <button
+                            type="button"
+                            disabled={!canApprove}
+                            onClick={() =>
+                              handleApprovalDecision(
+                                entry.id,
+                                entry.threadId,
+                                true,
+                                ackChecked,
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-primary text-on-primary border-2 border-border-ink paper-card-sm text-[13px] font-semibold disabled:opacity-50 cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                            Approve &amp; place order
+                          </button>
+                          <button
+                            type="button"
+                            disabled={streaming}
+                            onClick={() =>
+                              handleApprovalDecision(
+                                entry.id,
+                                entry.threadId,
+                                false,
+                                false,
+                              )
+                            }
+                            className="px-4 py-2 rounded-full bg-surface-lowest text-on-surface border border-border-ink text-[13px] font-semibold hover:bg-surface-low cursor-pointer disabled:opacity-50"
+                          >
+                            Decline
+                          </button>
+                        </div>
+                      ) : (
+                        <p className="font-mono text-[12px] font-semibold uppercase">
+                          {entry.status === "approved"
+                            ? "✓ Order approved — resuming agent"
+                            : "✕ Order declined by user"}
+                        </p>
+                      )}
+                    </div>
+                  );
+                }
+
+                return (
+                  <GuardrailAlert
+                    key={entry.id}
+                    code={entry.code}
+                    message={entry.message}
+                  />
+                );
+              })}
+
+              {streaming && (
+                <div className="flex items-center gap-2 text-[12px] font-mono text-on-surface-variant pl-10">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                  Genie is thinking &amp; checking safety tools...
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Composer */}
+        <div className="px-4 md:px-6 py-3 pb-20 md:pb-4 border-t border-outline-variant bg-surface">
+          <div className="max-w-3xl mx-auto space-y-2">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleSend();
+              }}
+              className="flex items-center gap-2 rounded-full bg-surface-lowest border-2 border-border-ink paper-card p-1.5 pl-4"
+            >
+              <input
+                type="text"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                disabled={streaming}
+                placeholder="Say what you're craving (e.g. spicy paneer under ₹300, no peanuts)..."
+                className="flex-1 bg-transparent text-[14px] focus:outline-none min-w-0 disabled:opacity-60"
+              />
+              {streaming ? (
+                <button
+                  type="button"
+                  onClick={() => abortRef.current?.abort()}
+                  aria-label="Stop response"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-on-surface text-surface text-[13px] font-semibold cursor-pointer shrink-0"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  Stop
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  disabled={!input.trim()}
+                  className="inline-flex items-center gap-1 px-4 py-2 rounded-full bg-primary text-on-primary border border-border-ink text-[13px] font-semibold disabled:opacity-50 cursor-pointer shrink-0"
+                >
+                  Ask
+                  <ArrowUp className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </form>
+
+            {activeEntries.length > 0 && (
+              <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {[
+                  "Make it two",
+                  "Show Jain options",
+                  "Preview my order",
+                  "What's in my cart?",
+                ].map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    disabled={streaming}
+                    onClick={() => handleSend(chip)}
+                    className="px-3 py-1 rounded-full bg-surface-lowest border border-outline-variant text-[12px] font-medium hover:border-border-ink whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Right Live Cart Rail (desktop) */}
+      <aside className="hidden lg:flex w-80 shrink-0 flex-col border-l border-outline-variant bg-surface-low">
+        {cartPanel}
+      </aside>
+
+      {/* Mobile Cart Drawer */}
+      {mobileCartOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden flex justify-end bg-black/50">
+          <div className="w-full max-w-xs h-full bg-surface-low border-l-2 border-border-ink">
+            {cartPanel}
+          </div>
+        </div>
+      )}
+
+      <OrderPreviewModal
+        open={previewModalOpen}
+        onClose={() => setPreviewModalOpen(false)}
+      />
+    </div>
+  );
+}
+
+export default function GeniePage() {
+  return (
+    <AppShell fullWidth hideFooterPadding>
+      <RequireAuth title="Sign in to chat with Genie">
+        <GenieContent />
+      </RequireAuth>
+    </AppShell>
+  );
+}
