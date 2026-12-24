@@ -14,6 +14,13 @@ export interface StreamOptions {
   onEvent: (event: SseEvent) => void;
 }
 
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === "AbortError") ||
+    (err instanceof Error && err.name === "AbortError")
+  );
+}
+
 /**
  * Fetch-based SSE client supporting custom Authorization headers (unlike EventSource).
  * Used for both POST /api/chat and GET /api/orders/{id}/events.
@@ -43,7 +50,7 @@ export async function streamSse(path: string, options: StreamOptions): Promise<v
       cache: "no-store",
     });
   } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") return;
+    if (isAbortError(err)) return;
     throw new ApiError(
       0,
       "NETWORK_ERROR",
@@ -73,7 +80,8 @@ export async function streamSse(path: string, options: StreamOptions): Promise<v
     let eventName = "message";
     const dataLines: string[] = [];
 
-    for (const line of lines) {
+    for (const rawLine of lines) {
+      const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
       if (!line || line.startsWith(":")) continue;
       if (line.startsWith("event:")) {
         eventName = line.slice(6).trim();
@@ -94,22 +102,30 @@ export async function streamSse(path: string, options: StreamOptions): Promise<v
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true }).replaceAll("\r\n", "\n");
+      buffer += decoder.decode(value, { stream: true });
 
-      let separatorIndex = buffer.indexOf("\n\n");
-      while (separatorIndex !== -1) {
-        const block = buffer.slice(0, separatorIndex);
-        buffer = buffer.slice(separatorIndex + 2);
+      let match = /\r?\n\r?\n/.exec(buffer);
+      while (match) {
+        const block = buffer.slice(0, match.index);
+        buffer = buffer.slice(match.index + match[0].length);
         flushBlock(block);
-        separatorIndex = buffer.indexOf("\n\n");
+        match = /\r?\n\r?\n/.exec(buffer);
       }
     }
 
     const tail = buffer + decoder.decode();
     if (tail.trim()) {
-      flushBlock(tail.replaceAll("\r\n", "\n"));
+      flushBlock(tail);
     }
+  } catch (err) {
+    if (signal?.aborted || isAbortError(err)) return;
+    throw err;
   } finally {
+    if (signal?.aborted) {
+      await reader.cancel().catch(() => {
+        // Ignore cancellation errors on closed streams.
+      });
+    }
     reader.releaseLock();
   }
 }

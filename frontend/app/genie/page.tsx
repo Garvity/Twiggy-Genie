@@ -221,15 +221,23 @@ function GenieContent() {
   const [threads, setThreads] = useState<SavedThread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string>("");
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileThreadsOpen, setMobileThreadsOpen] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
 
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
+  const [submittingApprovalId, setSubmittingApprovalId] = useState<string | null>(null);
   const [highValueChecks, setHighValueChecks] = useState<Record<string, boolean>>({});
   const abortRef = useRef<AbortController | null>(null);
+  const deletedThreadIdsRef = useRef<Set<string>>(new Set());
   const scrollRef = useRef<HTMLDivElement | null>(null);
-  const latestPreviewRef = useRef<McpPreviewPayload | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   // Load saved threads per user from localStorage
   useEffect(() => {
@@ -284,6 +292,7 @@ function GenieContent() {
       updater: (entries: ChatEntry[]) => ChatEntry[],
       titleHint?: string,
     ) => {
+      if (deletedThreadIdsRef.current.has(threadId)) return;
       setThreads((prev) => {
         const idx = prev.findIndex((t) => t.id === threadId);
         let next: SavedThread[];
@@ -320,14 +329,19 @@ function GenieContent() {
   const runChatStream = useCallback(
     async (payload: {
       threadId: string;
+      uiThreadId?: string;
       message?: string;
       approve?: boolean;
       ack_high_value?: boolean;
+      approvalEntryId?: string;
     }) => {
+      const displayThreadId = payload.uiThreadId ?? payload.threadId;
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
       setStreaming(true);
+      let sawError = false;
+      let sawDone = false;
 
       const handleEvent = (ev: { event: string; data: string }) => {
         let parsed: Record<string, unknown> = {};
@@ -340,7 +354,7 @@ function GenieContent() {
         if (ev.event === "text") {
           const delta = typeof parsed.delta === "string" ? parsed.delta : "";
           if (!delta) return;
-          updateThreadEntries(payload.threadId, (entries) => [
+          updateThreadEntries(displayThreadId, (entries) => [
             ...entries,
             {
               id: `asst-${Date.now()}-${Math.random().toString(16).slice(2)}`,
@@ -356,7 +370,7 @@ function GenieContent() {
             parsed.args && typeof parsed.args === "object"
               ? (parsed.args as Record<string, unknown>)
               : {};
-          updateThreadEntries(payload.threadId, (entries) => [
+          updateThreadEntries(displayThreadId, (entries) => [
             ...entries,
             {
               id: `tool-${callId}`,
@@ -372,7 +386,7 @@ function GenieContent() {
           const name = String(parsed.name ?? "");
           const result = parsed.result;
           const toolErr = extractToolError(result);
-          updateThreadEntries(payload.threadId, (entries) =>
+          updateThreadEntries(displayThreadId, (entries) =>
             entries.map((item) => {
               if (item.kind === "tool" && item.callId === callId) {
                 return {
@@ -396,27 +410,35 @@ function GenieContent() {
         } else if (ev.event === "preview") {
           const data = parsed as unknown as ChatPreviewEventData;
           if (data.approval_required) {
-            const latest = latestPreviewRef.current;
-            const totalInr = latest?.total_inr;
-            const requiresAck = Boolean(
-              latest?.requires_ack || (typeof totalInr === "number" && totalInr > 2000),
-            );
-            updateThreadEntries(payload.threadId, (entries) => [
-              ...entries,
-              {
-                id: `appr-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-                kind: "approval",
-                threadId: data.thread_id || payload.threadId,
-                message: data.payload?.message || "Confirm placing this order?",
-                args: data.payload?.args || {},
-                requiresHighValueAck: requiresAck,
-                totalInr,
-                status: "pending",
-              },
-            ]);
+            updateThreadEntries(displayThreadId, (entries) => {
+              let latest: McpPreviewPayload | null = null;
+              for (let i = entries.length - 1; i >= 0; i--) {
+                const candidate = entries[i];
+                if (candidate.kind === "preview") {
+                  latest = candidate.preview;
+                  break;
+                }
+              }
+              const totalInr = latest?.total_inr;
+              const requiresAck = Boolean(
+                latest?.requires_ack || (typeof totalInr === "number" && totalInr > 2000),
+              );
+              return [
+                ...entries,
+                {
+                  id: `appr-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+                  kind: "approval",
+                  threadId: data.thread_id || payload.threadId,
+                  message: data.payload?.message || "Confirm placing this order?",
+                  args: data.payload?.args || {},
+                  requiresHighValueAck: requiresAck,
+                  totalInr,
+                  status: "pending",
+                },
+              ];
+            });
           } else if (data.preview) {
-            latestPreviewRef.current = data.preview;
-            updateThreadEntries(payload.threadId, (entries) => [
+            updateThreadEntries(displayThreadId, (entries) => [
               ...entries,
               {
                 id: `prev-${Date.now()}-${Math.random().toString(16).slice(2)}`,
@@ -425,8 +447,11 @@ function GenieContent() {
               },
             ]);
           }
+        } else if (ev.event === "done") {
+          sawDone = true;
         } else if (ev.event === "error") {
-          updateThreadEntries(payload.threadId, (entries) => [
+          sawError = true;
+          updateThreadEntries(displayThreadId, (entries) => [
             ...entries,
             {
               id: `err-${Date.now()}`,
@@ -460,25 +485,78 @@ function GenieContent() {
           signal: controller.signal,
           onEvent: handleEvent,
         });
+        if (
+          payload.approvalEntryId &&
+          sawDone &&
+          !sawError &&
+          !controller.signal.aborted
+        ) {
+          updateThreadEntries(displayThreadId, (entries) =>
+            entries.map((entry) =>
+              entry.id === payload.approvalEntryId && entry.kind === "approval"
+                ? { ...entry, status: payload.approve ? "approved" : "declined" }
+                : entry,
+            ),
+          );
+        }
       } catch (err) {
-        updateThreadEntries(payload.threadId, (entries) => [
-          ...entries,
-          {
-            id: `err-${Date.now()}`,
-            kind: "error",
-            code: isApiError(err) ? err.code : "STREAM_ERROR",
-            message: isApiError(err)
-              ? err.message
-              : "Lost connection to Genie stream.",
-          },
-        ]);
+        if (!deletedThreadIdsRef.current.has(displayThreadId)) {
+          updateThreadEntries(displayThreadId, (entries) => [
+            ...entries,
+            {
+              id: `err-${Date.now()}`,
+              kind: "error",
+              code: isApiError(err) ? err.code : "STREAM_ERROR",
+              message: isApiError(err)
+                ? err.message
+                : "Lost connection to Genie stream.",
+            },
+          ]);
+        }
       } finally {
-        setStreaming(false);
-        abortRef.current = null;
+        if (payload.approvalEntryId) {
+          setSubmittingApprovalId((curr) =>
+            curr === payload.approvalEntryId ? null : curr,
+          );
+        }
+        // Resolve any still-pending tool trace rows without re-creating a deleted thread.
+        setThreads((prev) => {
+          const idx = prev.findIndex((t) => t.id === displayThreadId);
+          if (idx === -1) return prev;
+          const current = prev[idx];
+          const hasPending = current.entries.some(
+            (item) => item.kind === "tool" && item.result === undefined,
+          );
+          if (!hasPending) return prev;
+          const next = [...prev];
+          next[idx] = {
+            ...current,
+            entries: current.entries.map((item) =>
+              item.kind === "tool" && item.result === undefined
+                ? {
+                    ...item,
+                    result: { cancelled: true },
+                    isError: true,
+                    errorCode: controller.signal.aborted ? "CANCELLED" : "INCOMPLETE",
+                    errorMessage: controller.signal.aborted
+                      ? "Request stopped before this tool finished."
+                      : "Stream ended before this tool returned a result.",
+                    durationMs: Math.max(1, Date.now() - item.startedAt),
+                  }
+                : item,
+            ),
+          };
+          persistThreads(next);
+          return next;
+        });
+        if (abortRef.current === controller) {
+          setStreaming(false);
+          abortRef.current = null;
+        }
         void queryClient.invalidateQueries({ queryKey: ["cart"] });
       }
     },
-    [queryClient, updateThreadEntries],
+    [persistThreads, queryClient, updateThreadEntries],
   );
 
   const handleSend = async (overrideText?: string) => {
@@ -507,33 +585,39 @@ function GenieContent() {
 
   const handleApprovalDecision = async (
     entryId: string,
-    threadId: string,
+    serverThreadId: string,
     approve: boolean,
     ackHighValue: boolean,
   ) => {
-    updateThreadEntries(threadId, (entries) =>
-      entries.map((entry) =>
-        entry.id === entryId && entry.kind === "approval"
-          ? { ...entry, status: approve ? "approved" : "declined" }
-          : entry,
-      ),
-    );
-
+    setSubmittingApprovalId(entryId);
     await runChatStream({
-      threadId,
+      threadId: serverThreadId,
+      uiThreadId: activeThreadId || serverThreadId,
       approve,
       ack_high_value: approve ? ackHighValue : undefined,
+      approvalEntryId: entryId,
     });
   };
 
   const handleNewThread = () => {
     if (!profile) return;
     abortRef.current?.abort();
-    latestPreviewRef.current = null;
+    setMobileThreadsOpen(false);
     setActiveThreadId(makeThreadId(profile.id));
   };
 
+  const handleSelectThread = (id: string) => {
+    setMobileThreadsOpen(false);
+    if (id === activeThreadId) return;
+    abortRef.current?.abort();
+    setActiveThreadId(id);
+  };
+
   const handleDeleteThread = (id: string) => {
+    deletedThreadIdsRef.current.add(id);
+    if (activeThreadId === id) {
+      abortRef.current?.abort();
+    }
     setThreads((prev) => {
       const next = prev.filter((t) => t.id !== id);
       persistThreads(next);
@@ -633,15 +717,17 @@ function GenieContent() {
                 <div className="flex items-center justify-between">
                   <button
                     type="button"
+                    disabled={addToCart.isPending || removeFromCart.isPending}
                     onClick={() => removeFromCart.mutate(line.dish_id)}
                     aria-label={`Remove ${line.name}`}
-                    className="p-1 text-on-surface-variant hover:text-error cursor-pointer"
+                    className="p-1 text-on-surface-variant hover:text-error cursor-pointer disabled:opacity-50"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                   <div className="inline-flex items-center gap-1 rounded-full bg-surface-low border border-border-ink p-0.5">
                     <button
                       type="button"
+                      disabled={addToCart.isPending || removeFromCart.isPending}
                       onClick={() =>
                         line.qty <= 1
                           ? removeFromCart.mutate(line.dish_id)
@@ -652,7 +738,7 @@ function GenieContent() {
                             })
                       }
                       aria-label={`Decrease ${line.name}`}
-                      className="w-6 h-6 rounded-full hover:bg-surface-container flex items-center justify-center cursor-pointer"
+                      className="w-6 h-6 rounded-full hover:bg-surface-container flex items-center justify-center cursor-pointer disabled:opacity-50"
                     >
                       <Minus className="w-3 h-3" />
                     </button>
@@ -661,6 +747,7 @@ function GenieContent() {
                     </span>
                     <button
                       type="button"
+                      disabled={addToCart.isPending || removeFromCart.isPending}
                       onClick={() =>
                         addToCart.mutate({
                           dish_id: line.dish_id,
@@ -669,7 +756,7 @@ function GenieContent() {
                         })
                       }
                       aria-label={`Increase ${line.name}`}
-                      className="w-6 h-6 rounded-full bg-primary text-on-primary flex items-center justify-center cursor-pointer"
+                      className="w-6 h-6 rounded-full bg-primary text-on-primary flex items-center justify-center cursor-pointer disabled:opacity-50"
                     >
                       <Plus className="w-3 h-3" />
                     </button>
@@ -727,7 +814,7 @@ function GenieContent() {
   );
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] max-w-[1600px] mx-auto overflow-hidden">
+    <div className="flex h-[calc(100dvh-4rem)] max-w-[1600px] mx-auto overflow-hidden">
       {/* Left Thread Sidebar (desktop) */}
       {sidebarOpen && (
         <aside className="hidden md:flex w-64 shrink-0 flex-col border-r border-outline-variant bg-surface-low">
@@ -771,7 +858,7 @@ function GenieContent() {
                   >
                     <button
                       type="button"
-                      onClick={() => setActiveThreadId(thread.id)}
+                      onClick={() => handleSelectThread(thread.id)}
                       className="flex-1 text-left min-w-0 cursor-pointer"
                     >
                       <p className="text-[13px] font-semibold truncate">{thread.title}</p>
@@ -786,7 +873,10 @@ function GenieContent() {
                       type="button"
                       onClick={() => handleDeleteThread(thread.id)}
                       aria-label={`Delete thread ${thread.title}`}
-                      className="opacity-0 group-hover:opacity-100 p-1 text-on-surface-variant hover:text-error cursor-pointer"
+                      className={cn(
+                        "p-1 text-on-surface-variant hover:text-error cursor-pointer transition-opacity",
+                        active ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus:opacity-100",
+                      )}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -835,6 +925,15 @@ function GenieContent() {
         {/* Chat top bar */}
         <div className="px-4 py-3 border-b border-outline-variant flex items-center justify-between gap-3 bg-surface/95">
           <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileThreadsOpen(true)}
+              title="Open threads"
+              aria-label="Open threads"
+              className="md:hidden inline-flex p-1.5 rounded-full border border-border-ink bg-surface-lowest hover:bg-surface-low cursor-pointer shrink-0"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
             {!sidebarOpen && (
               <button
                 type="button"
@@ -1028,7 +1127,7 @@ function GenieContent() {
                         <div className="flex flex-wrap items-center gap-2.5 pt-1">
                           <button
                             type="button"
-                            disabled={!canApprove}
+                            disabled={!canApprove || submittingApprovalId === entry.id}
                             onClick={() =>
                               handleApprovalDecision(
                                 entry.id,
@@ -1039,12 +1138,18 @@ function GenieContent() {
                             }
                             className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-primary text-on-primary border-2 border-border-ink paper-card-sm text-[13px] font-semibold disabled:opacity-50 cursor-pointer"
                           >
-                            <CheckCircle2 className="w-4 h-4" />
-                            Approve &amp; place order
+                            {submittingApprovalId === entry.id ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="w-4 h-4" />
+                            )}
+                            {submittingApprovalId === entry.id
+                              ? "Submitting..."
+                              : "Approve & place order"}
                           </button>
                           <button
                             type="button"
-                            disabled={streaming}
+                            disabled={streaming || submittingApprovalId === entry.id}
                             onClick={() =>
                               handleApprovalDecision(
                                 entry.id,
@@ -1089,7 +1194,7 @@ function GenieContent() {
         </div>
 
         {/* Composer */}
-        <div className="px-4 md:px-6 py-3 pb-20 md:pb-4 border-t border-outline-variant bg-surface">
+        <div className="px-4 md:px-6 py-3 pb-20 lg:pb-4 border-t border-outline-variant bg-surface">
           <div className="max-w-3xl mx-auto space-y-2">
             <form
               onSubmit={(e) => {
@@ -1156,6 +1261,81 @@ function GenieContent() {
       <aside className="hidden lg:flex w-80 shrink-0 flex-col border-l border-outline-variant bg-surface-low">
         {cartPanel}
       </aside>
+
+      {/* Mobile Threads Drawer */}
+      {mobileThreadsOpen && (
+        <div
+          className="fixed inset-0 z-40 md:hidden flex bg-black/50"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobileThreadsOpen(false);
+          }}
+        >
+          <div className="w-full max-w-xs h-full bg-surface-low border-r-2 border-border-ink flex flex-col">
+            <div className="p-3 border-b border-outline-variant flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={handleNewThread}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-full bg-surface-lowest border border-border-ink paper-card-sm text-[13px] font-semibold cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                New craving
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileThreadsOpen(false)}
+                aria-label="Close threads drawer"
+                className="p-2 rounded-full hover:bg-surface-container cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
+              {threads.length === 0 ? (
+                <p className="text-[12px] text-on-surface-variant px-2 py-4 text-center">
+                  Your conversations are saved here per user.
+                </p>
+              ) : (
+                threads.map((thread) => {
+                  const active = thread.id === activeThreadId;
+                  return (
+                    <div
+                      key={thread.id}
+                      className={cn(
+                        "rounded-xl border px-3 py-2 flex items-start justify-between gap-2",
+                        active
+                          ? "bg-surface-lowest border-border-ink paper-card-sm"
+                          : "border-transparent hover:bg-surface-container",
+                      )}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSelectThread(thread.id)}
+                        className="flex-1 text-left min-w-0 cursor-pointer"
+                      >
+                        <p className="text-[13px] font-semibold truncate">{thread.title}</p>
+                        <p className="text-[10px] font-mono text-on-surface-variant mt-0.5">
+                          {new Date(thread.updatedAt).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </p>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteThread(thread.id)}
+                        aria-label={`Delete thread ${thread.title}`}
+                        className="p-1 text-on-surface-variant hover:text-error cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Mobile Cart Drawer */}
       {mobileCartOpen && (

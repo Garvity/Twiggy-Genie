@@ -54,6 +54,16 @@ function OrderPreviewDialogBody({ onClose }: { onClose: () => void }) {
     return () => window.clearInterval(id);
   }, [preview?.expires_at]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !placing) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [placing, onClose]);
+
   const secondsLeft = useMemo(() => {
     if (!preview?.expires_at) return 300;
     const expiresMs = new Date(preview.expires_at).getTime();
@@ -122,6 +132,9 @@ function OrderPreviewDialogBody({ onClose }: { onClose: () => void }) {
       role="dialog"
       aria-modal="true"
       aria-labelledby="preview-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !placing) onClose();
+      }}
     >
       <section className="w-full max-w-xl rounded-3xl bg-surface-lowest border-2 border-border-ink paper-card p-6 space-y-5 my-auto">
         <div className="flex items-center justify-between gap-3 pb-3 border-b border-outline-variant">

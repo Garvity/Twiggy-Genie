@@ -65,11 +65,14 @@ export default function ConnectPage() {
     setError(null);
     setBusy(true);
     try {
+      const parsedBudget = Number(budget);
+      const safeBudget =
+        Number.isFinite(parsedBudget) && parsedBudget >= 0 ? parsedBudget : 500;
       const res = await api.mintEvalToken({
         diet,
         allergens,
         city,
-        budget: Math.max(0, Number(budget) || 500),
+        budget: safeBudget,
       });
       setToken(res.token);
       setShowToken(false);
@@ -90,7 +93,10 @@ export default function ConnectPage() {
       setCopiedKey(key);
       window.setTimeout(() => setCopiedKey((curr) => (curr === key ? null : curr)), 1600);
     } catch {
-      // ignore clipboard errors
+      setError({
+        code: "CLIPBOARD_ERROR",
+        message: "Clipboard access was blocked by your browser. Please select and copy manually.",
+      });
     }
   };
 
@@ -125,6 +131,25 @@ export default function ConnectPage() {
     ? `${token.slice(0, 14)}${"•".repeat(24)}${token.slice(-10)}`
     : "";
 
+  const claudeConfigDisplay = useMemo(
+    () =>
+      JSON.stringify(
+        {
+          mcpServers: {
+            "twiggy-genie": {
+              url: mcpUrl,
+              headers: {
+                Authorization: `Bearer ${token ? (showToken ? token : maskedToken) : "<YOUR_TOKEN>"}`,
+              },
+            },
+          },
+        },
+        null,
+        2,
+      ),
+    [mcpUrl, token, showToken, maskedToken],
+  );
+
   return (
     <AppShell>
       <div className="max-w-6xl mx-auto px-4 md:px-6 py-8 space-y-8">
@@ -148,7 +173,7 @@ export default function ConnectPage() {
 
         <div className="grid lg:grid-cols-12 gap-7 items-start">
           {/* Left: Eval Profile Builder */}
-          <section className="lg:col-span-5 rounded-2xl bg-surface-lowest border-2 border-border-ink paper-card p-6 space-y-5">
+          <section className="lg:col-span-5 min-w-0 rounded-2xl bg-surface-lowest border-2 border-border-ink paper-card p-5 sm:p-6 space-y-5">
             <div>
               <h2 className="font-headline font-semibold text-[22px]">
                 1. Configure sandbox user
@@ -312,7 +337,7 @@ export default function ConnectPage() {
           </section>
 
           {/* Right: Config Snippets */}
-          <div className="lg:col-span-7 space-y-5">
+          <div className="lg:col-span-7 min-w-0 space-y-5">
             <section className="rounded-2xl bg-surface-lowest border-[1.5px] border-border-ink paper-card p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-headline font-semibold text-[20px]">
@@ -328,7 +353,7 @@ export default function ConnectPage() {
                 </button>
               </div>
               <pre className="rounded-xl bg-surface-low border border-outline-variant p-4 font-mono text-[12px] leading-5 overflow-x-auto text-on-surface">
-                {claudeConfig}
+                {claudeConfigDisplay}
               </pre>
             </section>
 
@@ -348,17 +373,17 @@ export default function ConnectPage() {
                 </button>
               </div>
               <div className="text-[13px] text-on-surface-variant space-y-1">
-                <p>
+                <p className="break-words">
                   Run{" "}
-                  <code className="font-mono text-[12px] bg-surface-low px-1.5 py-0.5 rounded border border-outline-variant">
+                  <code className="font-mono text-[12px] bg-surface-low px-1.5 py-0.5 rounded border border-outline-variant break-all">
                     npx @modelcontextprotocol/inspector
                   </code>
                   , pick <strong>Streamable HTTP</strong>, URL{" "}
-                  <code className="font-mono text-[12px] bg-surface-low px-1.5 py-0.5 rounded border border-outline-variant">
+                  <code className="font-mono text-[12px] bg-surface-low px-1.5 py-0.5 rounded border border-outline-variant break-all">
                     {mcpUrl}
                   </code>
                   , and add header{" "}
-                  <code className="font-mono text-[12px] bg-surface-low px-1.5 py-0.5 rounded border border-outline-variant">
+                  <code className="font-mono text-[12px] bg-surface-low px-1.5 py-0.5 rounded border border-outline-variant break-all">
                     Authorization: Bearer &lt;token&gt;
                   </code>
                   .

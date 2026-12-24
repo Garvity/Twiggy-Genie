@@ -76,8 +76,12 @@ function BrowseContent() {
     [city, queryText, cuisine, maxPriceRupees, maxEta, minRating, spiceFilter, vegOnly, jainOnly, openOnly],
   );
 
+  const safetyKey = profile
+    ? `${profile.id}:${profile.diet}:${[...profile.allergens].sort().join(",")}`
+    : "";
+
   const { data, isLoading, error } = useQuery({
-    queryKey: ["restaurants", profile?.id, searchParams],
+    queryKey: ["restaurants", safetyKey, searchParams],
     queryFn: () => api.searchRestaurants(searchParams),
     enabled: Boolean(profile),
   });
@@ -292,10 +296,11 @@ function BrowseContent() {
         {filtersOpen && (
           <div className="rounded-2xl bg-surface-lowest border-[1.5px] border-border-ink paper-card p-5 grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
             <div className="space-y-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant block">
+              <label htmlFor="filter-cuisine" className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant block">
                 Cuisine
-              </span>
+              </label>
               <select
+                id="filter-cuisine"
                 value={cuisine}
                 onChange={(e) => setCuisine(e.target.value)}
                 className="w-full px-3 py-2 rounded-lg bg-surface-low border border-border-ink text-[13px]"
@@ -334,12 +339,13 @@ function BrowseContent() {
 
             <div className="space-y-2">
               <div className="flex justify-between text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
-                <span>Max dish price</span>
+                <label htmlFor="filter-max-price">Max dish price</label>
                 <span className="font-mono text-on-surface">
                   {maxPriceRupees >= 600 ? "Any" : `₹${maxPriceRupees}`}
                 </span>
               </div>
               <input
+                id="filter-max-price"
                 type="range"
                 min={100}
                 max={600}
@@ -352,10 +358,11 @@ function BrowseContent() {
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant block">
+                <label htmlFor="filter-max-eta" className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant block">
                   Max ETA
-                </span>
+                </label>
                 <select
+                  id="filter-max-eta"
                   value={maxEta ?? ""}
                   onChange={(e) => setMaxEta(e.target.value ? Number(e.target.value) : undefined)}
                   className="w-full px-2.5 py-2 rounded-lg bg-surface-low border border-border-ink text-[12px]"
@@ -367,10 +374,11 @@ function BrowseContent() {
                 </select>
               </div>
               <div className="space-y-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant block">
+                <label htmlFor="filter-min-rating" className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant block">
                   Min rating
-                </span>
+                </label>
                 <select
+                  id="filter-min-rating"
                   value={minRating ?? ""}
                   onChange={(e) =>
                     setMinRating(e.target.value ? Number(e.target.value) : undefined)

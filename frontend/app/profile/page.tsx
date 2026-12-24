@@ -47,7 +47,10 @@ function ProfileForm({ initialProfile }: { initialProfile: ProfileOut }) {
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const clearSaved = () => setSavedBanner(null);
+
   const toggleAllergen = (id: string) => {
+    clearSaved();
     setAllergens((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
@@ -145,7 +148,7 @@ function ProfileForm({ initialProfile }: { initialProfile: ProfileOut }) {
       )}
 
       <div className="grid lg:grid-cols-12 gap-7 items-start">
-        <div className="lg:col-span-8 space-y-5">
+        <fieldset disabled={saving} className="lg:col-span-8 space-y-5 min-w-0 disabled:opacity-75">
           {tab === "profile" ? (
             <>
               <section className="rounded-2xl bg-surface-lowest border-[1.5px] border-border-ink paper-card p-6 space-y-4">
@@ -159,7 +162,10 @@ function ProfileForm({ initialProfile }: { initialProfile: ProfileOut }) {
                       id="prof-name"
                       type="text"
                       value={name}
-                      onChange={(e) => setName(e.target.value)}
+                      onChange={(e) => {
+                        clearSaved();
+                        setName(e.target.value);
+                      }}
                       className="w-full px-3.5 py-2.5 rounded-lg bg-surface-low border-[1.5px] border-border-ink text-[14px] focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                   </div>
@@ -192,7 +198,10 @@ function ProfileForm({ initialProfile }: { initialProfile: ProfileOut }) {
                       <button
                         key={c.name}
                         type="button"
-                        onClick={() => setCity(c.name)}
+                        onClick={() => {
+                          clearSaved();
+                          setCity(c.name);
+                        }}
                         className={cn(
                           "px-3.5 py-1.5 rounded-full text-[13px] font-semibold border cursor-pointer",
                           active
@@ -206,10 +215,17 @@ function ProfileForm({ initialProfile }: { initialProfile: ProfileOut }) {
                   })}
                 </div>
 
+                <label htmlFor="prof-address" className="sr-only">
+                  Street address
+                </label>
                 <textarea
+                  id="prof-address"
                   rows={2}
                   value={address}
-                  onChange={(e) => setAddress(e.target.value)}
+                  onChange={(e) => {
+                    clearSaved();
+                    setAddress(e.target.value);
+                  }}
                   placeholder={`Flat / Street / Landmark in ${city}`}
                   className="w-full px-3.5 py-2.5 rounded-lg bg-surface-low border-[1.5px] border-border-ink text-[14px] focus:outline-none focus:ring-2 focus:ring-primary/40"
                 />
@@ -226,7 +242,10 @@ function ProfileForm({ initialProfile }: { initialProfile: ProfileOut }) {
                       <button
                         key={opt.id}
                         type="button"
-                        onClick={() => setDiet(opt.id)}
+                        onClick={() => {
+                          clearSaved();
+                          setDiet(opt.id);
+                        }}
                         className={cn(
                           "text-left p-4 rounded-xl border-[1.5px] transition-all cursor-pointer",
                           active
@@ -282,12 +301,17 @@ function ProfileForm({ initialProfile }: { initialProfile: ProfileOut }) {
                   </span>
                 </div>
                 <input
+                  id="prof-budget"
+                  aria-label="Default meal budget in rupees"
                   type="range"
                   min={150}
                   max={2500}
                   step={50}
                   value={budgetRupees}
-                  onChange={(e) => setBudgetRupees(Number(e.target.value))}
+                  onChange={(e) => {
+                    clearSaved();
+                    setBudgetRupees(Number(e.target.value));
+                  }}
                   className="w-full accent-primary cursor-pointer"
                 />
               </section>
@@ -321,7 +345,7 @@ function ProfileForm({ initialProfile }: { initialProfile: ProfileOut }) {
               )}
             </button>
           </div>
-        </div>
+        </fieldset>
 
         <div className="lg:col-span-4">
           <ProfilePreviewCard

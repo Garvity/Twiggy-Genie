@@ -39,8 +39,12 @@ function RestaurantMenuContent() {
   const [alert, setAlert] = useState<{ code?: string; message: string } | null>(null);
   const [pendingReplace, setPendingReplace] = useState<DishOut | null>(null);
 
+  const safetyKey = profile
+    ? `${profile.id}:${profile.diet}:${[...profile.allergens].sort().join(",")}`
+    : "";
+
   const { data, isLoading, error } = useQuery({
-    queryKey: ["menu", restaurantId, includeUnavailable, profile?.id],
+    queryKey: ["menu", restaurantId, includeUnavailable, safetyKey],
     queryFn: () => api.getRestaurantMenu(restaurantId, includeUnavailable),
     enabled: Boolean(restaurantId && profile),
   });

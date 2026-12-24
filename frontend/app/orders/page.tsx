@@ -68,10 +68,11 @@ function OrdersContent() {
     try {
       for (let i = 0; i < order.items.length; i++) {
         const line = order.items[i];
+        // Use idempotent mode="set" so retrying after a partial failure never doubles quantities.
         await addToCart.mutateAsync({
           dish_id: line.dish_id,
           qty: line.qty,
-          mode: "add",
+          mode: "set",
           replace_cart: replaceCart && i === 0,
         });
       }

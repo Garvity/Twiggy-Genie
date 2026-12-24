@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -41,32 +41,49 @@ function OrderTrackingContent() {
   const [streamActive, setStreamActive] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<{ code?: string; message: string } | null>(null);
+  const currentOrderIdRef = useRef(orderId);
+
+  useEffect(() => {
+    currentOrderIdRef.current = orderId;
+  }, [orderId]);
 
   useEffect(() => {
     if (!orderId || !token) return;
     const controller = new AbortController();
+    let active = true;
+    let latestStatus: string | null = null;
 
     const start = async () => {
+      // Clear any previously displayed order immediately when switching order IDs.
+      setOrder(null);
       setLoading(true);
+      setStreamActive(false);
       setError(null);
+
       try {
-        const initial = await api.getOrder(orderId);
+        const initial = await api.getOrder(orderId, controller.signal);
+        if (!active) return;
+        latestStatus = initial.status;
         setOrder(initial);
         setLoading(false);
 
         if (TERMINAL_STATUSES.has(initial.status)) return;
 
         setStreamActive(true);
-        await streamSse(
-          `/api/orders/${encodeURIComponent(orderId)}/events?poll_seconds=1.5&max_ticks=60`,
-          {
-            method: "GET",
-            token,
-            signal: controller.signal,
-            onEvent: (ev) => {
-              if (ev.event === "status") {
+        const maxReconnects = 5;
+        for (let attempt = 0; attempt <= maxReconnects; attempt++) {
+          if (!active || controller.signal.aborted) break;
+          await streamSse(
+            `/api/orders/${encodeURIComponent(orderId)}/events?poll_seconds=1.5&max_ticks=60`,
+            {
+              method: "GET",
+              token,
+              signal: controller.signal,
+              onEvent: (ev) => {
+                if (!active || ev.event !== "status") return;
                 try {
                   const updated = JSON.parse(ev.data) as OrderOut;
+                  latestStatus = updated.status;
                   setOrder(updated);
                   void queryClient.invalidateQueries({ queryKey: ["orders"] });
                   if (TERMINAL_STATUSES.has(updated.status)) {
@@ -75,12 +92,17 @@ function OrderTrackingContent() {
                 } catch {
                   // ignore malformed frame
                 }
-              }
+              },
             },
-          },
-        );
+          );
+          if (!active || controller.signal.aborted) break;
+          if (latestStatus && TERMINAL_STATUSES.has(latestStatus)) break;
+          if (attempt < maxReconnects) {
+            await new Promise((resolve) => window.setTimeout(resolve, 2000));
+          }
+        }
       } catch (err) {
-        if (!controller.signal.aborted) {
+        if (active && !controller.signal.aborted) {
           setError(
             isApiError(err)
               ? { code: err.code, message: err.message }
@@ -88,25 +110,30 @@ function OrderTrackingContent() {
           );
         }
       } finally {
-        setLoading(false);
-        setStreamActive(false);
+        if (active) {
+          setLoading(false);
+          setStreamActive(false);
+        }
       }
     };
 
     void start();
     return () => {
+      active = false;
       controller.abort();
     };
   }, [orderId, token, queryClient]);
 
   const handleCancel = async () => {
     if (!order) return;
+    const targetId = order.id;
     setError(null);
     setCancelling(true);
     try {
-      const res = await api.cancelOrder(order.id);
+      const res = await api.cancelOrder(targetId);
+      if (currentOrderIdRef.current !== targetId) return;
       setOrder((prev) =>
-        prev
+        prev && prev.id === targetId
           ? {
               ...prev,
               status: res.status,
@@ -118,13 +145,16 @@ function OrderTrackingContent() {
       setStreamActive(false);
       void queryClient.invalidateQueries({ queryKey: ["orders"] });
     } catch (err) {
+      if (currentOrderIdRef.current !== targetId) return;
       setError(
         isApiError(err)
           ? { code: err.code, message: err.message }
           : { message: "Could not cancel order." },
       );
     } finally {
-      setCancelling(false);
+      if (currentOrderIdRef.current === targetId) {
+        setCancelling(false);
+      }
     }
   };
 

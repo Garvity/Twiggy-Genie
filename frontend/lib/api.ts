@@ -184,8 +184,8 @@ export const api = {
     return requestJson<OrderOut[]>(`/api/orders?limit=${limit}`);
   },
 
-  getOrder(orderId: string) {
-    return requestJson<OrderOut>(`/api/orders/${encodeURIComponent(orderId)}`);
+  getOrder(orderId: string, signal?: AbortSignal) {
+    return requestJson<OrderOut>(`/api/orders/${encodeURIComponent(orderId)}`, { signal });
   },
 
   cancelOrder(orderId: string) {

@@ -347,6 +347,8 @@ function OnboardingForm({ initialProfile }: { initialProfile: ProfileOut }) {
                   </span>
                 </div>
                 <input
+                  id="onb-budget"
+                  aria-label="Default meal budget in rupees"
                   type="range"
                   min={150}
                   max={2500}

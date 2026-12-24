@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { AlertTriangle, X } from "lucide-react";
 
 interface ReplaceCartModalProps {
@@ -21,6 +22,17 @@ export function ReplaceCartModal({
   onCancel,
   onConfirm,
 }: ReplaceCartModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !isSubmitting) {
+        onCancel();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, isSubmitting, onCancel]);
+
   if (!open) return null;
 
   return (
@@ -29,6 +41,9 @@ export function ReplaceCartModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="replace-cart-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isSubmitting) onCancel();
+      }}
     >
       <div className="w-full max-w-md rounded-2xl bg-surface-lowest border-2 border-border-ink paper-card p-6 space-y-4">
         <div className="flex items-start justify-between gap-3">
@@ -43,8 +58,9 @@ export function ReplaceCartModal({
           <button
             type="button"
             onClick={onCancel}
+            disabled={isSubmitting}
             aria-label="Close dialog"
-            className="p-1.5 rounded-full border border-transparent hover:border-border-ink hover:bg-surface-low cursor-pointer"
+            className="p-1.5 rounded-full border border-transparent hover:border-border-ink hover:bg-surface-low cursor-pointer disabled:opacity-50"
           >
             <X className="w-4 h-4" />
           </button>

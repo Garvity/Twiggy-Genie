@@ -22,7 +22,8 @@ export function DishImage({
   sizes = "(max-width: 768px) 100vw, 33vw",
   preload = false,
 }: DishImageProps) {
-  const [failed, setFailed] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const failed = Boolean(src && failedSrc === src);
 
   if (!src || failed) {
     return (
@@ -51,7 +52,7 @@ export function DishImage({
       fill
       sizes={sizes}
       preload={preload}
-      onError={() => setFailed(true)}
+      onError={() => setFailedSrc(src)}
       className={cn("object-cover", className)}
     />
   );

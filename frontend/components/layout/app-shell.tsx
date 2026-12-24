@@ -36,7 +36,7 @@ function matchesPath(pathname: string, href: string) {
 
 function DesktopNavLinks({ pathname }: { pathname: string }) {
   return (
-    <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-1">
+    <nav aria-label="Primary navigation" className="hidden lg:flex items-center gap-1">
       {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
         const active = matchesPath(pathname, href);
         return (
@@ -80,7 +80,7 @@ function MobileNavLinks({ pathname }: { pathname: string }) {
   return (
     <nav
       aria-label="Mobile navigation"
-      className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-border-ink bg-surface/98 backdrop-blur-sm"
+      className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-border-ink bg-surface/98 backdrop-blur-sm"
     >
       <div className="grid grid-cols-4 h-16">
         {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
@@ -188,7 +188,7 @@ export function AppShell({
         </div>
       </header>
 
-      <main className={cn("flex-1", !hideFooterPadding && "pb-20 md:pb-8")}>
+      <main className={cn("flex-1", !hideFooterPadding && "pb-20 lg:pb-8")}>
         {children}
       </main>
 

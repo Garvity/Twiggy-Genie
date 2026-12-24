@@ -171,36 +171,39 @@ function CartContent() {
                 {cart.items.map((line) => (
                   <div
                     key={line.dish_id}
-                    className="p-4 sm:p-5 flex items-center gap-4"
+                    className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4"
                   >
-                    <div className="relative w-16 h-16 rounded-xl border border-border-ink overflow-hidden shrink-0 hidden sm:block">
-                      <DishImage src={line.image_url} alt={line.name} sizes="64px" />
-                    </div>
-
-                    <div className="flex-1 min-w-0 space-y-1">
-                      <div className="flex items-center gap-2">
-                        <DietDot dietClass={line.diet_class} size="sm" />
-                        <h3 className="font-semibold text-[15px] truncate">{line.name}</h3>
-                        {line.jain_friendly && (
-                          <span className="px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container border border-secondary text-[10px] font-bold">
-                            Jain
-                          </span>
-                        )}
+                    <div className="flex items-center gap-3 flex-1 min-w-0">
+                      <div className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-xl border border-border-ink overflow-hidden shrink-0">
+                        <DishImage src={line.image_url} alt={line.name} sizes="64px" />
                       </div>
-                      <p className="text-[12px] font-mono text-on-surface-variant">
-                        {formatPaise(line.unit_price_paise)} each · {line.prep_minutes}m prep
-                        {line.allergens.length > 0 &&
-                          ` · ${line.allergens.map(formatAllergenName).join(", ")}`}
-                      </p>
+
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <DietDot dietClass={line.diet_class} size="sm" />
+                          <h3 className="font-semibold text-[15px] truncate">{line.name}</h3>
+                          {line.jain_friendly && (
+                            <span className="px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container border border-secondary text-[10px] font-bold shrink-0">
+                              Jain
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[12px] font-mono text-on-surface-variant break-words">
+                          {formatPaise(line.unit_price_paise)} each · {line.prep_minutes}m prep
+                          {line.allergens.length > 0 &&
+                            ` · ${line.allergens.map(formatAllergenName).join(", ")}`}
+                        </p>
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-3 shrink-0">
+                    <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
                       <div className="inline-flex items-center gap-1 rounded-full bg-surface-low border border-border-ink p-0.5">
                         <button
                           type="button"
+                          disabled={addToCart.isPending || removeFromCart.isPending}
                           onClick={() => handleQty(line.dish_id, line.qty - 1)}
                           aria-label={`Decrease quantity of ${line.name}`}
-                          className="w-7 h-7 rounded-full hover:bg-surface-container flex items-center justify-center cursor-pointer"
+                          className="w-7 h-7 rounded-full hover:bg-surface-container flex items-center justify-center cursor-pointer disabled:opacity-50"
                         >
                           <Minus className="w-3.5 h-3.5" />
                         </button>
@@ -209,26 +212,30 @@ function CartContent() {
                         </span>
                         <button
                           type="button"
+                          disabled={addToCart.isPending || removeFromCart.isPending}
                           onClick={() => handleQty(line.dish_id, line.qty + 1)}
                           aria-label={`Increase quantity of ${line.name}`}
-                          className="w-7 h-7 rounded-full bg-primary text-on-primary flex items-center justify-center cursor-pointer"
+                          className="w-7 h-7 rounded-full bg-primary text-on-primary flex items-center justify-center cursor-pointer disabled:opacity-50"
                         >
                           <Plus className="w-3.5 h-3.5" />
                         </button>
                       </div>
 
-                      <span className="w-16 text-right font-mono font-semibold text-[14px] tabular-nums">
-                        {formatPaise(line.line_total_paise)}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="min-w-[56px] text-right font-mono font-semibold text-[14px] tabular-nums">
+                          {formatPaise(line.line_total_paise)}
+                        </span>
 
-                      <button
-                        type="button"
-                        onClick={() => removeFromCart.mutate(line.dish_id)}
-                        aria-label={`Remove ${line.name}`}
-                        className="p-1.5 text-on-surface-variant hover:text-error cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                        <button
+                          type="button"
+                          disabled={addToCart.isPending || removeFromCart.isPending}
+                          onClick={() => removeFromCart.mutate(line.dish_id)}
+                          aria-label={`Remove ${line.name}`}
+                          className="p-1.5 text-on-surface-variant hover:text-error cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}

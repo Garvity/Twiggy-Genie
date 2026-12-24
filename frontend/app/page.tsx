@@ -100,7 +100,7 @@ export default function LandingPage() {
 
           <nav
             aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-6 text-[14px] font-semibold text-on-surface-variant"
+            className="hidden lg:flex items-center gap-6 text-[14px] font-semibold text-on-surface-variant"
           >
             <a href="#how-it-works" className="hover:text-on-surface transition-colors">
               How it works
@@ -136,8 +136,8 @@ export default function LandingPage() {
 
       <main className="flex-1">
         {/* Hero */}
-        <section className="max-w-6xl mx-auto px-5 pt-10 pb-12 lg:pt-14 lg:pb-16 grid lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-6 space-y-6">
+        <section className="max-w-6xl mx-auto px-5 pt-10 pb-12 lg:pt-14 lg:pb-16 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-6 min-w-0 space-y-6">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container border border-secondary text-[11px] font-bold tracking-wider uppercase">
               <ShieldCheck className="w-3.5 h-3.5" strokeWidth={2.5} />
               Code-enforced food safety
@@ -188,7 +188,7 @@ export default function LandingPage() {
           </div>
 
           {/* Hero Live Genie Session Card */}
-          <div className="lg:col-span-6">
+          <div className="lg:col-span-6 min-w-0">
             <div className="rounded-2xl bg-surface-lowest border-2 border-border-ink paper-card overflow-hidden">
               <div className="px-4 py-2.5 border-b border-outline-variant bg-surface-low flex items-center justify-between text-[12px] font-mono">
                 <span className="inline-flex items-center gap-2 text-on-surface font-medium">
@@ -222,8 +222,8 @@ export default function LandingPage() {
                     <Sparkles className="w-4 h-4" strokeWidth={2.2} />
                   </span>
 
-                  <div className="flex-1 rounded-xl border-[1.5px] border-border-ink bg-surface-lowest p-3 paper-card-sm flex items-center gap-3">
-                    <div className="relative w-20 h-20 rounded-lg overflow-hidden border border-border-ink shrink-0">
+                  <div className="flex-1 min-w-0 rounded-xl border-[1.5px] border-border-ink bg-surface-lowest p-3 paper-card-sm flex items-center gap-3">
+                    <div className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-lg overflow-hidden border border-border-ink shrink-0">
                       <Image
                         src="/editorial/hero-chilli-paneer.jpg"
                         alt="Guntur Chilli Paneer"
