@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Sequence
@@ -25,6 +26,18 @@ from app.models import User
 from app.schemas.common import paise_to_rupees
 
 logger = logging.getLogger(__name__)
+_BACKGROUND_TASKS: set[asyncio.Task[Any]] = set()
+
+
+async def _safe_remember(
+    remember_fn: Any,
+    user_id: str,
+    messages: list[dict[str, str]],
+) -> None:
+    try:
+        await asyncio.wait_for(remember_fn(user_id, messages), timeout=25.0)
+    except Exception:
+        logger.exception("memory remember callback failed for user_id=%s", user_id)
 
 
 class AgentState(TypedDict):
@@ -34,6 +47,23 @@ class AgentState(TypedDict):
 def format_sse(event: str, data: dict[str, Any]) -> str:
     """Format a single SSE JSON event."""
     return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
+
+
+def _extract_message_text(content: Any) -> str:
+    """Extract plain text from either a string (OpenAI/CF) or content block list (Gemini)."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and block.get("type") == "text":
+                text = block.get("text")
+                if isinstance(text, str):
+                    parts.append(text)
+        return "".join(parts)
+    return ""
 
 
 def build_agent_graph(
@@ -168,7 +198,14 @@ async def stream_chat_turn(
     query_for_memory = message or ""
     memories: list[str] = []
     if query_for_memory:
-        memories = await recall_fn(str(user.id), query_for_memory)
+        try:
+            memories = await asyncio.wait_for(
+                recall_fn(str(user.id), query_for_memory),
+                timeout=10.0,
+            )
+        except Exception:
+            logger.exception("memory recall timed out or failed for user_id=%s", user.id)
+            memories = []
 
     system_prompt = build_system_message(
         diet=user.diet,
@@ -218,10 +255,10 @@ async def stream_chat_turn(
                             "tool_call",
                             {"id": tc["id"], "name": tc["name"], "args": tc.get("args", {})},
                         )
-                    content = getattr(msg, "content", "")
-                    if isinstance(content, str) and content.strip():
-                        assistant_texts.append(content)
-                        yield format_sse("text", {"delta": content})
+                    text = _extract_message_text(getattr(msg, "content", ""))
+                    if text.strip():
+                        assistant_texts.append(text)
+                        yield format_sse("text", {"delta": text})
 
             if "tools" in chunk:
                 for msg in chunk["tools"].get("messages", []):
@@ -242,16 +279,18 @@ async def stream_chat_turn(
                         yield format_sse("preview", {"thread_id": thread_id, "preview": parsed})
 
         if message and assistant_texts:
-            try:
-                await remember_fn(
+            task = asyncio.create_task(
+                _safe_remember(
+                    remember_fn,
                     str(user.id),
                     [
                         {"role": "user", "content": message},
                         {"role": "assistant", "content": "\n".join(assistant_texts)},
                     ],
                 )
-            except Exception:
-                logger.exception("memory remember callback failed for user_id=%s", user.id)
+            )
+            _BACKGROUND_TASKS.add(task)
+            task.add_done_callback(_BACKGROUND_TASKS.discard)
 
         yield format_sse(
             "done",

@@ -53,7 +53,12 @@ async def call_mcp_tool(
     result = body.get("result", {})
     if result.get("isError"):
         content = result.get("content") or []
-        return content[0].get("text", '{"error":{"code":"TOOL_ERROR"}}') if content else "{}"
+        text = content[0].get("text", "") if content else ""
+        # Strip mcp==2.4.0's "Error executing tool <name>: " prefix when JSON is present.
+        json_start = text.find("{")
+        if json_start != -1:
+            return text[json_start:]
+        return text or '{"error":{"code":"TOOL_ERROR"}}'
     if result.get("structuredContent") is not None:
         return json.dumps(result["structuredContent"])
     content = result.get("content") or []

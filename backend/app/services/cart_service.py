@@ -227,6 +227,7 @@ async def add_or_set_cart_item(
             user_id=user.id,
             restaurant_id=restaurant.id,
             status=CartStatus.ACTIVE.value,
+            items=[],
         )
         session.add(cart)
         await session.flush()
@@ -254,7 +255,7 @@ async def add_or_set_cart_item(
         existing_item.qty = new_line_qty
 
     await session.commit()
-    await session.refresh(cart)
+    await session.refresh(cart, attribute_names=["items"])
     return await _load_cart_view(session, user, cart)
 
 
@@ -289,7 +290,7 @@ async def remove_cart_item(
     await session.commit()
     if cart.status != CartStatus.ACTIVE.value:
         return CartOut()
-    await session.refresh(cart)
+    await session.refresh(cart, attribute_names=["items"])
     return await _load_cart_view(session, user, cart)
 
 
