@@ -32,7 +32,7 @@ The brief says the stack can be **any**. The suggested list is examples, not a w
 | Layer | Choice | Why |
 |---|---|---|
 | Ordering agent | **LangGraph** + `AsyncPostgresSaver` | Stateful graph with tool loop, `interrupt()` approval gate before `place_order`, Postgres short-term memory keyed by `thread_id`, and SSE JSON event streaming. |
-| Long-term memory | **Mem0 (open-source `mem0ai`) + `pgvector`** | Keyed by `user_id` behind a swappable `recall()` / `remember()` module; `history_db_path` stored on a persistent Docker volume. |
+| Long-term memory | **Mem0 (open-source `mem0ai`) + `pgvector` + Postgres history** | Keyed by `user_id` behind a swappable `recall()` / `remember()` module; Jina-only embeddings (`jina-embeddings-v3`, `1024` dims); history stored in Postgres (`public.mem0_history` / `mem0_messages`), no SQLite file. |
 | LLM gateway & provider | **Cloudflare AI Gateway** (`langchain-openai`) + **Gemini fallback** (`langchain-google-genai`) | Single model factory with `.with_fallbacks(...)` if Cloudflare is unset or fails. |
 | Guardrails | Plain Python (`services/guardrails.py`) | Deterministic, enforced in the service layer |
 | Evals | Custom `run_evals.py` + no-LLM `adversarial_test.py` | Ground-truth checks against the DB. `pydantic-evals` is optional |

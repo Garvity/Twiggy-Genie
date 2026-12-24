@@ -1,4 +1,4 @@
-"""Unit tests for Cloudflare AI Gateway primary + direct Gemini fallback model factory."""
+"""Unit tests for Cloudflare/Gemini LLM factory and Jina-only embeddings config."""
 
 from __future__ import annotations
 
@@ -26,14 +26,15 @@ def _make_settings(**overrides: object) -> Settings:
         "CLOUDFLARE_GATEWAY_ID": "twiggy-genie",
         "CLOUDFLARE_API_TOKEN": "cf-token",
         "CLOUDFLARE_MODEL_ALIAS": "custom/twiggy-genie",
-        "CLOUDFLARE_EMBED_MODEL": "text-embedding-3-small",
         "GEMINI_API_KEY": "",
         "GEMINI_MODEL": "gemini-2.5-flash",
-        "GEMINI_EMBED_MODEL": "gemini-embedding-2-preview",
-        "MEM0_HISTORY_DB_PATH": "/data/mem0/history.db",
+        "JINA_EMBEDDINGS_API_KEY": "jina-key",
+        "JINA_EMBED_MODEL": "jina-embeddings-v3",
+        "JINA_EMBED_BASE_URL": "https://api.jina.ai/v1",
+        "MEM0_EMBEDDING_DIMS": 1024,
     }
     base.update(overrides)
-    return Settings(**base)  # type: ignore[arg-type]
+    return Settings(_env_file=None, **base)  # type: ignore[arg-type,call-arg]
 
 
 def test_agent_db_url_converts_asyncpg_and_compat_url() -> None:
@@ -46,7 +47,7 @@ def test_agent_db_url_converts_asyncpg_and_compat_url() -> None:
     assert cfg.effective_mcp_url == "http://localhost:8000/mcp"
 
 
-def test_model_factory_cloudflare_only() -> None:
+def test_model_factory_cloudflare_only_and_jina_embeddings() -> None:
     cfg = _make_settings(GEMINI_API_KEY="")
     model = get_chat_model(cfg=cfg)
     assert isinstance(model, ChatOpenAI)
@@ -58,8 +59,10 @@ def test_model_factory_cloudflare_only() -> None:
     assert llm_cfg["provider"] == "openai"
     assert llm_cfg["config"]["openai_base_url"] == cfg.cloudflare_compat_base_url
     assert embed_cfg["provider"] == "openai"
-    assert embed_cfg["config"]["openai_base_url"] == cfg.cloudflare_compat_base_url
-    assert embed_cfg["config"]["embedding_dims"] == 1536
+    assert embed_cfg["config"]["openai_base_url"] == "https://api.jina.ai/v1"
+    assert embed_cfg["config"]["model"] == "jina-embeddings-v3"
+    assert embed_cfg["config"]["api_key"] == "jina-key"
+    assert embed_cfg["config"]["embedding_dims"] == 1024
 
 
 def test_model_factory_attaches_gemini_fallback_with_tools() -> None:
@@ -75,7 +78,7 @@ def test_model_factory_attaches_gemini_fallback_with_tools() -> None:
     assert len(model.fallbacks) == 1
 
 
-def test_model_factory_uses_gemini_when_cloudflare_unset() -> None:
+def test_model_factory_uses_gemini_for_llm_only_while_embedder_stays_jina() -> None:
     cfg = _make_settings(CLOUDFLARE_API_TOKEN="", GEMINI_API_KEY="gem-key")
     model = get_chat_model(cfg=cfg)
     assert isinstance(model, ChatGoogleGenerativeAI)
@@ -85,12 +88,20 @@ def test_model_factory_uses_gemini_when_cloudflare_unset() -> None:
     embed_cfg = get_mem0_embedder_config(cfg=cfg)
     assert llm_cfg["provider"] == "gemini"
     assert llm_cfg["config"]["model"] == "gemini-2.5-flash"
-    assert embed_cfg["provider"] == "gemini"
-    assert embed_cfg["config"]["model"] == "gemini-embedding-2-preview"
-    assert embed_cfg["config"]["embedding_dims"] == 1536
+    # Embeddings MUST remain Jina-only even when LLM falls back to Gemini.
+    assert embed_cfg["config"]["openai_base_url"] == "https://api.jina.ai/v1"
+    assert embed_cfg["config"]["model"] == "jina-embeddings-v3"
 
 
-def test_model_factory_fails_clearly_when_neither_provider_configured() -> None:
+def test_embedder_fails_clearly_when_jina_key_missing() -> None:
+    cfg = _make_settings(JINA_EMBEDDINGS_API_KEY="", GEMINI_API_KEY="gem-key")
+    with pytest.raises(AppError) as exc_info:
+        get_mem0_embedder_config(cfg=cfg)
+    assert exc_info.value.status_code == 503
+    assert "JINA_EMBEDDINGS_API_KEY" in exc_info.value.message
+
+
+def test_model_factory_fails_clearly_when_neither_llm_configured() -> None:
     cfg = _make_settings(CLOUDFLARE_API_TOKEN="", GEMINI_API_KEY="")
     with pytest.raises(AppError) as exc_info:
         get_chat_model(cfg=cfg)

@@ -168,31 +168,20 @@ def get_mem0_llm_config(*, cfg: Settings = settings) -> dict[str, Any]:
 
 
 def get_mem0_embedder_config(*, cfg: Settings = settings) -> dict[str, Any]:
-    """Mem0 embedder config: Cloudflare AI Gateway primary, Gemini fallback."""
-    creds = _cloudflare_creds(cfg)
-    if creds is not None:
-        base_url, token = creds
-        return {
-            "provider": "openai",
-            "config": {
-                "model": cfg.cloudflare_embed_model,
-                "api_key": token,
-                "openai_base_url": base_url,
-                "embedding_dims": cfg.mem0_embedding_dims,
-            },
-        }
-    key = _gemini_key(cfg)
-    if key is not None:
-        return {
-            "provider": "gemini",
-            "config": {
-                "model": cfg.gemini_embed_model,
-                "api_key": key,
-                "embedding_dims": cfg.mem0_embedding_dims,
-            },
-        }
-    raise AppError(
-        ErrorCode.INTERNAL_ERROR.value,
-        "No embedder provider configured for Mem0.",
-        status_code=503,
-    )
+    """Mem0 embedder config: Jina AI embeddings ONLY (no Cloudflare/Gemini fallback)."""
+    api_key = cfg.jina_embeddings_api_key.strip()
+    if not api_key:
+        raise AppError(
+            ErrorCode.INTERNAL_ERROR.value,
+            "Jina embeddings are not configured. Set JINA_EMBEDDINGS_API_KEY.",
+            status_code=503,
+        )
+    return {
+        "provider": "openai",
+        "config": {
+            "model": cfg.jina_embed_model,
+            "api_key": api_key,
+            "openai_base_url": cfg.jina_embed_base_url.rstrip("/"),
+            "embedding_dims": cfg.mem0_embedding_dims,
+        },
+    }
