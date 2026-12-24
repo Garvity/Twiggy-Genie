@@ -62,3 +62,5 @@ def test_build_rows_sanitizes_and_converts_paise() -> None:
     assert coastal_large
     assert all(d["base_name"] == "Veg Thali (Coastal)" for d in coastal_large)
     assert all(d["variant"] == "Large" for d in coastal_large)
+    assert all(r["image_credit"] is None for r in restaurants)
+    assert all(d["image_credit"] is None for d in dishes)
