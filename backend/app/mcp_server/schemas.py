@@ -32,6 +32,7 @@ class MCPDish(BaseModel):
     prep_minutes: int
     rating: float
     available: bool
+    image_url: str | None = None
 
 
 class MCPRestaurant(BaseModel):
@@ -45,6 +46,7 @@ class MCPRestaurant(BaseModel):
     price_band: int
     distance_km: float | None = None
     eta_minutes: int | None = None
+    image_url: str | None = None
 
 
 class MCPSearchResult(BaseModel):
@@ -168,6 +170,7 @@ def map_dish(dish: DishOut) -> MCPDish:
         prep_minutes=dish.prep_minutes,
         rating=dish.rating,
         available=dish.available,
+        image_url=dish.image_url,
     )
 
 
@@ -183,6 +186,7 @@ def map_restaurant(r: RestaurantSummary) -> MCPRestaurant:
         price_band=r.price_band,
         distance_km=r.distance_km,
         eta_minutes=r.eta_minutes,
+        image_url=r.image_url,
     )
 
 
