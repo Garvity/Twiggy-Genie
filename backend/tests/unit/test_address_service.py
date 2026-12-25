@@ -176,6 +176,37 @@ async def test_select_edit_and_delete_promotes_next_address() -> None:
     assert user.city == "Bengaluru"
 
 
+async def test_city_change_with_partial_coord_recomputes_centroid() -> None:
+    user = _make_user()
+    db = _FakeAddressSession()
+
+    addr = await create_address(
+        db,  # type: ignore[arg-type]
+        user,
+        AddressCreate(
+            label="Home",
+            flat_no="10",
+            area="Indiranagar",
+            city="Bengaluru",
+            lat=12.97,
+            lng=77.59,
+            phone="9999999999",
+        ),
+    )
+
+    updated = await update_address(
+        db,  # type: ignore[arg-type]
+        user,
+        addr.id,
+        AddressUpdate(city="Hyderabad", lat=17.385),
+    )
+
+    # Must not keep Bengaluru longitude (77.59) paired with Hyderabad latitude (17.385).
+    assert updated.city == "Hyderabad"
+    assert updated.lng is not None and updated.lng > 78.0
+    assert user.lng == updated.lng
+
+
 async def test_user_cannot_modify_another_users_address() -> None:
     user_a = _make_user()
     user_b = _make_user()

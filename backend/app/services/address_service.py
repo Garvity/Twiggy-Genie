@@ -61,6 +61,11 @@ def _sync_user_default(user: User, active: UserAddress | None) -> None:
     user.lng = lng
 
 
+async def _lock_user_row(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Serialize per-user default-address changes via SELECT ... FOR UPDATE."""
+    await session.execute(select(User.id).where(User.id == user_id).with_for_update())
+
+
 async def _fetch_user_addresses(session: AsyncSession, user_id: uuid.UUID) -> list[UserAddress]:
     stmt = (
         select(UserAddress)
@@ -101,6 +106,7 @@ async def create_address(
     user: User,
     payload: AddressCreate,
 ) -> AddressOut:
+    await _lock_user_row(session, user.id)
     existing = await _fetch_user_addresses(session, user.id)
     canonical_city = normalize_city(payload.city) or payload.city.strip()
     lat, lng = _resolve_coords(canonical_city, payload.lat, payload.lng)
@@ -141,6 +147,7 @@ async def update_address(
     address_id: uuid.UUID,
     payload: AddressUpdate,
 ) -> AddressOut:
+    await _lock_user_row(session, user.id)
     address = await _get_owned_address(session, user.id, address_id)
     fields = payload.model_fields_set
 
@@ -167,12 +174,19 @@ async def update_address(
         city_changed = canonical_city != address.city
         address.city = canonical_city
 
-    if "lat" in fields:
-        address.lat = payload.lat
-    if "lng" in fields:
-        address.lng = payload.lng
-    if city_changed and "lat" not in fields and "lng" not in fields:
+    has_both_coords = (
+        "lat" in fields
+        and "lng" in fields
+        and payload.lat is not None
+        and payload.lng is not None
+    )
+    if city_changed and not has_both_coords:
         address.lat, address.lng = _resolve_coords(address.city, None, None)
+    else:
+        if "lat" in fields:
+            address.lat = payload.lat
+        if "lng" in fields:
+            address.lng = payload.lng
 
     if "is_default" in fields and payload.is_default is True:
         existing = await _fetch_user_addresses(session, user.id)
@@ -193,6 +207,7 @@ async def select_address(
     user: User,
     address_id: uuid.UUID,
 ) -> AddressOut:
+    await _lock_user_row(session, user.id)
     target = await _get_owned_address(session, user.id, address_id)
     existing = await _fetch_user_addresses(session, user.id)
     for row in existing:
@@ -210,6 +225,7 @@ async def delete_address(
     user: User,
     address_id: uuid.UUID,
 ) -> None:
+    await _lock_user_row(session, user.id)
     target = await _get_owned_address(session, user.id, address_id)
     was_default = target.is_default
     await session.delete(target)
