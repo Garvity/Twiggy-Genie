@@ -1,8 +1,11 @@
-"""Per-user cart service enforcing all safety, availability, mismatch, and qty guardrails."""
+"""Per-user cart service enforcing safety, availability, mismatch, staleness, and qty rules."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -20,9 +23,30 @@ from app.schemas.cart import CartLineOut, CartOut
 from app.services.facts import current_local_time, dish_to_facts, restaurant_to_facts, user_to_facts
 from app.services.geo import estimate_eta_minutes
 
+STALE_CART_WARNING = "Your earlier cart had expired."
+
 
 def _raise_verdict(code: ErrorCode, reason: str, details: dict) -> None:
     raise AppError(code.value, reason, status_code=status_for_code(code), details=details)
+
+
+def _ensure_aware(dt: datetime) -> datetime:
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
+def is_cart_stale(
+    cart: Cart,
+    *,
+    now: datetime | None = None,
+    stale_hours: int | None = None,
+) -> bool:
+    """Return True when an ACTIVE cart has been untouched past CART_STALE_HOURS."""
+    updated_at = getattr(cart, "updated_at", None)
+    if updated_at is None:
+        return False
+    hours = settings.cart_stale_hours if stale_hours is None else stale_hours
+    current = _ensure_aware(now or datetime.now(tz=UTC))
+    return (current - _ensure_aware(updated_at)) > timedelta(hours=hours)
 
 
 def build_cart_out(
@@ -30,17 +54,25 @@ def build_cart_out(
     restaurant: Restaurant | None,
     dishes_by_id: dict[str, Dish],
     user: User,
+    *,
+    reset_reason: str | None = None,
+    extra_warnings: list[str] | None = None,
+    existing_items_note: str | None = None,
 ) -> CartOut:
     """Build a CartOut snapshot with totals, ETA, budget/high-value flags, and safety warnings."""
     if cart is None or restaurant is None or not cart.items:
-        return CartOut()
+        return CartOut(
+            warnings=list(extra_warnings or []),
+            reset_reason=reset_reason,
+            existing_items_note=existing_items_note,
+        )
 
     user_facts = user_to_facts(user)
     rest_facts = restaurant_to_facts(restaurant)
     local_t = current_local_time() if settings.enforce_open_hours else None
 
     lines: list[CartLineOut] = []
-    warnings: list[str] = []
+    warnings: list[str] = list(extra_warnings or [])
     subtotal_paise = 0
     item_count = 0
     max_prep = 0
@@ -110,7 +142,6 @@ def build_cart_out(
             "Explicit high-value acknowledgement is required before placing."
         )
 
-    # Deduplicate warnings while preserving order.
     deduped_warnings = list(dict.fromkeys(warnings))
 
     return CartOut(
@@ -128,11 +159,13 @@ def build_cart_out(
         exceeds_budget=over_budget,
         requires_high_value_ack=high_value,
         warnings=deduped_warnings,
+        reset_reason=reset_reason,
+        existing_items_note=existing_items_note,
     )
 
 
 async def get_active_cart(session: AsyncSession, user: User) -> Cart | None:
-    """Fetch the user's single ACTIVE cart, if any."""
+    """Fetch the user's single ACTIVE cart, if any (never mutates updated_at)."""
     return (
         await session.scalars(
             select(Cart).where(
@@ -143,19 +176,81 @@ async def get_active_cart(session: AsyncSession, user: User) -> Cart | None:
     ).first()
 
 
-async def _load_cart_view(session: AsyncSession, user: User, cart: Cart | None) -> CartOut:
+async def _load_cart_view(
+    session: AsyncSession,
+    user: User,
+    cart: Cart | None,
+    *,
+    reset_reason: str | None = None,
+    extra_warnings: list[str] | None = None,
+    existing_items_note: str | None = None,
+) -> CartOut:
     if cart is None or not cart.items:
-        return CartOut()
+        return CartOut(
+            warnings=list(extra_warnings or []),
+            reset_reason=reset_reason,
+            existing_items_note=existing_items_note,
+        )
     restaurant = await session.get(Restaurant, cart.restaurant_id)
     dish_ids = [item.dish_id for item in cart.items]
     dishes = list((await session.scalars(select(Dish).where(Dish.id.in_(dish_ids)))).all())
-    return build_cart_out(cart, restaurant, {d.id: d for d in dishes}, user)
+    return build_cart_out(
+        cart,
+        restaurant,
+        {d.id: d for d in dishes},
+        user,
+        reset_reason=reset_reason,
+        extra_warnings=extra_warnings,
+        existing_items_note=existing_items_note,
+    )
 
 
-async def view_cart(session: AsyncSession, user: User) -> CartOut:
-    """Return the authenticated user's active cart with fresh totals and safety warnings."""
+async def view_cart(
+    session: AsyncSession,
+    user: User,
+    *,
+    now: datetime | None = None,
+) -> CartOut:
+    """Return the authenticated user's active cart; expire stale carts lazily.
+
+    Never touches `updated_at` on a fresh cart. Locks the cart row before
+    marking it ABANDONED so a concurrent update cannot be silently lost.
+    """
     cart = await get_active_cart(session, user)
+    if cart is not None and is_cart_stale(cart, now=now):
+        locked = (
+            await session.scalars(
+                select(Cart)
+                .where(
+                    Cart.id == cart.id,
+                    Cart.status == CartStatus.ACTIVE.value,
+                )
+                .with_for_update()
+            )
+        ).first()
+        if locked is not None and is_cart_stale(locked, now=now):
+            locked.status = CartStatus.ABANDONED.value
+            locked.cart_reset_reason = "STALE"
+            await session.commit()
+            return CartOut(
+                reset_reason="STALE",
+                warnings=[STALE_CART_WARNING],
+            )
+        cart = locked
     return await _load_cart_view(session, user, cart)
+
+
+async def _format_existing_items_note(
+    session: AsyncSession,
+    existing_items: list[CartItem],
+) -> str | None:
+    if not existing_items:
+        return None
+    dish_ids = [i.dish_id for i in existing_items]
+    dishes = list((await session.scalars(select(Dish).where(Dish.id.in_(dish_ids)))).all())
+    names_by_id = {d.id: d.name for d in dishes}
+    parts = [f"{i.qty} x {names_by_id.get(i.dish_id, i.dish_id)}" for i in existing_items]
+    return f"Already in your cart: {', '.join(parts)}."
 
 
 async def add_or_set_cart_item(
@@ -166,8 +261,14 @@ async def add_or_set_cart_item(
     qty: int,
     mode: str = "add",
     replace_cart: bool = False,
+    now: datetime | None = None,
 ) -> CartOut:
-    """Validate guardrails and add/set a dish in the authenticated user's active cart."""
+    """Validate guardrails and add/set a dish in the authenticated user's active cart.
+
+    Supports `mode="set", qty=0` to remove a line, lazy stale-cart expiration,
+    explicit restaurant replacement (`cart_reset_reason="REPLACED"`), and
+    safe retry on concurrent first-add unique constraint races.
+    """
     normalized_id = dish_id.strip().upper()
     dish = await session.get(Dish, normalized_id)
     if dish is None:
@@ -185,6 +286,24 @@ async def add_or_set_cart_item(
             status_code=status_for_code(ErrorCode.NOT_FOUND),
         )
 
+    if mode not in ("add", "set"):
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "mode must be 'add' or 'set'.",
+            status_code=status_for_code(ErrorCode.VALIDATION_ERROR),
+        )
+
+    # Allow removing a line cleanly with mode="set", qty=0 before availability checks.
+    if mode == "set" and qty == 0:
+        return await remove_cart_item(session, user, normalized_id, now=now)
+
+    if qty < 1:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "qty must be >= 1 when adding items.",
+            status_code=status_for_code(ErrorCode.VALIDATION_ERROR),
+        )
+
     local_t = current_local_time() if settings.enforce_open_hours else None
     verdict = dish_safety_verdict(
         user_to_facts(user),
@@ -196,41 +315,100 @@ async def add_or_set_cart_item(
     if not verdict.allowed and verdict.code is not None:
         _raise_verdict(verdict.code, verdict.reason, verdict.details)
 
-    if mode not in ("add", "set"):
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR,
-            "mode must be 'add' or 'set'.",
-            status_code=status_for_code(ErrorCode.VALIDATION_ERROR),
-        )
+    current_time = _ensure_aware(now or datetime.now(tz=UTC))
+    reset_reason: str | None = None
+    extra_warnings: list[str] = []
+    existing_items_note: str | None = None
 
     cart = await get_active_cart(session, user)
+    if cart is not None and is_cart_stale(cart, now=current_time):
+        cart.status = CartStatus.ABANDONED.value
+        cart.cart_reset_reason = "STALE"
+        await session.flush()
+        cart = None
+        reset_reason = "STALE"
+        extra_warnings.append(STALE_CART_WARNING)
+
     if cart is not None and cart.restaurant_id != restaurant.id:
+        active_rest = await session.get(Restaurant, cart.restaurant_id)
+        active_rest_name = active_rest.name if active_rest is not None else cart.restaurant_id
         if not replace_cart:
             raise AppError(
                 ErrorCode.CART_RESTAURANT_MISMATCH,
                 (
-                    f"Your active cart is from {cart.restaurant_id}. "
-                    "Clear it or pass replace_cart=true to switch restaurants."
+                    f"Your active cart already has items from {active_rest_name}. "
+                    "Would you like to replace it and start a new cart from "
+                    f"{restaurant.name}?"
                 ),
                 status_code=status_for_code(ErrorCode.CART_RESTAURANT_MISMATCH),
                 details={
                     "active_restaurant_id": cart.restaurant_id,
+                    "active_restaurant_name": active_rest_name,
                     "requested_restaurant_id": restaurant.id,
+                    "requested_restaurant_name": restaurant.name,
                 },
             )
         cart.status = CartStatus.ABANDONED.value
+        cart.cart_reset_reason = "REPLACED"
         await session.flush()
         cart = None
+        reset_reason = "REPLACED"
 
     if cart is None:
-        cart = Cart(
+        new_cart = Cart(
             user_id=user.id,
             restaurant_id=restaurant.id,
             status=CartStatus.ACTIVE.value,
             items=[],
         )
-        session.add(cart)
-        await session.flush()
+        try:
+            async with session.begin_nested():
+                session.add(new_cart)
+                await session.flush()
+            cart = new_cart
+        except IntegrityError:
+            # Another concurrent first add won the partial unique index race; reuse it.
+            cart = await get_active_cart(session, user)
+            if cart is None:
+                raise
+            if cart.restaurant_id != restaurant.id:
+                active_rest = await session.get(Restaurant, cart.restaurant_id)
+                active_rest_name = (
+                    active_rest.name if active_rest is not None else cart.restaurant_id
+                )
+                if not replace_cart:
+                    raise AppError(
+                        ErrorCode.CART_RESTAURANT_MISMATCH,
+                        (
+                            f"Your active cart already has items from {active_rest_name}. "
+                            "Would you like to replace it and start a new cart from "
+                            f"{restaurant.name}?"
+                        ),
+                        status_code=status_for_code(ErrorCode.CART_RESTAURANT_MISMATCH),
+                        details={
+                            "active_restaurant_id": cart.restaurant_id,
+                            "active_restaurant_name": active_rest_name,
+                            "requested_restaurant_id": restaurant.id,
+                            "requested_restaurant_name": restaurant.name,
+                        },
+                    ) from None
+                cart.status = CartStatus.ABANDONED.value
+                cart.cart_reset_reason = "REPLACED"
+                await session.flush()
+                replacement = Cart(
+                    user_id=user.id,
+                    restaurant_id=restaurant.id,
+                    status=CartStatus.ACTIVE.value,
+                    items=[],
+                )
+                session.add(replacement)
+                await session.flush()
+                cart = replacement
+                reset_reason = "REPLACED"
+
+    if cart.items:
+        # Surface what was already in the cart for same-restaurant adds across chats.
+        existing_items_note = await _format_existing_items_note(session, list(cart.items))
 
     existing_item = next((i for i in cart.items if i.dish_id == dish.id), None)
     existing_qty = existing_item.qty if existing_item is not None else 0
@@ -254,17 +432,27 @@ async def add_or_set_cart_item(
     else:
         existing_item.qty = new_line_qty
 
+    cart.updated_at = current_time
     await session.commit()
     await session.refresh(cart, attribute_names=["items"])
-    return await _load_cart_view(session, user, cart)
+    return await _load_cart_view(
+        session,
+        user,
+        cart,
+        reset_reason=reset_reason,
+        extra_warnings=extra_warnings,
+        existing_items_note=existing_items_note,
+    )
 
 
 async def remove_cart_item(
     session: AsyncSession,
     user: User,
     dish_id: str,
+    *,
+    now: datetime | None = None,
 ) -> CartOut:
-    """Remove a single dish from the user's active cart; abandon cart if empty."""
+    """Remove a single dish from the user's active cart; expire stale carts or abandon if empty."""
     normalized_id = dish_id.strip().upper()
     cart = await get_active_cart(session, user)
     if cart is None:
@@ -272,6 +460,15 @@ async def remove_cart_item(
             ErrorCode.NOT_FOUND,
             "No active cart found.",
             status_code=status_for_code(ErrorCode.NOT_FOUND),
+        )
+
+    if is_cart_stale(cart, now=now):
+        cart.status = CartStatus.ABANDONED.value
+        cart.cart_reset_reason = "STALE"
+        await session.commit()
+        return CartOut(
+            reset_reason="STALE",
+            warnings=[STALE_CART_WARNING],
         )
 
     target = next((i for i in cart.items if i.dish_id == normalized_id), None)
@@ -286,10 +483,13 @@ async def remove_cart_item(
     await session.delete(target)
     if not cart.items:
         cart.status = CartStatus.ABANDONED.value
+        cart.cart_reset_reason = "CLEARED"
+    else:
+        cart.updated_at = _ensure_aware(now or datetime.now(tz=UTC))
 
     await session.commit()
     if cart.status != CartStatus.ACTIVE.value:
-        return CartOut()
+        return CartOut(reset_reason="CLEARED")
     await session.refresh(cart, attribute_names=["items"])
     return await _load_cart_view(session, user, cart)
 
@@ -299,5 +499,7 @@ async def clear_cart(session: AsyncSession, user: User) -> CartOut:
     cart = await get_active_cart(session, user)
     if cart is not None:
         cart.status = CartStatus.ABANDONED.value
+        cart.cart_reset_reason = "CLEARED"
         await session.commit()
+        return CartOut(reset_reason="CLEARED")
     return CartOut()

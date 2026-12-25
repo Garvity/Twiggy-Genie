@@ -18,8 +18,8 @@ def register_cart_tools(server: MCPServer) -> None:
         name="add_to_cart",
         description=(
             "Add (mode='add') or set exact quantity (mode='set') for a dish id in the user's "
-            "active cart. Enforces allergen, diet, closed-restaurant, availability, single-"
-            "restaurant, and quantity guardrails."
+            "active cart. Passing mode='set' with qty=0 removes the line. Enforces allergen, "
+            "diet, closed-restaurant, availability, single-restaurant, staleness, and qty rules."
         ),
         annotations=ToolAnnotations(
             title="Add to Cart",

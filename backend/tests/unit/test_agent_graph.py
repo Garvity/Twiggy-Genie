@@ -207,3 +207,217 @@ def test_chat_endpoint_requires_auth() -> None:
     client = TestClient(app)
     res = client.post("/api/chat", json={"message": "hi"})
     assert res.status_code == 401
+
+
+class _StubAddArgs(BaseModel):
+    dish_id: str
+    qty: int = 1
+    mode: str = "add"
+    replace_cart: bool = False
+
+
+class _ScriptedModel:
+    """Deterministic LLM stub that replays a scripted list of AIMessages."""
+
+    def __init__(self, responses: list[AIMessage]) -> None:
+        self._responses = list(responses)
+        self.calls = 0
+
+    def bind_tools(self, _tools: list[Any]) -> _ScriptedModel:
+        return self
+
+    async def ainvoke(self, _messages: list[Any]) -> AIMessage:
+        idx = self.calls
+        self.calls += 1
+        return self._responses[idx]
+
+
+async def test_off_topic_request_declined_without_calling_model() -> None:
+    model = _ScriptedModel([])
+    user = User(
+        id=uuid.uuid4(),
+        name="Garv",
+        city="Bengaluru",
+        diet="veg",
+        allergens=[],
+        default_budget_paise=50_000,
+    )
+    saver = InMemorySaver()
+    recall_called = False
+
+    async def _fake_recall(_uid: str, _q: str) -> list[str]:
+        nonlocal recall_called
+        recall_called = True
+        return []
+
+    async def _noop_remember(_uid: str, _msgs: list[dict[str, str]]) -> bool:
+        return True
+
+    raw = [
+        ev
+        async for ev in stream_chat_turn(
+            user=user,
+            bearer_token="tok",
+            thread_id="thread-offtopic",
+            message="provide me a python script to add 2 numbers",
+            model=model,
+            tools=[],
+            checkpointer=saver,
+            recall_fn=_fake_recall,
+            remember_fn=_noop_remember,
+        )
+    ]
+    events = _parse_sse(raw)
+    assert model.calls == 0
+    assert recall_called is False
+    text = "".join(data.get("delta", "") for name, data in events if name == "text")
+    assert "food ordering" in text.lower()
+    assert events[-1] == ("done", {"thread_id": "thread-offtopic", "status": "completed"})
+
+
+async def test_same_restaurant_add_produces_no_question() -> None:
+    async def _fake_add(
+        dish_id: str, qty: int = 1, mode: str = "add", replace_cart: bool = False
+    ) -> str:
+        return json.dumps(
+            {
+                "restaurant_name": "Urban Point 115",
+                "items": [{"dish_id": "d1", "name": "Chilli Paneer", "qty": 1}],
+                "existing_items_note": "Already in your cart: 1x Veg Hakka Noodles.",
+            }
+        )
+
+    tool = StructuredTool.from_function(
+        coroutine=_fake_add,
+        name="add_to_cart",
+        description="Add dish to cart",
+        args_schema=_StubAddArgs,
+    )
+    model = _ScriptedModel(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "call_same",
+                        "name": "add_to_cart",
+                        "args": {"dish_id": "d1", "qty": 1},
+                    }
+                ],
+            ),
+            AIMessage(
+                content=(
+                    "Added Chilli Paneer to your cart. "
+                    "Your cart already had 1x Veg Hakka Noodles from Urban Point 115."
+                )
+            ),
+        ]
+    )
+    user = User(
+        id=uuid.uuid4(),
+        name="Garv",
+        city="Bengaluru",
+        diet="veg",
+        allergens=[],
+        default_budget_paise=50_000,
+    )
+
+    async def _noop_recall(_uid: str, _q: str) -> list[str]:
+        return []
+
+    async def _noop_remember(_uid: str, _msgs: list[dict[str, str]]) -> bool:
+        return True
+
+    raw = [
+        ev
+        async for ev in stream_chat_turn(
+            user=user,
+            bearer_token="tok",
+            thread_id="thread-same-rest",
+            message="Add Chilli Paneer",
+            model=model,
+            tools=[tool],
+            checkpointer=InMemorySaver(),
+            recall_fn=_noop_recall,
+            remember_fn=_noop_remember,
+        )
+    ]
+    events = _parse_sse(raw)
+    reply = "".join(data.get("delta", "") for name, data in events if name == "text")
+    assert "?" not in reply
+    assert "Veg Hakka Noodles" in reply
+
+
+async def test_mismatch_add_asks_single_question_naming_current_restaurant() -> None:
+    async def _fake_add(
+        dish_id: str, qty: int = 1, mode: str = "add", replace_cart: bool = False
+    ) -> str:
+        return json.dumps(
+            {
+                "error": {
+                    "code": "CART_RESTAURANT_MISMATCH",
+                    "message": "Your cart currently has items from Urban Point 115.",
+                    "details": {"current_restaurant_name": "Urban Point 115"},
+                }
+            }
+        )
+
+    tool = StructuredTool.from_function(
+        coroutine=_fake_add,
+        name="add_to_cart",
+        description="Add dish to cart",
+        args_schema=_StubAddArgs,
+    )
+    model = _ScriptedModel(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "call_mismatch",
+                        "name": "add_to_cart",
+                        "args": {"dish_id": "d2", "qty": 1},
+                    }
+                ],
+            ),
+            AIMessage(
+                content=(
+                    "Your cart currently has items from Urban Point 115 — "
+                    "would you like to replace it with a new cart?"
+                )
+            ),
+        ]
+    )
+    user = User(
+        id=uuid.uuid4(),
+        name="Garv",
+        city="Bengaluru",
+        diet="veg",
+        allergens=[],
+        default_budget_paise=50_000,
+    )
+
+    async def _noop_recall(_uid: str, _q: str) -> list[str]:
+        return []
+
+    async def _noop_remember(_uid: str, _msgs: list[dict[str, str]]) -> bool:
+        return True
+
+    raw = [
+        ev
+        async for ev in stream_chat_turn(
+            user=user,
+            bearer_token="tok",
+            thread_id="thread-mismatch",
+            message="Add masala dosa from Sagar Ratna",
+            model=model,
+            tools=[tool],
+            checkpointer=InMemorySaver(),
+            recall_fn=_noop_recall,
+            remember_fn=_noop_remember,
+        )
+    ]
+    events = _parse_sse(raw)
+    reply = "".join(data.get("delta", "") for name, data in events if name == "text")
+    assert reply.count("?") == 1
+    assert "Urban Point 115" in reply

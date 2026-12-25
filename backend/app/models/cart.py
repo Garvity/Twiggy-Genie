@@ -30,6 +30,8 @@ class Cart(TimestampMixin, Base):
         default=CartStatus.ACTIVE.value,
         server_default=CartStatus.ACTIVE.value,
     )
+    # Reason a cart was closed/reset: "REPLACED", "STALE", "CLEARED", or NULL.
+    cart_reset_reason: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     items: Mapped[list["CartItem"]] = relationship(
         back_populates="cart", cascade="all, delete-orphan", lazy="selectin"

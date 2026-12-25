@@ -5,10 +5,13 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useState,
   useSyncExternalStore,
 } from "react";
 import {
   createUserWithEmailAndPassword,
+  reload,
+  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -19,8 +22,21 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, getStoredToken, setStoredToken } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
-import { createGoogleProvider, getFirebaseAuth, isFirebaseConfigured } from "@/lib/firebase";
+import {
+  createGoogleProvider,
+  getAuthActionSettings,
+  getFirebaseAuth,
+  isFirebaseConfigured,
+} from "@/lib/firebase";
 import type { ProfileOut, TokenResponse } from "@/lib/types";
+
+export type CredentialAuthResult =
+  | { status: "authenticated"; tokenResponse: TokenResponse }
+  | { status: "needs_verification"; email: string };
+
+export type VerificationCheckResult =
+  | { verified: true; tokenResponse: TokenResponse }
+  | { verified: false };
 
 interface AuthContextValue {
   token: string | null;
@@ -28,13 +44,17 @@ interface AuthContextValue {
   isLoading: boolean;
   isAuthenticated: boolean;
   firebaseConfigured: boolean;
-  loginWithEmail: (email: string, password: string) => Promise<TokenResponse>;
+  pendingVerificationEmail: string | null;
+  loginWithEmail: (email: string, password: string) => Promise<CredentialAuthResult>;
   signupWithEmail: (
     name: string,
     email: string,
     password: string,
-  ) => Promise<TokenResponse>;
+  ) => Promise<CredentialAuthResult>;
   loginWithGoogle: () => Promise<TokenResponse>;
+  checkEmailVerification: () => Promise<VerificationCheckResult>;
+  resendVerificationEmail: () => Promise<void>;
+  cancelPendingVerification: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   setSessionToken: (token: string | null) => void;
   refreshProfile: () => Promise<void>;
@@ -69,6 +89,10 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
+  const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(
+    null,
+  );
+
   const hydrated = useSyncExternalStore(
     subscribeHydration,
     () => true,
@@ -118,6 +142,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (user: FirebaseUser): Promise<TokenResponse> => {
       const idToken = await user.getIdToken(true);
       const res = await api.exchangeFirebaseToken(idToken);
+      setPendingVerificationEmail(null);
       setSessionToken(res.token);
       await queryClient.invalidateQueries({ queryKey: ["profile"] });
       await queryClient.invalidateQueries({ queryKey: ["cart"] });
@@ -127,35 +152,87 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loginWithEmail = useCallback(
-    async (email: string, password: string) => {
+    async (email: string, password: string): Promise<CredentialAuthResult> => {
       const auth = getFirebaseAuth();
       const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
-      return exchangeAndStore(cred.user);
+      await reload(cred.user);
+      if (!cred.user.emailVerified) {
+        setPendingVerificationEmail(cred.user.email ?? email.trim());
+        return {
+          status: "needs_verification",
+          email: cred.user.email ?? email.trim(),
+        };
+      }
+      const tokenResponse = await exchangeAndStore(cred.user);
+      return { status: "authenticated", tokenResponse };
     },
     [exchangeAndStore],
   );
 
   const signupWithEmail = useCallback(
-    async (name: string, email: string, password: string) => {
+    async (
+      name: string,
+      email: string,
+      password: string,
+    ): Promise<CredentialAuthResult> => {
       const auth = getFirebaseAuth();
-      const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      const normalizedEmail = email.trim();
+      const cred = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
       const trimmedName = name.trim();
       if (trimmedName) {
         await updateFirebaseProfile(cred.user, { displayName: trimmedName }).catch(() => {
-          // Non-fatal: backend profile update will also save the name.
+          // Non-fatal: user can also update their name during onboarding.
         });
       }
-      const res = await exchangeAndStore(cred.user);
-      if (trimmedName) {
-        await api.updateProfile({ name: trimmedName }).catch(() => {
-          // User can also update name on onboarding step.
-        });
-        await queryClient.invalidateQueries({ queryKey: ["profile"] });
-      }
-      return res;
+      setPendingVerificationEmail(cred.user.email ?? normalizedEmail);
+      await sendEmailVerification(cred.user, getAuthActionSettings());
+      return {
+        status: "needs_verification",
+        email: cred.user.email ?? normalizedEmail,
+      };
     },
-    [exchangeAndStore, queryClient],
+    [],
   );
+
+  const checkEmailVerification = useCallback(async (): Promise<VerificationCheckResult> => {
+    const auth = getFirebaseAuth();
+    const user = auth.currentUser;
+    if (!user) {
+      throw new Error("No pending sign-in session found. Please log in again.");
+    }
+    await reload(user);
+    if (!user.emailVerified) {
+      return { verified: false };
+    }
+    const tokenResponse = await exchangeAndStore(user);
+    if (user.displayName?.trim()) {
+      await api.updateProfile({ name: user.displayName.trim() }).catch(() => {
+        // Non-fatal: user can update name on onboarding.
+      });
+      await queryClient.invalidateQueries({ queryKey: ["profile"] });
+    }
+    return { verified: true, tokenResponse };
+  }, [exchangeAndStore, queryClient]);
+
+  const resendVerificationEmail = useCallback(async () => {
+    const auth = getFirebaseAuth();
+    const user = auth.currentUser;
+    if (!user) {
+      throw new Error("Please log in again before resending the verification email.");
+    }
+    await sendEmailVerification(user, getAuthActionSettings());
+  }, []);
+
+  const cancelPendingVerification = useCallback(async () => {
+    setPendingVerificationEmail(null);
+    if (isFirebaseConfigured()) {
+      try {
+        await firebaseSignOut(getFirebaseAuth());
+      } catch {
+        // Ignore sign-out errors.
+      }
+    }
+  }, []);
 
   const loginWithGoogle = useCallback(async () => {
     const auth = getFirebaseAuth();
@@ -166,7 +243,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const resetPassword = useCallback(async (email: string) => {
     const auth = getFirebaseAuth();
-    await sendPasswordResetEmail(auth, email.trim());
+    await sendPasswordResetEmail(auth, email.trim(), getAuthActionSettings());
   }, []);
 
   const refreshProfile = useCallback(async () => {
@@ -177,6 +254,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [queryClient]);
 
   const logout = useCallback(async () => {
+    setPendingVerificationEmail(null);
     setSessionToken(null);
     queryClient.clear();
     if (isFirebaseConfigured()) {
@@ -195,9 +273,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isLoading: !hydrated || (Boolean(token) && profileQuery.isLoading),
       isAuthenticated: Boolean(token && profileQuery.data),
       firebaseConfigured: isFirebaseConfigured(),
+      pendingVerificationEmail,
       loginWithEmail,
       signupWithEmail,
       loginWithGoogle,
+      checkEmailVerification,
+      resendVerificationEmail,
+      cancelPendingVerification,
       resetPassword,
       setSessionToken,
       refreshProfile,
@@ -208,9 +290,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       profileQuery.data,
       profileQuery.isLoading,
       hydrated,
+      pendingVerificationEmail,
       loginWithEmail,
       signupWithEmail,
       loginWithGoogle,
+      checkEmailVerification,
+      resendVerificationEmail,
+      cancelPendingVerification,
       resetPassword,
       setSessionToken,
       refreshProfile,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import litellm
 import pytest
 from langchain_core.runnables import RunnableBinding
 from langchain_core.tools import StructuredTool
@@ -64,6 +65,7 @@ def test_provider_order_and_prefix_normalization() -> None:
 def test_model_factory_builds_litellm_router_with_fallbacks() -> None:
     cfg = _make_settings()
     model = get_chat_model(cfg=cfg)
+    assert litellm.drop_params is True
     assert isinstance(model, ChatLiteLLMRouter)
     assert model.model_name == "twiggy-groq"
     assert len(model.router.registry().all()) == 3

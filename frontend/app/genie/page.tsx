@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowUp,
@@ -15,22 +15,32 @@ import {
   Minus,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
   Plus,
+  Check,
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
   Square,
+  ThumbsDown,
+  ThumbsUp,
   Trash2,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
+import {
+  ChatDishCards,
+  extractDishesFromToolResult,
+} from "@/components/genie/chat-dish-cards";
+import { FeedbackModal } from "@/components/genie/feedback-modal";
 import { OrderPreviewModal } from "@/components/orders/order-preview-modal";
 import { useAddToCart, useCart, useRemoveFromCart } from "@/components/hooks/use-cart";
 import { useAuth } from "@/components/providers/auth-provider";
 import { GenieMarkdown } from "@/components/ui/genie-markdown";
 import { GuardrailAlert } from "@/components/ui/guardrail-alert";
 import { RequireAuth } from "@/components/ui/require-auth";
+import { api } from "@/lib/api";
 import { DIET_LABEL, formatAllergenName, QUICK_PROMPTS } from "@/lib/constants";
 import { isApiError } from "@/lib/errors";
 import { formatPaise, formatRupees } from "@/lib/money";
@@ -50,6 +60,7 @@ type ChatEntry =
       kind: "assistant";
       text: string;
       at: string;
+      rating?: 1 | -1;
     }
   | {
       id: string;
@@ -218,6 +229,7 @@ function GenieContent() {
   const { data: cart } = useCart();
   const addToCart = useAddToCart();
   const removeFromCart = useRemoveFromCart();
+  const globalCartBusy = useIsMutating({ mutationKey: ["cart-mutate"] }) > 0;
 
   const [threads, setThreads] = useState<SavedThread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string>("");
@@ -230,6 +242,14 @@ function GenieContent() {
   const [streaming, setStreaming] = useState(false);
   const [submittingApprovalId, setSubmittingApprovalId] = useState<string | null>(null);
   const [highValueChecks, setHighValueChecks] = useState<Record<string, boolean>>({});
+  const [editingThreadId, setEditingThreadId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState("");
+  const [feedbackTarget, setFeedbackTarget] = useState<{
+    messageId: string;
+    rating: 1 | -1;
+  } | null>(null);
+  const [feedbackSubmitting, setFeedbackSubmitting] = useState(false);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const deletedThreadIdsRef = useRef<Set<string>>(new Set());
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -279,6 +299,10 @@ function GenieContent() {
   const activeEntries = useMemo(() => {
     return threads.find((t) => t.id === activeThreadId)?.entries ?? [];
   }, [threads, activeThreadId]);
+
+  const hasAssistantReply = useMemo(() => {
+    return activeEntries.some((entry) => entry.kind === "assistant");
+  }, [activeEntries]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({
@@ -402,9 +426,7 @@ function GenieContent() {
               return item;
             }),
           );
-          if (name === "add_to_cart" || name === "place_order") {
-            void queryClient.invalidateQueries({ queryKey: ["cart"] });
-          }
+          void queryClient.invalidateQueries({ queryKey: ["cart"] });
           if (name === "place_order" || name === "cancel_order") {
             void queryClient.invalidateQueries({ queryKey: ["orders"] });
           }
@@ -619,6 +641,10 @@ function GenieContent() {
     if (activeThreadId === id) {
       abortRef.current?.abort();
     }
+    if (editingThreadId === id) {
+      setEditingThreadId(null);
+      setEditingTitle("");
+    }
     setThreads((prev) => {
       const next = prev.filter((t) => t.id !== id);
       persistThreads(next);
@@ -626,6 +652,60 @@ function GenieContent() {
     });
     if (activeThreadId === id && profile) {
       setActiveThreadId(makeThreadId(profile.id));
+    }
+  };
+
+  const handleStartRename = (thread: SavedThread) => {
+    setEditingThreadId(thread.id);
+    setEditingTitle(thread.title);
+  };
+
+  const handleCommitRename = () => {
+    if (!editingThreadId) return;
+    const trimmed = editingTitle.trim();
+    if (trimmed) {
+      setThreads((prev) => {
+        const next = prev.map((t) =>
+          t.id === editingThreadId ? { ...t, title: trimmed.slice(0, 60) } : t,
+        );
+        persistThreads(next);
+        return next;
+      });
+    }
+    setEditingThreadId(null);
+    setEditingTitle("");
+  };
+
+  const handleOpenFeedback = (messageId: string, rating: 1 | -1) => {
+    setFeedbackError(null);
+    setFeedbackTarget({ messageId, rating });
+  };
+
+  const handleSubmitFeedback = async (reason: string) => {
+    if (!feedbackTarget || !activeThreadId) return;
+    setFeedbackSubmitting(true);
+    setFeedbackError(null);
+    try {
+      await api.submitChatFeedback({
+        thread_id: activeThreadId,
+        message_id: feedbackTarget.messageId,
+        rating: feedbackTarget.rating,
+        ...(reason ? { reason } : {}),
+      });
+      updateThreadEntries(activeThreadId, (entries) =>
+        entries.map((item) =>
+          item.kind === "assistant" && item.id === feedbackTarget.messageId
+            ? { ...item, rating: feedbackTarget.rating }
+            : item,
+        ),
+      );
+      setFeedbackTarget(null);
+    } catch (err) {
+      setFeedbackError(
+        isApiError(err) ? err.message : "Could not save your feedback. Please try again.",
+      );
+    } finally {
+      setFeedbackSubmitting(false);
     }
   };
 
@@ -675,6 +755,11 @@ function GenieContent() {
 
       {/* Cart lines */}
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5">
+        {cart?.reset_reason === "STALE" && (
+          <div className="rounded-xl bg-tertiary-container text-on-tertiary-container border border-border-ink p-2.5 text-[11px] font-semibold">
+            Your earlier cart had expired. Start a fresh order anytime.
+          </div>
+        )}
         {!cart || cart.items.length === 0 ? (
           <div className="rounded-xl border border-dashed border-outline-variant p-6 text-center space-y-2 mt-2">
             <ShoppingBag className="w-6 h-6 text-on-surface-variant mx-auto" />
@@ -718,7 +803,7 @@ function GenieContent() {
                 <div className="flex items-center justify-between">
                   <button
                     type="button"
-                    disabled={addToCart.isPending || removeFromCart.isPending}
+                    disabled={globalCartBusy}
                     onClick={() => removeFromCart.mutate(line.dish_id)}
                     aria-label={`Remove ${line.name}`}
                     className="p-1 text-on-surface-variant hover:text-error cursor-pointer disabled:opacity-50"
@@ -728,7 +813,7 @@ function GenieContent() {
                   <div className="inline-flex items-center gap-1 rounded-full bg-surface-low border border-border-ink p-0.5">
                     <button
                       type="button"
-                      disabled={addToCart.isPending || removeFromCart.isPending}
+                      disabled={globalCartBusy}
                       onClick={() =>
                         line.qty <= 1
                           ? removeFromCart.mutate(line.dish_id)
@@ -748,7 +833,7 @@ function GenieContent() {
                     </span>
                     <button
                       type="button"
-                      disabled={addToCart.isPending || removeFromCart.isPending}
+                      disabled={globalCartBusy}
                       onClick={() =>
                         addToCart.mutate({
                           dish_id: line.dish_id,
@@ -807,8 +892,8 @@ function GenieContent() {
         >
           Preview order →
         </button>
-        <p className="text-[10px] font-mono text-center text-on-surface-variant">
-          Requires confirmation_id before placement
+        <p className="text-[11px] text-center text-on-surface-variant">
+          You&apos;ll review everything before your order is placed.
         </p>
       </div>
     </div>
@@ -847,40 +932,92 @@ function GenieContent() {
             ) : (
               threads.map((thread) => {
                 const active = thread.id === activeThreadId;
+                const isEditing = editingThreadId === thread.id;
                 return (
                   <div
                     key={thread.id}
                     className={cn(
-                      "group rounded-xl border px-3 py-2 flex items-start justify-between gap-2 transition-colors",
+                      "group rounded-xl border px-3 py-2 flex items-start justify-between gap-1.5 transition-colors",
                       active
                         ? "bg-surface-lowest border-border-ink paper-card-sm"
                         : "border-transparent hover:bg-surface-container",
                     )}
                   >
-                    <button
-                      type="button"
-                      onClick={() => handleSelectThread(thread.id)}
-                      className="flex-1 text-left min-w-0 cursor-pointer"
-                    >
-                      <p className="text-[13px] font-semibold truncate">{thread.title}</p>
-                      <p className="text-[10px] font-mono text-on-surface-variant mt-0.5">
-                        {new Date(thread.updatedAt).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteThread(thread.id)}
-                      aria-label={`Delete thread ${thread.title}`}
-                      className={cn(
-                        "p-1 text-on-surface-variant hover:text-error cursor-pointer transition-opacity",
-                        active ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus:opacity-100",
-                      )}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {isEditing ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleCommitRename();
+                        }}
+                        className="flex-1 flex items-center gap-1 min-w-0"
+                      >
+                        <input
+                          type="text"
+                          value={editingTitle}
+                          onChange={(e) => setEditingTitle(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") {
+                              setEditingThreadId(null);
+                              setEditingTitle("");
+                            }
+                          }}
+                          autoFocus
+                          maxLength={60}
+                          aria-label="Rename conversation"
+                          className="flex-1 min-w-0 px-2 py-0.5 rounded bg-surface-low border border-border-ink text-[12px] font-semibold focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          aria-label="Save conversation name"
+                          className="p-1 text-secondary hover:opacity-80 cursor-pointer shrink-0"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                        </button>
+                      </form>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectThread(thread.id)}
+                          className="flex-1 text-left min-w-0 cursor-pointer"
+                        >
+                          <p className="text-[13px] font-semibold truncate">{thread.title}</p>
+                          <p className="text-[10px] font-mono text-on-surface-variant mt-0.5">
+                            {new Date(thread.updatedAt).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </p>
+                        </button>
+                        <div
+                          className={cn(
+                            "flex items-center gap-0.5 shrink-0 transition-opacity",
+                            active
+                              ? "opacity-100"
+                              : "opacity-0 group-hover:opacity-100 focus-within:opacity-100",
+                          )}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleStartRename(thread)}
+                            aria-label={`Rename thread ${thread.title}`}
+                            title="Rename chat"
+                            className="p-1 text-on-surface-variant hover:text-primary cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteThread(thread.id)}
+                            aria-label={`Delete thread ${thread.title}`}
+                            title="Delete chat"
+                            className="p-1 text-on-surface-variant hover:text-error cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 );
               })
@@ -1021,15 +1158,56 @@ function GenieContent() {
                       <span className="w-8 h-8 rounded-full bg-tertiary text-on-tertiary border border-border-ink flex items-center justify-center shrink-0 mt-0.5">
                         <Sparkles className="w-4 h-4" />
                       </span>
-                      <div className="max-w-[85%] min-w-0 rounded-2xl rounded-tl-sm bg-surface-lowest border-[1.5px] border-border-ink paper-card-sm px-4 py-3">
-                        <GenieMarkdown content={entry.text} />
+                      <div className="max-w-[85%] min-w-0 space-y-1.5">
+                        <div className="rounded-2xl rounded-tl-sm bg-surface-lowest border-[1.5px] border-border-ink paper-card-sm px-4 py-3">
+                          <GenieMarkdown content={entry.text} />
+                        </div>
+                        <div className="flex items-center gap-1 pl-1">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenFeedback(entry.id, 1)}
+                            aria-label="Thumbs up"
+                            title="Helpful response"
+                            className={cn(
+                              "inline-flex items-center justify-center w-7 h-7 rounded-full border transition-colors cursor-pointer",
+                              entry.rating === 1
+                                ? "bg-secondary-container text-secondary border-secondary"
+                                : "border-transparent text-on-surface-variant hover:border-outline-variant hover:bg-surface-low",
+                            )}
+                          >
+                            <ThumbsUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenFeedback(entry.id, -1)}
+                            aria-label="Thumbs down"
+                            title="Needs improvement"
+                            className={cn(
+                              "inline-flex items-center justify-center w-7 h-7 rounded-full border transition-colors cursor-pointer",
+                              entry.rating === -1
+                                ? "bg-error-container text-error border-error"
+                                : "border-transparent text-on-surface-variant hover:border-outline-variant hover:bg-surface-low",
+                            )}
+                          >
+                            <ThumbsDown className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
                 }
 
                 if (entry.kind === "tool") {
-                  return <ToolTraceRow key={entry.id} entry={entry} />;
+                  const dishes =
+                    entry.result !== undefined && !entry.isError
+                      ? extractDishesFromToolResult(entry.name, entry.result)
+                      : [];
+                  return (
+                    <div key={entry.id} className="space-y-2.5">
+                      <ToolTraceRow entry={entry} />
+                      {dishes.length > 0 && <ChatDishCards dishes={dishes} />}
+                    </div>
+                  );
                 }
 
                 if (entry.kind === "preview") {
@@ -1043,14 +1221,12 @@ function GenieContent() {
                         <div className="flex items-center gap-2">
                           <ShieldCheck className="w-4 h-4 text-secondary" />
                           <span className="font-semibold text-[14px]">
-                            Order Preview · {p.restaurant_name ?? "Twiggy Kitchen"}
+                            Order Summary · {p.restaurant_name ?? "Twiggy Kitchen"}
                           </span>
                         </div>
-                        {p.confirmation_id && (
-                          <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-surface-low border border-border-ink">
-                            {p.confirmation_id.slice(0, 18)}
-                          </span>
-                        )}
+                        <span className="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container border border-secondary text-[11px] font-semibold">
+                          Safety checks passed
+                        </span>
                       </div>
 
                       {p.items && p.items.length > 0 && (
@@ -1097,9 +1273,8 @@ function GenieContent() {
                         <div className="space-y-1">
                           <p className="font-semibold text-[15px]">{entry.message}</p>
                           <p className="text-[12px] opacity-85">
-                            LangGraph paused before calling{" "}
-                            <span className="font-mono font-semibold">place_order</span>.
-                            Explicit human confirmation is required.
+                            Please review your order summary and confirm below before we
+                            place your order.
                           </p>
                         </div>
                       </div>
@@ -1197,6 +1372,27 @@ function GenieContent() {
         {/* Composer */}
         <div className="px-4 md:px-6 py-3 pb-20 lg:pb-4 border-t border-outline-variant bg-surface">
           <div className="max-w-3xl mx-auto space-y-2">
+            {hasAssistantReply && (
+              <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {[
+                  "Make it two",
+                  "Show Jain options",
+                  "Preview my order",
+                  "What's in my cart?",
+                ].map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    disabled={streaming}
+                    onClick={() => handleSend(chip)}
+                    className="px-3 py-1 rounded-full bg-surface-lowest border border-outline-variant text-[12px] font-medium hover:border-border-ink whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1205,6 +1401,8 @@ function GenieContent() {
               className="flex items-center gap-2 rounded-full bg-surface-lowest border-2 border-border-ink paper-card p-1.5 pl-4"
             >
               <input
+                id="genie-chat-input"
+                name="message"
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
@@ -1233,27 +1431,6 @@ function GenieContent() {
                 </button>
               )}
             </form>
-
-            {activeEntries.length > 0 && (
-              <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                {[
-                  "Make it two",
-                  "Show Jain options",
-                  "Preview my order",
-                  "What's in my cart?",
-                ].map((chip) => (
-                  <button
-                    key={chip}
-                    type="button"
-                    disabled={streaming}
-                    onClick={() => handleSend(chip)}
-                    className="px-3 py-1 rounded-full bg-surface-lowest border border-outline-variant text-[12px] font-medium hover:border-border-ink whitespace-nowrap cursor-pointer disabled:opacity-50"
-                  >
-                    {chip}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
         </div>
       </section>
@@ -1298,37 +1475,83 @@ function GenieContent() {
               ) : (
                 threads.map((thread) => {
                   const active = thread.id === activeThreadId;
+                  const isEditing = editingThreadId === thread.id;
                   return (
                     <div
                       key={thread.id}
                       className={cn(
-                        "rounded-xl border px-3 py-2 flex items-start justify-between gap-2",
+                        "rounded-xl border px-3 py-2 flex items-start justify-between gap-1.5",
                         active
                           ? "bg-surface-lowest border-border-ink paper-card-sm"
                           : "border-transparent hover:bg-surface-container",
                       )}
                     >
-                      <button
-                        type="button"
-                        onClick={() => handleSelectThread(thread.id)}
-                        className="flex-1 text-left min-w-0 cursor-pointer"
-                      >
-                        <p className="text-[13px] font-semibold truncate">{thread.title}</p>
-                        <p className="text-[10px] font-mono text-on-surface-variant mt-0.5">
-                          {new Date(thread.updatedAt).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </p>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteThread(thread.id)}
-                        aria-label={`Delete thread ${thread.title}`}
-                        className="p-1 text-on-surface-variant hover:text-error cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {isEditing ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            handleCommitRename();
+                          }}
+                          className="flex-1 flex items-center gap-1 min-w-0"
+                        >
+                          <input
+                            type="text"
+                            value={editingTitle}
+                            onChange={(e) => setEditingTitle(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") {
+                                setEditingThreadId(null);
+                                setEditingTitle("");
+                              }
+                            }}
+                            autoFocus
+                            maxLength={60}
+                            aria-label="Rename conversation"
+                            className="flex-1 min-w-0 px-2 py-0.5 rounded bg-surface-low border border-border-ink text-[12px] font-semibold focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            aria-label="Save conversation name"
+                            className="p-1 text-secondary hover:opacity-80 cursor-pointer shrink-0"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                        </form>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleSelectThread(thread.id)}
+                            className="flex-1 text-left min-w-0 cursor-pointer"
+                          >
+                            <p className="text-[13px] font-semibold truncate">{thread.title}</p>
+                            <p className="text-[10px] font-mono text-on-surface-variant mt-0.5">
+                              {new Date(thread.updatedAt).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </p>
+                          </button>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleStartRename(thread)}
+                              aria-label={`Rename thread ${thread.title}`}
+                              className="p-1 text-on-surface-variant hover:text-primary cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteThread(thread.id)}
+                              aria-label={`Delete thread ${thread.title}`}
+                              className="p-1 text-on-surface-variant hover:text-error cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </>
+                      )}
                     </div>
                   );
                 })
@@ -1350,6 +1573,20 @@ function GenieContent() {
       <OrderPreviewModal
         open={previewModalOpen}
         onClose={() => setPreviewModalOpen(false)}
+      />
+
+      <FeedbackModal
+        open={Boolean(feedbackTarget)}
+        rating={feedbackTarget?.rating ?? null}
+        submitting={feedbackSubmitting}
+        error={feedbackError}
+        onCancel={() => {
+          setFeedbackTarget(null);
+          setFeedbackError(null);
+        }}
+        onSubmit={(reason) => {
+          void handleSubmitFeedback(reason);
+        }}
       />
     </div>
   );

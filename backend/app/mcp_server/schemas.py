@@ -93,6 +93,8 @@ class MCPCartResponse(BaseModel):
     exceeds_budget: bool = False
     requires_high_value_ack: bool = False
     warnings: list[str] = Field(default_factory=list)
+    reset_reason: str | None = None
+    existing_items_note: str | None = None
 
 
 class MCPOrderPreviewResponse(BaseModel):
@@ -238,6 +240,8 @@ def map_cart(cart: CartOut) -> MCPCartResponse:
         exceeds_budget=cart.exceeds_budget,
         requires_high_value_ack=cart.requires_high_value_ack,
         warnings=cart.warnings,
+        reset_reason=cart.reset_reason,
+        existing_items_note=cart.existing_items_note,
     )
 
 

@@ -1,8 +1,13 @@
 import { parseErrorEnvelope, ApiError } from "./errors";
 import type {
+  AddressCreate,
+  AddressOut,
+  AddressUpdate,
   CancelOrderOut,
   CartAddRequest,
   CartOut,
+  ChatFeedbackOut,
+  ChatFeedbackRequest,
   EvalTokenRequest,
   EvalTokenResponse,
   MenuOut,
@@ -19,8 +24,13 @@ import type {
 const TOKEN_STORAGE_KEY = "twiggy_jwt";
 
 export function getBackendUrl(): string {
-  const raw = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
-  return raw.replace(/\/+$/, "");
+  const raw = (process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000").trim();
+  const unquoted =
+    raw.length >= 2 &&
+    ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'")))
+      ? raw.slice(1, -1).trim()
+      : raw;
+  return unquoted.replace(/,+$/, "").replace(/\/+$/, "");
 }
 
 export function getStoredToken(): string | null {
@@ -123,6 +133,48 @@ export const api = {
   updateProfile(payload: ProfileUpdate) {
     return requestJson<ProfileOut>("/api/profile", {
       method: "PATCH",
+      body: payload,
+    });
+  },
+
+  listAddresses() {
+    return requestJson<AddressOut[]>("/api/profile/addresses");
+  },
+
+  createAddress(payload: AddressCreate) {
+    return requestJson<AddressOut>("/api/profile/addresses", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  updateAddress(addressId: string, payload: AddressUpdate) {
+    return requestJson<AddressOut>(
+      `/api/profile/addresses/${encodeURIComponent(addressId)}`,
+      {
+        method: "PATCH",
+        body: payload,
+      },
+    );
+  },
+
+  deleteAddress(addressId: string) {
+    return requestJson<void>(
+      `/api/profile/addresses/${encodeURIComponent(addressId)}`,
+      { method: "DELETE" },
+    );
+  },
+
+  selectAddress(addressId: string) {
+    return requestJson<AddressOut>(
+      `/api/profile/addresses/${encodeURIComponent(addressId)}/select`,
+      { method: "POST" },
+    );
+  },
+
+  submitChatFeedback(payload: ChatFeedbackRequest) {
+    return requestJson<ChatFeedbackOut>("/api/chat/feedback", {
+      method: "POST",
       body: payload,
     });
   },

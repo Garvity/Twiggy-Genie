@@ -43,6 +43,7 @@ class Settings(BaseSettings):
 
     # --- ordering rules ---
     confirm_ttl_seconds: int = 300
+    cart_stale_hours: int = 24
     high_value_paise: int = 200_000
     max_qty_per_line: int = 20
     max_qty_per_cart: int = 50
