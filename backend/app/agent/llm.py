@@ -1,16 +1,23 @@
-"""Single model factory: Cloudflare AI Gateway primary with direct Gemini fallback."""
+"""Single LiteLLM model factory supporting Groq, OpenRouter, and Gemini.
+
+Chat uses LiteLLM's Router via `ChatLiteLLMRouter` with ordered failover across
+whichever providers have API keys configured (`LLM_PROVIDER_ORDER`).
+Mem0 extraction uses Mem0's native `"litellm"` provider.
+Embeddings remain strictly Jina AI (`jina-embeddings-v3`).
+"""
 
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_openai import ChatOpenAI
-from pydantic import SecretStr
+from langchain_litellm import ChatLiteLLMRouter
+from litellm import Router
 
 from app.core.config import Settings, settings
 from app.core.errors import AppError
@@ -19,64 +26,112 @@ from app.guardrails import ErrorCode
 logger = logging.getLogger(__name__)
 
 
-def _cloudflare_creds(cfg: Settings) -> tuple[str, str] | None:
-    base_url = cfg.cloudflare_compat_base_url
-    token = cfg.cloudflare_api_token.strip()
-    if base_url and token:
-        return base_url, token
-    return None
+@dataclass(frozen=True, slots=True)
+class LiteLLMProviderSpec:
+    name: str
+    alias: str
+    model: str
+    api_key: str
+    env_var: str
 
 
-def _gemini_key(cfg: Settings) -> str | None:
-    key = cfg.gemini_api_key.strip()
-    return key or None
+def _ensure_prefix(model: str, prefix: str) -> str:
+    cleaned = model.strip()
+    if not cleaned:
+        return cleaned
+    return cleaned if cleaned.startswith(f"{prefix}/") else f"{prefix}/{cleaned}"
 
 
-def get_primary_chat_model(
+def get_configured_providers(*, cfg: Settings = settings) -> list[LiteLLMProviderSpec]:
+    """Return enabled LiteLLM providers ordered by `cfg.llm_provider_order`."""
+    candidates: dict[str, LiteLLMProviderSpec | None] = {
+        "groq": (
+            LiteLLMProviderSpec(
+                name="groq",
+                alias="twiggy-groq",
+                model=_ensure_prefix(cfg.groq_model, "groq"),
+                api_key=cfg.groq_api_key.strip(),
+                env_var="GROQ_API_KEY",
+            )
+            if cfg.groq_api_key.strip()
+            else None
+        ),
+        "openrouter": (
+            LiteLLMProviderSpec(
+                name="openrouter",
+                alias="twiggy-openrouter",
+                model=_ensure_prefix(cfg.openrouter_model, "openrouter"),
+                api_key=cfg.openrouter_api_key.strip(),
+                env_var="OPENROUTER_API_KEY",
+            )
+            if cfg.openrouter_api_key.strip()
+            else None
+        ),
+        "gemini": (
+            LiteLLMProviderSpec(
+                name="gemini",
+                alias="twiggy-gemini",
+                model=_ensure_prefix(cfg.gemini_model, "gemini"),
+                api_key=cfg.gemini_api_key.strip(),
+                env_var="GEMINI_API_KEY",
+            )
+            if cfg.gemini_api_key.strip()
+            else None
+        ),
+    }
+
+    ordered: list[LiteLLMProviderSpec] = []
+    seen: set[str] = set()
+    for raw_name in cfg.llm_provider_order.split(","):
+        name = raw_name.strip().lower()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        spec = candidates.get(name)
+        if spec is not None:
+            ordered.append(spec)
+    return ordered
+
+
+def sync_provider_env(providers: Sequence[LiteLLMProviderSpec]) -> None:
+    """Mirror configured provider keys into os.environ for LiteLLM/Mem0."""
+    for spec in providers:
+        if spec.api_key and not os.environ.get(spec.env_var):
+            os.environ[spec.env_var] = spec.api_key
+
+
+def build_litellm_router(
+    providers: Sequence[LiteLLMProviderSpec],
     *,
-    model_alias: str | None = None,
-    temperature: float | None = None,
-    max_tokens: int | None = None,
-    streaming: bool = True,
-    timeout: float = 15.0,
-    max_retries: int = 0,
+    timeout: float | None = None,
     cfg: Settings = settings,
-) -> ChatOpenAI | None:
-    """Build the primary Cloudflare AI Gateway model, or None if unconfigured."""
-    creds = _cloudflare_creds(cfg)
-    if creds is None:
-        return None
-    base_url, token = creds
-    return ChatOpenAI(
-        model=model_alias or cfg.cloudflare_model_alias,
-        api_key=SecretStr(token),
-        base_url=base_url,
-        temperature=cfg.ai_temperature if temperature is None else temperature,
-        max_completion_tokens=cfg.ai_max_tokens if max_tokens is None else max_tokens,
-        streaming=streaming,
-        timeout=timeout,
-        max_retries=max_retries,
-    )
+) -> Router:
+    """Build a LiteLLM Router with ordered fallbacks across configured providers."""
+    model_list: list[dict[str, Any]] = [
+        {
+            "model_name": spec.alias,
+            "litellm_params": {
+                "model": spec.model,
+                "api_key": spec.api_key,
+            },
+        }
+        for spec in providers
+    ]
 
+    fallbacks: list[dict[str, list[str]]] = []
+    if len(providers) > 1:
+        primary_alias = providers[0].alias
+        fallback_aliases = [spec.alias for spec in providers[1:]]
+        fallbacks.append({primary_alias: fallback_aliases})
 
-def get_fallback_chat_model(
-    *,
-    model_name: str | None = None,
-    temperature: float | None = None,
-    max_tokens: int | None = None,
-    streaming: bool = True,
-    cfg: Settings = settings,
-) -> ChatGoogleGenerativeAI | None:
-    """Build the direct Gemini fallback model, or None if GEMINI_API_KEY is unset."""
-    key = _gemini_key(cfg)
-    if key is None:
-        return None
-    return ChatGoogleGenerativeAI(
-        model=model_name or cfg.gemini_model,
-        google_api_key=SecretStr(key),
-        temperature=cfg.ai_temperature if temperature is None else temperature,
-        max_tokens=cfg.ai_max_tokens if max_tokens is None else max_tokens,
-        streaming=streaming,
+    return Router(
+        model_list=model_list,
+        fallbacks=fallbacks,
+        num_retries=0,
+        timeout=cfg.llm_timeout_seconds if timeout is None else timeout,
+        allowed_fails=1,
+        cooldown_time=30,
+        set_verbose=False,
     )
 
 
@@ -86,93 +141,77 @@ def get_chat_model(
     temperature: float | None = None,
     max_tokens: int | None = None,
     streaming: bool = True,
+    timeout: float | None = None,
     tools: Sequence[BaseTool] | None = None,
     cfg: Settings = settings,
 ) -> Runnable[Any, Any]:
-    """Return Cloudflare AI Gateway model with automatic Gemini fallback.
+    """Return a LiteLLM Router chat model with ordered provider failover.
 
-    When `tools` are supplied, binds them to BOTH primary and fallback before attaching
-    `.with_fallbacks(...)` so tool definitions are preserved on failover.
+    Providers are drawn from `GROQ_API_KEY`, `OPENROUTER_API_KEY`, and `GEMINI_API_KEY`
+    in `LLM_PROVIDER_ORDER` sequence.
     """
-    primary = get_primary_chat_model(
-        model_alias=model_alias,
-        temperature=temperature,
-        max_tokens=max_tokens,
-        streaming=streaming,
-        cfg=cfg,
-    )
-    fallback = get_fallback_chat_model(
-        temperature=temperature,
-        max_tokens=max_tokens,
-        streaming=streaming,
-        cfg=cfg,
-    )
-
-    if primary is None and fallback is None:
+    providers = get_configured_providers(cfg=cfg)
+    if not providers:
         raise AppError(
             ErrorCode.INTERNAL_ERROR.value,
             (
-                "No LLM provider configured. Set Cloudflare AI Gateway vars "
-                "(CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_GATEWAY_ID, CLOUDFLARE_API_TOKEN) "
-                "or GEMINI_API_KEY."
+                "No LLM provider configured. Set at least one of "
+                "GROQ_API_KEY, OPENROUTER_API_KEY, or GEMINI_API_KEY."
             ),
             status_code=503,
         )
 
-    tool_list = list(tools) if tools else None
+    sync_provider_env(providers)
+    router = build_litellm_router(providers, timeout=timeout, cfg=cfg)
+    selected_alias = model_alias or providers[0].alias
 
-    if primary is not None and fallback is not None:
-        bound_primary: Runnable[Any, Any] = (
-            primary.bind_tools(tool_list) if tool_list else primary
-        )
-        bound_fallback: Runnable[Any, Any] = (
-            fallback.bind_tools(tool_list) if tool_list else fallback
-        )
-        return bound_primary.with_fallbacks([bound_fallback])
+    logger.info(
+        "Initialized LiteLLM router primary=%s (%s) fallbacks=%s",
+        selected_alias,
+        providers[0].model,
+        [p.model for p in providers[1:]],
+    )
 
-    if primary is not None:
-        return primary.bind_tools(tool_list) if tool_list else primary
+    chat_model = ChatLiteLLMRouter(
+        router=router,
+        model_name=selected_alias,
+        temperature=cfg.ai_temperature if temperature is None else temperature,
+        max_tokens=cfg.ai_max_tokens if max_tokens is None else max_tokens,
+        streaming=streaming,
+    )
 
-    assert fallback is not None
-    logger.warning("Cloudflare AI Gateway not configured; using direct Gemini fallback.")
-    return fallback.bind_tools(tool_list) if tool_list else fallback
+    if tools:
+        return chat_model.bind_tools(list(tools))
+    return chat_model
 
 
 def get_mem0_llm_config(*, cfg: Settings = settings) -> dict[str, Any]:
-    """Mem0 LLM config: Cloudflare AI Gateway primary, Gemini fallback."""
-    creds = _cloudflare_creds(cfg)
-    if creds is not None:
-        base_url, token = creds
-        return {
-            "provider": "openai",
-            "config": {
-                "model": cfg.cloudflare_model_alias,
-                "api_key": token,
-                "openai_base_url": base_url,
-                "temperature": 0.0,
-                "max_tokens": cfg.ai_max_tokens,
-            },
-        }
-    key = _gemini_key(cfg)
-    if key is not None:
-        return {
-            "provider": "gemini",
-            "config": {
-                "model": cfg.gemini_model,
-                "api_key": key,
-                "temperature": 0.0,
-                "max_tokens": cfg.ai_max_tokens,
-            },
-        }
-    raise AppError(
-        ErrorCode.INTERNAL_ERROR.value,
-        "No LLM provider configured for Mem0.",
-        status_code=503,
-    )
+    """Mem0 LLM config using Mem0's native LiteLLM provider."""
+    providers = get_configured_providers(cfg=cfg)
+    if not providers:
+        raise AppError(
+            ErrorCode.INTERNAL_ERROR.value,
+            (
+                "No LLM provider configured for Mem0. Set at least one of "
+                "GROQ_API_KEY, OPENROUTER_API_KEY, or GEMINI_API_KEY."
+            ),
+            status_code=503,
+        )
+
+    sync_provider_env(providers)
+    primary = providers[0]
+    return {
+        "provider": "litellm",
+        "config": {
+            "model": primary.model,
+            "temperature": 0.0,
+            "max_tokens": cfg.ai_max_tokens,
+        },
+    }
 
 
 def get_mem0_embedder_config(*, cfg: Settings = settings) -> dict[str, Any]:
-    """Mem0 embedder config: Jina AI embeddings ONLY (no Cloudflare/Gemini fallback)."""
+    """Mem0 embedder config: Jina AI embeddings ONLY."""
     api_key = cfg.jina_embeddings_api_key.strip()
     if not api_key:
         raise AppError(

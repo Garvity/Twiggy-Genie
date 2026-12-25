@@ -56,17 +56,17 @@ class Settings(BaseSettings):
     cloudinary_api_key: str = ""
     cloudinary_api_secret: str = ""
 
-    # --- Cloudflare AI Gateway (primary LLM chat & memory extraction) ---
-    cloudflare_account_id: str = ""
-    cloudflare_gateway_id: str = "twiggy-genie"
-    cloudflare_api_token: str = ""
-    cloudflare_model_alias: str = "custom/twiggy-genie"
+    # --- LiteLLM multi-provider chat & memory extraction (Groq, OpenRouter, Gemini) ---
+    llm_provider_order: str = "groq,openrouter,gemini"
+    llm_timeout_seconds: float = 20.0
+    groq_api_key: str = ""
+    groq_model: str = "groq/llama-3.3-70b-versatile"
+    openrouter_api_key: str = ""
+    openrouter_model: str = "openrouter/google/gemini-2.5-flash"
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini/gemini-3.5-flash-lite"
     ai_max_tokens: int = 2048
     ai_temperature: float = 0.0
-
-    # --- Gemini direct fallback (LLM chat & extraction only) ---
-    gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.5-flash-lite"
 
     # --- Jina AI (embeddings only) ---
     jina_embeddings_api_key: str = ""
@@ -92,16 +92,6 @@ class Settings(BaseSettings):
         if raw.startswith("postgres://"):
             return "postgresql://" + raw[len("postgres://") :]
         return raw
-
-    @property
-    def cloudflare_compat_base_url(self) -> str:
-        """Cloudflare AI Gateway OpenAI-compatible base URL."""
-        if not self.cloudflare_account_id or not self.cloudflare_gateway_id:
-            return ""
-        return (
-            f"https://gateway.ai.cloudflare.com/v1/"
-            f"{self.cloudflare_account_id}/{self.cloudflare_gateway_id}/compat"
-        )
 
     @property
     def effective_mcp_url(self) -> str:

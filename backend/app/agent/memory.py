@@ -31,7 +31,7 @@ MEMORY_INSTRUCTIONS = (
 
 
 def build_mem0_config(*, cfg: Settings = settings) -> dict[str, Any]:
-    """Build explicit Mem0 config using pgvector + Jina embeddings + Cloudflare/Gemini LLM.
+    """Build explicit Mem0 config using pgvector + Jina embeddings + LiteLLM.
 
     history_db_path is set to ':memory:' solely to satisfy Memory.from_config(); it is
     immediately closed and replaced with PostgresHistoryManager so no SQLite file is used.
