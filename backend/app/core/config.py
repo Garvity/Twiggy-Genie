@@ -83,6 +83,16 @@ class Settings(BaseSettings):
     upstash_redis_rest_token: str = ""
     redis_cache_ttl_seconds: int = 300
 
+    # --- Voice STT/TTS (reuses existing GROQ_API_KEY & GEMINI_API_KEY; zero audio storage) ---
+    voice_stt_provider_order: str = "groq,gemini"
+    voice_stt_groq_model: str = "whisper-large-v3-turbo"
+    voice_stt_gemini_model: str = ""
+    voice_max_audio_bytes: int = 10 * 1024 * 1024
+    voice_timeout_seconds: float = 25.0
+    voice_tts_provider: str = "browser"
+    voice_tts_gemini_model: str = "gemini-2.5-flash-preview-tts"
+    voice_tts_gemini_voice: str = "Kore"
+
     @property
     def direct_database_url(self) -> str:
         """Direct/session DB URL for Alembic migrations; falls back to database_url."""

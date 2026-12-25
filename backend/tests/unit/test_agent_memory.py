@@ -252,3 +252,91 @@ async def test_memory_failures_are_logged_and_never_break_reply(
     saved = await remember("user-99", [{"role": "user", "content": "hi"}], client=broken)
     assert saved is False
     assert any("mem0 remember failed" in rec.message for rec in caplog.records)
+
+
+def test_prompts_and_memory_instructions_cover_english_and_hinglish() -> None:
+    from app.agent.memory import MEMORY_INSTRUCTIONS
+    from app.agent.prompts import build_system_message
+
+    prompt = build_system_message(
+        diet="veg",
+        allergens=["peanut"],
+        city="Bengaluru",
+        budget_inr=400,
+        memories=["Favourite restaurant is Urban Point 115"],
+    )
+    assert "Roman-script Hinglish" in prompt
+    assert "NEVER reply in Devanagari" in prompt
+    assert "haan" in prompt.lower()
+    assert "canonical English" in prompt
+    assert "canonical English sentences" in MEMORY_INSTRUCTIONS
+    assert "Hinglish" in MEMORY_INSTRUCTIONS
+
+
+async def test_cross_language_memory_persists_hinglish_to_english_chat() -> None:
+    shared_store: dict[str, list[str]] = {}
+    captured_prompts: list[str] = []
+
+    class _CaptureModel:
+        def bind_tools(self, _tools: list[Any]) -> _CaptureModel:
+            return self
+
+        async def ainvoke(self, messages: list[Any]) -> AIMessage:
+            captured_prompts.append(str(messages[0].content))
+            return AIMessage(content="Noted! Urban Point 115 saved.")
+
+    async def _fake_recall(uid: str, _q: str) -> list[str]:
+        return list(shared_store.get(uid, []))
+
+    async def _fake_remember(uid: str, msgs: list[dict[str, str]]) -> bool:
+        combined = " ".join(m["content"] for m in msgs)
+        if "Urban Point 115" in combined:
+            shared_store.setdefault(uid, []).append(
+                "Favourite restaurant is Urban Point 115"
+            )
+        return True
+
+    user = User(
+        id=uuid.uuid4(),
+        name="Garv",
+        address="4B, Indiranagar, Bengaluru",
+        city="Bengaluru",
+        diet="veg",
+        allergens=[],
+        default_budget_paise=50_000,
+    )
+    saver = InMemorySaver()
+    model = _CaptureModel()
+
+    # Chat A expresses preference in Hinglish.
+    _ = [
+        ev
+        async for ev in stream_chat_turn(
+            user=user,
+            bearer_token="tok",
+            thread_id=f"{user.id}:hinglish-A",
+            message="Mera favourite restaurant Urban Point 115 hai.",
+            model=model,
+            tools=[],
+            checkpointer=saver,
+            recall_fn=_fake_recall,
+            remember_fn=_fake_remember,
+        )
+    ]
+
+    # Chat B asks in English and still sees the shared memory.
+    _ = [
+        ev
+        async for ev in stream_chat_turn(
+            user=user,
+            bearer_token="tok",
+            thread_id=f"{user.id}:english-B",
+            message="What is my favourite restaurant?",
+            model=model,
+            tools=[],
+            checkpointer=saver,
+            recall_fn=_fake_recall,
+            remember_fn=_fake_remember,
+        )
+    ]
+    assert "Favourite restaurant is Urban Point 115" in captured_prompts[1]

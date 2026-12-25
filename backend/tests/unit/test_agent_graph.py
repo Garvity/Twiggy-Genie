@@ -426,3 +426,135 @@ async def test_mismatch_add_asks_single_question_naming_current_restaurant() -> 
     reply = "".join(data.get("delta", "") for name, data in events if name == "text")
     assert reply.count("?") == 1
     assert "Urban Point 115" in reply
+
+
+async def test_hinglish_off_topic_returns_hinglish_refusal_without_model() -> None:
+    model = _ScriptedModel([])
+    user = User(
+        id=uuid.uuid4(),
+        name="Garv",
+        address="4B, Indiranagar, Bengaluru",
+        city="Bengaluru",
+        diet="veg",
+        allergens=[],
+        default_budget_paise=50_000,
+    )
+
+    async def _noop_recall(_uid: str, _q: str) -> list[str]:
+        return []
+
+    async def _noop_remember(_uid: str, _msgs: list[dict[str, str]]) -> bool:
+        return True
+
+    raw = [
+        ev
+        async for ev in stream_chat_turn(
+            user=user,
+            bearer_token="tok",
+            thread_id="thread-hinglish-offtopic",
+            message="mujhe python script likh do",
+            model=model,
+            tools=[],
+            checkpointer=InMemorySaver(),
+            recall_fn=_noop_recall,
+            remember_fn=_noop_remember,
+        )
+    ]
+    events = _parse_sse(raw)
+    assert model.calls == 0
+    reply = "".join(data.get("delta", "") for name, data in events if name == "text")
+    assert "sirf twiggy food ordering" in reply.lower()
+
+
+async def test_hinglish_affirmation_still_interrupts_before_place_order() -> None:
+    executed = False
+
+    async def _fake_place(confirmation_id: str, ack_high_value: bool = False) -> str:
+        nonlocal executed
+        executed = True
+        return json.dumps({"id": "ord-h1", "status": "PLACED"})
+
+    tool = StructuredTool.from_function(
+        coroutine=_fake_place,
+        name="place_order",
+        description="Place order",
+        args_schema=_StubPlaceArgs,
+    )
+    user = User(
+        id=uuid.uuid4(),
+        name="Garv",
+        address="4B, Indiranagar, Bengaluru",
+        city="Bengaluru",
+        diet="veg",
+        allergens=["peanut"],
+        default_budget_paise=50_000,
+    )
+    model = _StubModel()
+
+    async def _noop_recall(_uid: str, _q: str) -> list[str]:
+        return []
+
+    async def _noop_remember(_uid: str, _msgs: list[dict[str, str]]) -> bool:
+        return True
+
+    raw = [
+        ev
+        async for ev in stream_chat_turn(
+            user=user,
+            bearer_token="tok",
+            thread_id="thread-hinglish-confirm",
+            message="Haan kar do order",
+            model=model,
+            tools=[tool],
+            checkpointer=InMemorySaver(),
+            recall_fn=_noop_recall,
+            remember_fn=_noop_remember,
+        )
+    ]
+    events = _parse_sse(raw)
+    assert executed is False
+    assert any(name == "preview" and data.get("approval_required") is True for name, data in events)
+    assert events[-1] == (
+        "done",
+        {"thread_id": "thread-hinglish-confirm", "status": "awaiting_approval"},
+    )
+
+
+async def test_hinglish_incomplete_profile_returns_hinglish_notice() -> None:
+    model = _ScriptedModel([])
+    user = User(
+        id=uuid.uuid4(),
+        name="Garv",
+        address=None,
+        city="",
+        diet="veg",
+        allergens=[],
+        default_budget_paise=50_000,
+        is_eval=False,
+    )
+
+    async def _noop_recall(_uid: str, _q: str) -> list[str]:
+        return []
+
+    async def _noop_remember(_uid: str, _msgs: list[dict[str, str]]) -> bool:
+        return True
+
+    raw = [
+        ev
+        async for ev in stream_chat_turn(
+            user=user,
+            bearer_token="tok",
+            thread_id="thread-hinglish-profile",
+            message="Mujhe kuch spicy khana hai",
+            model=model,
+            tools=[],
+            checkpointer=InMemorySaver(),
+            recall_fn=_noop_recall,
+            remember_fn=_noop_remember,
+        )
+    ]
+    events = _parse_sse(raw)
+    assert model.calls == 0
+    reply = "".join(data.get("delta", "") for name, data in events if name == "text")
+    assert "profile complete" in reply.lower()
+    assert "delivery address" in reply.lower()

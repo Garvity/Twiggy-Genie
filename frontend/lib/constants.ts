@@ -124,6 +124,7 @@ export const TERMINAL_STATUSES = new Set(["DELIVERED", "CANCELLED"]);
 
 export const QUICK_PROMPTS = [
   "Something spicy under ₹300 that arrives in 30 min",
+  "300 ke andar kuch spicy suggest karo",
   "Show me Jain-friendly options nearby",
   "Order paneer tikka and garlic naan",
   "I want prawn curry",
