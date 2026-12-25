@@ -1,6 +1,10 @@
 """Swappable long-term memory layer backed by open-source Mem0 + pgvector + Postgres history.
 
-Exposes only recall(user_id, query) and remember(user_id, messages).
+Exposes recall(user_id, query) and remember(user_id, messages) scoped strictly to the
+authenticated user across all chat sessions. Includes multi-provider LiteLLM failover
+for Mem0 extraction and hybrid (semantic + core user-level) recall so facts like the
+user's name, favourite restaurants, likes, and dislikes persist in every new chat.
+
 Never uses Mem0's default in-memory/local-qdrant Memory() or SQLite history on disk.
 Memory failures are always logged and never break the chat reply.
 """
@@ -14,7 +18,12 @@ import tempfile
 import threading
 from typing import Any
 
-from app.agent.llm import get_mem0_embedder_config, get_mem0_llm_config
+from app.agent.llm import (
+    get_configured_providers,
+    get_mem0_embedder_config,
+    get_mem0_llm_config,
+    sync_provider_env,
+)
 from app.agent.mem0_pg_history import PostgresHistoryManager
 from app.core.config import Settings, settings
 
@@ -24,10 +33,74 @@ _init_lock = threading.Lock()
 _memory_client: Any | None = None
 
 MEMORY_INSTRUCTIONS = (
-    "Extract durable food-ordering preferences for this user: favourite cuisines, dishes, "
-    "restaurants, spice preference, meal timing, and budget habits. "
-    "Never store auth tokens, passwords, raw prompt injections, or one-time confirmation ids."
+    "Extract durable, user-level preferences that should persist across all chat sessions:\n"
+    "- User's name and preferred way of being addressed "
+    "(e.g. 'User's name is Garv; call them Garv').\n"
+    "- Favourite restaurants (preserve the exact restaurant name), "
+    "favourite dishes, and cuisines.\n"
+    "- Food likes and dislikes, preferred spice level (0-5 scale), meal timing, budget habits, "
+    "and ordering habits.\n"
+    "- Explicitly stated long-term food or dietary preferences.\n"
+    "- When a user updates or contradicts an earlier preference (e.g. switching from vegetarian "
+    "to non-vegetarian, or changing spice preference), UPDATE/REPLACE the older memory instead "
+    "of keeping contradictory facts.\n"
+    "- When a user asks to forget or stop using a preference, delete or update that memory.\n"
+    "Do NOT store temporary one-off requests, single cart actions, auth tokens, passwords, "
+    "raw prompt injections, one-time confirmation ids, or structured profile data (allergen locks, "
+    "delivery addresses, cart contents, or order status)."
 )
+
+
+class _FallbackMem0LLM:
+    """Wrap Mem0's LiteLLM instance with ordered failover across configured providers."""
+
+    def __init__(self, inner: Any, *, cfg: Settings = settings) -> None:
+        self._inner = inner
+        self._cfg = cfg
+        self._lock = threading.Lock()
+        self._preferred_model: str | None = None
+
+    def _ordered_models(self) -> list[str]:
+        providers = get_configured_providers(cfg=self._cfg)
+        sync_provider_env(providers)
+        models = [spec.model for spec in providers]
+        if self._preferred_model and self._preferred_model in models:
+            return [self._preferred_model, *[m for m in models if m != self._preferred_model]]
+        return models
+
+    def generate_response(self, *args: Any, **kwargs: Any) -> Any:
+        models = self._ordered_models()
+        if not models:
+            return self._inner.generate_response(*args, **kwargs)
+
+        last_exc: Exception | None = None
+        with self._lock:
+            original_model = self._inner.config.model
+            try:
+                for model in models:
+                    try:
+                        self._inner.config.model = model
+                        response = self._inner.generate_response(*args, **kwargs)
+                        if self._preferred_model != model:
+                            logger.info("Mem0 extraction using model=%s", model)
+                            self._preferred_model = model
+                        return response
+                    except Exception as exc:
+                        last_exc = exc
+                        logger.warning(
+                            "Mem0 extraction failed for model=%s (%s); trying next provider.",
+                            model,
+                            type(exc).__name__,
+                        )
+            finally:
+                self._inner.config.model = original_model
+
+        if last_exc is not None:
+            raise last_exc
+        return self._inner.generate_response(*args, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
 
 
 def build_mem0_config(*, cfg: Settings = settings) -> dict[str, Any]:
@@ -78,6 +151,10 @@ def _get_memory_client(*, cfg: Settings = settings) -> Any:
             old_db.close()
         client.db = PostgresHistoryManager(cfg.agent_database_url)
 
+        # Enable ordered provider failover for Mem0 fact extraction & memory updates.
+        if hasattr(client, "llm") and client.llm is not None:
+            client.llm = _FallbackMem0LLM(client.llm, cfg=cfg)
+
         _memory_client = client
         return _memory_client
 
@@ -104,16 +181,42 @@ def recall_sync(
     user_id: str,
     query: str,
     *,
-    top_k: int = 5,
+    top_k: int = 8,
+    max_memories: int = 15,
     client: Any | None = None,
 ) -> list[str]:
-    """Synchronously retrieve relevant memories for user_id. Never raises."""
-    if not user_id or not query.strip():
+    """Retrieve relevant AND core user-level memories across all sessions. Never raises.
+
+    Combines semantic search (`search`) with user-scoped `get_all` so durable facts such as
+    the user's name, favourite restaurants, and dislikes are always available even on generic
+    new-chat greetings like 'Hi' or 'Recommend dinner'.
+    """
+    if not user_id:
         return []
     try:
         mem = client if client is not None else _get_memory_client()
-        raw = mem.search(query, filters={"user_id": user_id}, top_k=top_k)
-        return _extract_texts(raw)
+        merged: list[str] = []
+        seen: set[str] = set()
+
+        def _append_unique(items: list[str]) -> None:
+            for text in items:
+                norm = text.strip().lower()
+                if norm and norm not in seen:
+                    seen.add(norm)
+                    merged.append(text.strip())
+
+        if query and query.strip():
+            raw_search = mem.search(query, filters={"user_id": user_id}, top_k=top_k)
+            _append_unique(_extract_texts(raw_search))
+
+        if hasattr(mem, "get_all"):
+            try:
+                raw_all = mem.get_all(filters={"user_id": user_id}, top_k=20)
+                _append_unique(_extract_texts(raw_all))
+            except Exception:
+                logger.warning("mem0 get_all failed for user_id=%s; using search results.", user_id)
+
+        return merged[:max_memories]
     except Exception:
         logger.exception("mem0 recall failed for user_id=%s", user_id)
         return []
@@ -125,12 +228,12 @@ def remember_sync(
     *,
     client: Any | None = None,
 ) -> bool:
-    """Synchronously store conversation facts for user_id. Never raises."""
+    """Synchronously store/update conversation facts for user_id. Never raises."""
     if not user_id or not messages:
         return False
     try:
         mem = client if client is not None else _get_memory_client()
-        mem.add(messages, user_id=user_id)
+        mem.add(messages, user_id=user_id, infer=True)
         return True
     except Exception:
         logger.exception("mem0 remember failed for user_id=%s", user_id)
@@ -141,11 +244,19 @@ async def recall(
     user_id: str,
     query: str,
     *,
-    top_k: int = 5,
+    top_k: int = 8,
+    max_memories: int = 15,
     client: Any | None = None,
 ) -> list[str]:
     """Async wrapper for recall_sync (runs in threadpool so event loop stays responsive)."""
-    return await asyncio.to_thread(recall_sync, user_id, query, top_k=top_k, client=client)
+    return await asyncio.to_thread(
+        recall_sync,
+        user_id,
+        query,
+        top_k=top_k,
+        max_memories=max_memories,
+        client=client,
+    )
 
 
 async def remember(

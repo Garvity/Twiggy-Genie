@@ -28,7 +28,6 @@ from app.schemas.common import paise_to_rupees
 from app.services.profile_service import missing_profile_fields, profile_incomplete_message
 
 logger = logging.getLogger(__name__)
-_BACKGROUND_TASKS: set[asyncio.Task[Any]] = set()
 
 
 async def _safe_remember(
@@ -37,7 +36,7 @@ async def _safe_remember(
     messages: list[dict[str, str]],
 ) -> None:
     try:
-        await asyncio.wait_for(remember_fn(user_id, messages), timeout=25.0)
+        await asyncio.wait_for(remember_fn(user_id, messages), timeout=15.0)
     except Exception:
         logger.exception("memory remember callback failed for user_id=%s", user_id)
 
@@ -302,18 +301,16 @@ async def stream_chat_turn(
                         yield format_sse("preview", {"thread_id": thread_id, "preview": parsed})
 
         if message and assistant_texts:
-            task = asyncio.create_task(
-                _safe_remember(
-                    remember_fn,
-                    str(user.id),
-                    [
-                        {"role": "user", "content": message},
-                        {"role": "assistant", "content": "\n".join(assistant_texts)},
-                    ],
-                )
+            # Persist memories after streaming all text replies and before `done`, so an
+            # immediately opened new chat reliably sees facts learned in this turn.
+            await _safe_remember(
+                remember_fn,
+                str(user.id),
+                [
+                    {"role": "user", "content": message},
+                    {"role": "assistant", "content": "\n".join(assistant_texts)},
+                ],
             )
-            _BACKGROUND_TASKS.add(task)
-            task.add_done_callback(_BACKGROUND_TASKS.discard)
 
         yield format_sse(
             "done",
