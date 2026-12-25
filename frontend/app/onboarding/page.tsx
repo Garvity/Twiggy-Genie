@@ -11,6 +11,7 @@ import {
   Utensils,
 } from "lucide-react";
 import { useAuth } from "@/components/providers/auth-provider";
+import { AllergenSelector } from "@/components/profile/allergen-selector";
 import { ProfilePreviewCard } from "@/components/profile/profile-preview-card";
 import { SavedAddressesSection } from "@/components/profile/saved-addresses-section";
 import { BrandMark } from "@/components/ui/brand-mark";
@@ -18,10 +19,7 @@ import { GuardrailAlert } from "@/components/ui/guardrail-alert";
 import { RequireAuth } from "@/components/ui/require-auth";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { api } from "@/lib/api";
-import {
-  CANONICAL_ALLERGENS,
-  DIET_OPTIONS,
-} from "@/lib/constants";
+import { DIET_OPTIONS } from "@/lib/constants";
 import { isApiError } from "@/lib/errors";
 import { paiseToRupeesInt, rupeesToPaise } from "@/lib/money";
 import type { DietLiteral, ProfileOut } from "@/lib/types";
@@ -33,7 +31,7 @@ function OnboardingForm({ initialProfile }: { initialProfile: ProfileOut }) {
 
   const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState(initialProfile.name || "");
-  const [city, setCity] = useState(initialProfile.city || "Bengaluru");
+  const [city, setCity] = useState(initialProfile.city || "");
   const [address, setAddress] = useState(initialProfile.address || "");
   const [diet, setDiet] = useState<DietLiteral>(initialProfile.diet || "veg");
   const [allergens, setAllergens] = useState<string[]>(initialProfile.allergens || []);
@@ -44,12 +42,6 @@ function OnboardingForm({ initialProfile }: { initialProfile: ProfileOut }) {
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const toggleAllergen = (id: string) => {
-    setAllergens((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-    );
-  };
 
   const handleSave = async () => {
     setError(null);
@@ -257,34 +249,12 @@ function OnboardingForm({ initialProfile }: { initialProfile: ProfileOut }) {
                   <div>
                     <h2 className="font-semibold text-[16px]">Allergens to block</h2>
                     <p className="text-[12px] text-on-surface-variant">
-                      All 7 canonical dataset allergens are rejected deterministically in code.
+                      Blocked allergens apply independently even when Diet is set to Any.
                     </p>
                   </div>
                   <ShieldAlert className="w-4 h-4 text-error" />
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {CANONICAL_ALLERGENS.map((item) => {
-                    const active = allergens.includes(item.id);
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => toggleAllergen(item.id)}
-                        className={cn(
-                          "px-3 py-2.5 rounded-lg border text-left transition-all cursor-pointer",
-                          active
-                            ? "bg-error-container text-on-error-container border-error paper-card-sm"
-                            : "bg-surface-low text-on-surface border-outline-variant hover:border-border-ink",
-                        )}
-                      >
-                        <span className="text-[13px] font-semibold block">{item.label}</span>
-                        <span className="text-[10px] opacity-75 block truncate">
-                          {item.examples}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <AllergenSelector selected={allergens} onChange={setAllergens} />
               </section>
 
               <section className="rounded-2xl bg-surface-lowest border-[1.5px] border-border-ink paper-card p-6 space-y-3">
