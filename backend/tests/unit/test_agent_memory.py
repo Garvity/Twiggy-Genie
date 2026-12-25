@@ -45,10 +45,9 @@ def test_mem0_config_uses_pgvector_jina_and_no_disk_sqlite() -> None:
     cfg = Settings(
         _env_file=None,
         DATABASE_URL="postgresql+asyncpg://twiggy:pw@localhost:5433/twiggy_test",
+        DATABASE_URL_DIRECT="",
         JWT_SECRET="test-secret",
-        CLOUDFLARE_ACCOUNT_ID="acct123",
-        CLOUDFLARE_GATEWAY_ID="twiggy-genie",
-        CLOUDFLARE_API_TOKEN="cf-token",
+        GEMINI_API_KEY="gem-key",
         JINA_EMBEDDINGS_API_KEY="jina-key",
         MEM0_COLLECTION_NAME="twiggy_memories",
         MEM0_EMBEDDING_DIMS=1024,
