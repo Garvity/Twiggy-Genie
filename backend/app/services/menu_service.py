@@ -12,6 +12,7 @@ from app.models import Dish, Restaurant, User
 from app.schemas.menu import MenuOut
 from app.schemas.restaurant import DishOut
 from app.services.facts import current_local_time, dish_to_facts, restaurant_to_facts, user_to_facts
+from app.services.profile_service import require_complete_profile
 from app.services.restaurant_service import build_restaurant_summary
 
 
@@ -75,6 +76,7 @@ async def get_restaurant_menu(
     include_unavailable: bool = False,
 ) -> MenuOut:
     """Fetch a restaurant and its safety-filtered menu."""
+    require_complete_profile(user)
     normalized_id = restaurant_id.strip().upper()
     restaurant = await session.get(Restaurant, normalized_id)
     if restaurant is None:

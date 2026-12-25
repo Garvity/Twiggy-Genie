@@ -19,7 +19,7 @@ from app.services.address_service import (
     select_address,
     update_address,
 )
-from app.services.profile_service import update_profile
+from app.services.profile_service import build_profile_out, update_profile
 
 router = APIRouter(prefix="/api/profile", tags=["profile"])
 
@@ -29,7 +29,7 @@ async def read_profile(
     current_user: Annotated[User, Depends(get_current_user)],
 ) -> ProfileOut:
     """Return the authenticated user's profile and safety preferences."""
-    return ProfileOut.model_validate(current_user)
+    return build_profile_out(current_user)
 
 
 @router.patch("", response_model=ProfileOut)
@@ -40,7 +40,7 @@ async def patch_profile(
 ) -> ProfileOut:
     """Partially update the authenticated user's profile."""
     updated = await update_profile(session, current_user, payload)
-    return ProfileOut.model_validate(updated)
+    return build_profile_out(updated)
 
 
 @router.get("/addresses", response_model=list[AddressOut])

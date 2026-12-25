@@ -65,15 +65,15 @@ async def exchange_firebase_token(
 
     if user is None:
         is_new_user = True
-        default_city = "Bengaluru"
-        coords = city_centroid(default_city)
+        # Never assume or pre-populate an address/city before the user completes their profile.
         user = User(
             firebase_uid=firebase_uid,
             email=email,
             name=name,
-            city=default_city,
-            lat=coords[0] if coords else None,
-            lng=coords[1] if coords else None,
+            address=None,
+            city="",
+            lat=None,
+            lng=None,
             diet="veg",
             allergens=[],
             default_budget_paise=50_000,

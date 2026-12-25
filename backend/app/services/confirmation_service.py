@@ -26,6 +26,7 @@ from app.models import Dish, OrderConfirmation, Restaurant, User
 from app.schemas.order import OrderPreviewOut
 from app.services.cart_service import build_cart_out, get_active_cart
 from app.services.facts import current_local_time, dish_to_facts, restaurant_to_facts, user_to_facts
+from app.services.profile_service import require_complete_profile
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +80,7 @@ async def create_order_preview(
     now: datetime | None = None,
 ) -> OrderPreviewOut:
     """Validate active cart guardrails and issue a single-use expiring confirmation id."""
+    require_complete_profile(user)
     cart = await get_active_cart(session, user)
     if cart is None or not cart.items:
         _raise_code(ErrorCode.CART_EMPTY, "Your cart is empty. Add a dish before previewing.")
