@@ -22,6 +22,7 @@ from app.agent.memory import recall as mem0_recall
 from app.agent.memory import remember as mem0_remember
 from app.agent.prompts import build_system_message
 from app.core.config import settings
+from app.guardrails import OFF_TOPIC_REFUSAL, is_off_topic_request
 from app.models import User
 from app.schemas.common import paise_to_rupees
 
@@ -195,6 +196,11 @@ async def stream_chat_turn(
     remember_fn: Any = mem0_remember,
 ) -> AsyncIterator[str]:
     """Run one LangGraph turn and emit simple SSE JSON events."""
+    if approve is None and is_off_topic_request(message):
+        yield format_sse("text", {"delta": OFF_TOPIC_REFUSAL})
+        yield format_sse("done", {"thread_id": thread_id, "status": "completed"})
+        return
+
     query_for_memory = message or ""
     memories: list[str] = []
     if query_for_memory:
