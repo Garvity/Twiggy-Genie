@@ -12,10 +12,13 @@ import {
   Clock,
   Loader2,
   MapPin,
+  Mic,
   Minus,
   PanelLeftClose,
   PanelLeftOpen,
+  Pause,
   Pencil,
+  Play,
   Plus,
   Check,
   ShieldAlert,
@@ -26,6 +29,8 @@ import {
   ThumbsDown,
   ThumbsUp,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
@@ -36,6 +41,8 @@ import {
 import { FeedbackModal } from "@/components/genie/feedback-modal";
 import { OrderPreviewModal } from "@/components/orders/order-preview-modal";
 import { useAddToCart, useCart, useRemoveFromCart } from "@/components/hooks/use-cart";
+import { useVoiceInput } from "@/components/hooks/use-voice-input";
+import { useVoiceOutput } from "@/components/hooks/use-voice-output";
 import { useAuth } from "@/components/providers/auth-provider";
 import { GenieMarkdown } from "@/components/ui/genie-markdown";
 import { GuardrailAlert } from "@/components/ui/guardrail-alert";
@@ -46,6 +53,7 @@ import { api } from "@/lib/api";
 import { DIET_LABEL, formatAllergenName, QUICK_PROMPTS } from "@/lib/constants";
 import { isApiError } from "@/lib/errors";
 import { formatPaise, formatRupees } from "@/lib/money";
+import { formatRecordingTime } from "@/lib/speech";
 import { streamSse } from "@/lib/sse";
 import type { ChatPreviewEventData, McpPreviewPayload } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -268,6 +276,31 @@ function GenieContent() {
   const abortRef = useRef<AbortController | null>(null);
   const deletedThreadIdsRef = useRef<Set<string>>(new Set());
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const autoPlayRef = useRef(false);
+
+  const voiceOutput = useVoiceOutput();
+  const playVoice = voiceOutput.play;
+  const stopVoice = voiceOutput.stop;
+  useEffect(() => {
+    autoPlayRef.current = voiceOutput.autoPlay;
+  }, [voiceOutput.autoPlay]);
+
+  const voiceInput = useVoiceInput({
+    onBeforeRecord: () => {
+      stopVoice();
+    },
+    onTranscript: ({ text }) => {
+      setInput((prev) => {
+        const trimmedPrev = prev.trim();
+        return trimmedPrev ? `${trimmedPrev} ${text}` : text;
+      });
+      // Focus the composer so the user can review/edit before sending.
+      window.setTimeout(() => {
+        inputRef.current?.focus();
+      }, 0);
+    },
+  });
 
   useEffect(() => {
     return () => {
@@ -453,15 +486,19 @@ function GenieContent() {
         if (ev.event === "text") {
           const delta = typeof parsed.delta === "string" ? parsed.delta : "";
           if (!delta) return;
+          const messageId = `asst-${Date.now()}-${Math.random().toString(16).slice(2)}`;
           updateThreadEntries(displayThreadId, (entries) => [
             ...entries,
             {
-              id: `asst-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+              id: messageId,
               kind: "assistant",
               text: delta,
               at: new Date().toISOString(),
             },
           ]);
+          if (autoPlayRef.current) {
+            void playVoice(messageId, delta);
+          }
         } else if (ev.event === "tool_call") {
           const callId = String(parsed.id ?? Date.now());
           const name = String(parsed.name ?? "tool");
@@ -709,6 +746,7 @@ function GenieContent() {
       activeCartOriginThreadId,
       cart?.restaurant_name,
       persistThreads,
+      playVoice,
       queryClient,
       recordCartOrigin,
       updateThreadEntries,
@@ -718,6 +756,9 @@ function GenieContent() {
   const handleSend = async (overrideText?: string) => {
     const text = (overrideText ?? input).trim();
     if (!text || streaming || !profile) return;
+    if (voiceInput.isRecording) voiceInput.cancelRecording();
+    voiceInput.clearError();
+    voiceOutput.stop();
     const threadId = activeThreadId || makeThreadId(profile.id);
     if (!activeThreadId) setActiveThreadId(threadId);
     setInput("");
@@ -758,6 +799,8 @@ function GenieContent() {
   const handleNewThread = () => {
     if (!profile) return;
     abortRef.current?.abort();
+    voiceOutput.stop();
+    voiceInput.cancelRecording();
     setMobileThreadsOpen(false);
     setActiveThreadId(makeThreadId(profile.id));
   };
@@ -766,6 +809,8 @@ function GenieContent() {
     setMobileThreadsOpen(false);
     if (id === activeThreadId) return;
     abortRef.current?.abort();
+    voiceOutput.stop();
+    voiceInput.cancelRecording();
     setActiveThreadId(id);
   };
 
@@ -773,6 +818,8 @@ function GenieContent() {
     deletedThreadIdsRef.current.add(id);
     if (activeThreadId === id) {
       abortRef.current?.abort();
+      voiceOutput.stop();
+      voiceInput.cancelRecording();
     }
     if (editingThreadId === id) {
       setEditingThreadId(null);
@@ -1239,14 +1286,46 @@ function GenieContent() {
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setMobileCartOpen(true)}
-            className="lg:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-lowest border border-border-ink paper-card-sm text-[12px] font-semibold cursor-pointer"
-          >
-            <ShoppingBag className="w-3.5 h-3.5 text-primary" />
-            {cart?.item_count ?? 0} · {formatPaise(cart?.total_paise ?? 0)}
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !voiceOutput.autoPlay;
+                voiceOutput.setAutoPlay(next);
+                if (!next) voiceOutput.stop();
+              }}
+              aria-pressed={voiceOutput.autoPlay}
+              title={
+                voiceOutput.autoPlay
+                  ? "Auto-read replies is on (click to turn off)"
+                  : "Auto-read replies is off (click to enable)"
+              }
+              className={cn(
+                "inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-[11px] font-semibold cursor-pointer transition-colors",
+                voiceOutput.autoPlay
+                  ? "bg-secondary-container text-secondary border-secondary"
+                  : "bg-surface-lowest text-on-surface-variant border-outline-variant hover:border-border-ink hover:text-on-surface",
+              )}
+            >
+              {voiceOutput.autoPlay ? (
+                <Volume2 className="w-3.5 h-3.5" />
+              ) : (
+                <VolumeX className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden sm:inline">
+                {voiceOutput.autoPlay ? "Auto-read on" : "Auto-read"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileCartOpen(true)}
+              className="lg:hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-lowest border border-border-ink paper-card-sm text-[12px] font-semibold cursor-pointer"
+            >
+              <ShoppingBag className="w-3.5 h-3.5 text-primary" />
+              {cart?.item_count ?? 0} · {formatPaise(cart?.total_paise ?? 0)}
+            </button>
+          </div>
         </div>
 
         {/* Message Scroll Area */}
@@ -1306,6 +1385,12 @@ function GenieContent() {
                 }
 
                 if (entry.kind === "assistant") {
+                  const isThisActive = voiceOutput.activeMessageId === entry.id;
+                  const isLoadingAudio = isThisActive && voiceOutput.status === "loading";
+                  const isPlayingAudio = isThisActive && voiceOutput.status === "playing";
+                  const isPausedAudio = isThisActive && voiceOutput.status === "paused";
+                  const hasTtsError = voiceOutput.errorMessageId === entry.id && voiceOutput.errorText;
+
                   return (
                     <div key={entry.id} className="flex items-start gap-2.5">
                       <span className="w-8 h-8 rounded-full bg-tertiary text-on-tertiary border border-border-ink flex items-center justify-center shrink-0 mt-0.5">
@@ -1315,7 +1400,53 @@ function GenieContent() {
                         <div className="rounded-2xl rounded-tl-sm bg-surface-lowest border-[1.5px] border-border-ink paper-card-sm px-4 py-3">
                           <GenieMarkdown content={entry.text} />
                         </div>
-                        <div className="flex items-center gap-1 pl-1">
+                        <div className="flex flex-wrap items-center gap-1 pl-1">
+                          <button
+                            type="button"
+                            onClick={() => voiceOutput.toggleMessage(entry.id, entry.text)}
+                            aria-label={
+                              isPlayingAudio
+                                ? "Pause speech"
+                                : isPausedAudio
+                                  ? "Resume speech"
+                                  : "Listen to reply"
+                            }
+                            title={
+                              isPlayingAudio
+                                ? "Pause"
+                                : isPausedAudio
+                                  ? "Resume"
+                                  : "Listen"
+                            }
+                            className={cn(
+                              "inline-flex items-center justify-center gap-1 h-7 px-2 rounded-full border text-[11px] font-semibold transition-colors cursor-pointer",
+                              isThisActive
+                                ? "bg-tertiary-container text-on-tertiary-container border-border-ink"
+                                : "border-transparent text-on-surface-variant hover:border-outline-variant hover:bg-surface-low",
+                            )}
+                          >
+                            {isLoadingAudio ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : isPlayingAudio ? (
+                              <Pause className="w-3.5 h-3.5" />
+                            ) : isPausedAudio ? (
+                              <Play className="w-3.5 h-3.5" />
+                            ) : (
+                              <Volume2 className="w-3.5 h-3.5" />
+                            )}
+                            {isPlayingAudio ? "Pause" : isPausedAudio ? "Resume" : "Listen"}
+                          </button>
+                          {isThisActive && (
+                            <button
+                              type="button"
+                              onClick={() => voiceOutput.stop()}
+                              aria-label="Stop speech"
+                              title="Stop"
+                              className="inline-flex items-center justify-center w-7 h-7 rounded-full border border-border-ink bg-surface-lowest text-on-surface hover:bg-surface-low transition-colors cursor-pointer"
+                            >
+                              <Square className="w-3 h-3 fill-current" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleOpenFeedback(entry.id, 1)}
@@ -1344,6 +1475,11 @@ function GenieContent() {
                           >
                             <ThumbsDown className="w-3.5 h-3.5" />
                           </button>
+                          {hasTtsError && (
+                            <span className="text-[11px] text-error ml-1">
+                              {voiceOutput.errorText}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1569,23 +1705,132 @@ function GenieContent() {
               </div>
             )}
 
+            {(voiceInput.isRecording || voiceInput.isProcessing || voiceInput.error) && (
+              <div
+                role="status"
+                aria-live="polite"
+                className={cn(
+                  "flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[12px] font-medium",
+                  voiceInput.error
+                    ? "bg-error-container text-on-error-container border-error"
+                    : voiceInput.isRecording
+                      ? "bg-tertiary-container text-on-tertiary-container border-border-ink"
+                      : "bg-surface-low text-on-surface border-outline-variant",
+                )}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {voiceInput.isRecording ? (
+                    <>
+                      <span className="w-2.5 h-2.5 rounded-full bg-error animate-pulse shrink-0" />
+                      <span className="truncate">
+                        Listening in English or Hinglish...{" "}
+                        <span className="font-mono">
+                          {formatRecordingTime(voiceInput.elapsedSeconds)} /{" "}
+                          {formatRecordingTime(voiceInput.maxSeconds)}
+                        </span>
+                      </span>
+                    </>
+                  ) : voiceInput.isProcessing ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-primary shrink-0" />
+                      <span>Transcribing your voice — you can review before sending.</span>
+                    </>
+                  ) : (
+                    <span className="truncate">{voiceInput.error}</span>
+                  )}
+                </div>
+                {voiceInput.isRecording ? (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => voiceInput.cancelRecording()}
+                      className="px-2.5 py-1 rounded-full bg-surface-lowest text-on-surface border border-border-ink text-[11px] font-semibold cursor-pointer hover:bg-surface-low"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => voiceInput.stopRecording()}
+                      className="px-2.5 py-1 rounded-full bg-primary text-on-primary border border-border-ink text-[11px] font-semibold cursor-pointer hover:opacity-95"
+                    >
+                      Done
+                    </button>
+                  </div>
+                ) : voiceInput.error ? (
+                  <button
+                    type="button"
+                    onClick={() => voiceInput.clearError()}
+                    aria-label="Dismiss voice error"
+                    className="p-0.5 rounded hover:bg-black/10 cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                ) : null}
+              </div>
+            )}
+
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void handleSend();
               }}
-              className="flex items-center gap-2 rounded-full bg-surface-lowest border-2 border-border-ink paper-card p-1.5 pl-4"
+              className={cn(
+                "flex items-center gap-2 rounded-full bg-surface-lowest border-2 paper-card p-1.5 pl-4 transition-colors",
+                voiceInput.isRecording ? "border-error" : "border-border-ink",
+              )}
             >
               <input
+                ref={inputRef}
                 id="genie-chat-input"
                 name="message"
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                disabled={streaming}
-                placeholder="Say what you're craving (e.g. spicy paneer under ₹300, no peanuts)..."
+                disabled={streaming || voiceInput.isProcessing}
+                placeholder="Type or speak in English or Hinglish (e.g. 300 ke andar spicy kuch batao)..."
                 className="flex-1 bg-transparent text-[14px] focus:outline-none min-w-0 disabled:opacity-60"
               />
+              {!streaming && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (voiceInput.isRecording) {
+                      voiceInput.stopRecording();
+                    } else {
+                      void voiceInput.startRecording();
+                    }
+                  }}
+                  disabled={voiceInput.isProcessing}
+                  aria-label={
+                    voiceInput.isRecording
+                      ? "Stop voice recording"
+                      : voiceInput.isProcessing
+                        ? "Processing voice recording"
+                        : "Start voice input"
+                  }
+                  title={
+                    voiceInput.isRecording
+                      ? "Stop recording"
+                      : voiceInput.isProcessing
+                        ? "Transcribing..."
+                        : "Speak in English or Hinglish"
+                  }
+                  className={cn(
+                    "inline-flex items-center justify-center w-9 h-9 rounded-full border transition-colors cursor-pointer shrink-0 disabled:opacity-50",
+                    voiceInput.isRecording
+                      ? "bg-error text-white border-border-ink animate-pulse"
+                      : "bg-surface-low text-on-surface border-outline-variant hover:border-border-ink",
+                  )}
+                >
+                  {voiceInput.isProcessing ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                  ) : voiceInput.isRecording ? (
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                  ) : (
+                    <Mic className="w-4 h-4" />
+                  )}
+                </button>
+              )}
               {streaming ? (
                 <button
                   type="button"
@@ -1599,7 +1844,7 @@ function GenieContent() {
               ) : (
                 <button
                   type="submit"
-                  disabled={!input.trim()}
+                  disabled={!input.trim() || voiceInput.isRecording || voiceInput.isProcessing}
                   className="inline-flex items-center gap-1 px-4 py-2 rounded-full bg-primary text-on-primary border border-border-ink text-[13px] font-semibold disabled:opacity-50 cursor-pointer shrink-0"
                 >
                   Ask
