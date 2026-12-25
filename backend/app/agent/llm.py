@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+import litellm
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool
 from langchain_litellm import ChatLiteLLMRouter
@@ -22,6 +23,10 @@ from litellm import Router
 from app.core.config import Settings, settings
 from app.core.errors import AppError
 from app.guardrails import ErrorCode
+
+# Drop unsupported per-model params (e.g., `temperature` on newer Gemini models)
+# across both Router chat calls and Mem0's direct `litellm.completion(...)` calls.
+litellm.drop_params = True
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +132,7 @@ def build_litellm_router(
     return Router(
         model_list=model_list,
         fallbacks=fallbacks,
+        default_litellm_params={"drop_params": True},
         num_retries=0,
         timeout=cfg.llm_timeout_seconds if timeout is None else timeout,
         allowed_fails=1,
