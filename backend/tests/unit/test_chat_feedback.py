@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
@@ -52,6 +53,10 @@ class _FakeFeedbackSession:
     async def refresh(self, obj: Any) -> None:
         if isinstance(obj, AgentFeedback) and obj.id is None:
             obj.id = len(self.feedbacks)
+
+    @asynccontextmanager
+    async def begin_nested(self) -> Any:
+        yield
 
 
 def _make_user() -> User:

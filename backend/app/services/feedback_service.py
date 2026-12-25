@@ -6,6 +6,7 @@ import uuid
 from typing import Literal
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
@@ -38,9 +39,25 @@ async def record_chat_feedback(
         )
 
     if chat_session is None:
-        chat_session = ChatSession(id=session_id, user_id=user.id, messages=[])
-        session.add(chat_session)
-        await session.flush()
+        try:
+            async with session.begin_nested():
+                chat_session = ChatSession(id=session_id, user_id=user.id, messages=[])
+                session.add(chat_session)
+                await session.flush()
+        except IntegrityError:
+            # Another concurrent first submission created the deterministic session row.
+            retry = await session.execute(
+                select(ChatSession).where(ChatSession.id == session_id)
+            )
+            chat_session = retry.scalar_one_or_none()
+            if chat_session is None:
+                raise
+            if chat_session.user_id != user.id:
+                raise AppError(
+                    code="FORBIDDEN",
+                    message="You cannot submit feedback for another user's conversation.",
+                    status_code=403,
+                ) from None
 
     cleaned_reason = payload.reason.strip() if payload.reason else ""
     feedback = AgentFeedback(
