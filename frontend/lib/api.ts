@@ -20,6 +20,8 @@ import type {
   RestaurantSearchParams,
   RestaurantSearchResponse,
   TokenResponse,
+  TranscribeResponse,
+  VoiceLanguageHint,
 } from "./types";
 
 const TOKEN_STORAGE_KEY = "twiggy_jwt";
@@ -178,6 +180,91 @@ export const api = {
       method: "POST",
       body: payload,
     });
+  },
+
+  async transcribeAudio(audioBlob: Blob, filename = "voice.webm"): Promise<TranscribeResponse> {
+    const formData = new FormData();
+    formData.append("file", audioBlob, filename);
+    const headers = new Headers();
+    const jwt = getStoredToken();
+    if (jwt) {
+      headers.set("Authorization", `Bearer ${jwt}`);
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(`${getBackendUrl()}/api/chat/transcribe`, {
+        method: "POST",
+        headers,
+        body: formData,
+        cache: "no-store",
+      });
+    } catch {
+      throw new ApiError(
+        0,
+        "NETWORK_ERROR",
+        `Cannot reach the Twiggy API at ${getBackendUrl()}. Is the FastAPI backend running?`,
+      );
+    }
+
+    const contentType = response.headers.get("content-type") ?? "";
+    const parsed = contentType.includes("application/json")
+      ? await response.json().catch(() => null)
+      : null;
+
+    if (!response.ok) {
+      throw parseErrorEnvelope(
+        response.status,
+        parsed,
+        `Audio transcription failed with status ${response.status}`,
+      );
+    }
+
+    return parsed as TranscribeResponse;
+  },
+
+  async synthesizeSpeech(
+    text: string,
+    languageHint?: VoiceLanguageHint,
+  ): Promise<Blob> {
+    const headers = new Headers({ "Content-Type": "application/json" });
+    const jwt = getStoredToken();
+    if (jwt) {
+      headers.set("Authorization", `Bearer ${jwt}`);
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(`${getBackendUrl()}/api/chat/tts`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          text,
+          ...(languageHint ? { language_hint: languageHint } : {}),
+        }),
+        cache: "no-store",
+      });
+    } catch {
+      throw new ApiError(
+        0,
+        "NETWORK_ERROR",
+        `Cannot reach the Twiggy API at ${getBackendUrl()}.`,
+      );
+    }
+
+    if (!response.ok) {
+      const contentType = response.headers.get("content-type") ?? "";
+      const parsed = contentType.includes("application/json")
+        ? await response.json().catch(() => null)
+        : null;
+      throw parseErrorEnvelope(
+        response.status,
+        parsed,
+        `Speech synthesis failed with status ${response.status}`,
+      );
+    }
+
+    return response.blob();
   },
 
   searchRestaurants(params: RestaurantSearchParams = {}) {

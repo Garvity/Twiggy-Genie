@@ -246,6 +246,14 @@ export interface ChatFeedbackOut {
   reason: string | null;
 }
 
+export type VoiceLanguageHint = "en" | "hinglish" | "mixed";
+
+export interface TranscribeResponse {
+  text: string;
+  provider: string;
+  language_hint: VoiceLanguageHint;
+}
+
 export interface ChatDishCardItem {
   id: string;
   restaurant_id: string;
