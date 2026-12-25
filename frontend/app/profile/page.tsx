@@ -6,12 +6,12 @@ import {
   ArrowLeft,
   Check,
   Loader2,
-  MapPin,
   ShieldAlert,
   UserRound,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { ProfilePreviewCard } from "@/components/profile/profile-preview-card";
+import { SavedAddressesSection } from "@/components/profile/saved-addresses-section";
 import { useAuth } from "@/components/providers/auth-provider";
 import { GuardrailAlert } from "@/components/ui/guardrail-alert";
 import { RequireAuth } from "@/components/ui/require-auth";
@@ -180,56 +180,17 @@ function ProfileForm({ initialProfile }: { initialProfile: ProfileOut }) {
                 </div>
               </section>
 
-              <section className="rounded-2xl bg-surface-lowest border-[1.5px] border-border-ink paper-card p-6 space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h2 className="font-semibold text-[16px]">Delivery address</h2>
-                    <p className="text-[12px] text-on-surface-variant">
-                      One active delivery address is stored on your profile and bound into order confirmation hashes.
-                    </p>
-                  </div>
-                  <MapPin className="w-4 h-4 text-primary shrink-0" />
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  {SUPPORTED_CITIES.map((c) => {
-                    const active = city === c.name;
-                    return (
-                      <button
-                        key={c.name}
-                        type="button"
-                        onClick={() => {
-                          clearSaved();
-                          setCity(c.name);
-                        }}
-                        className={cn(
-                          "px-3.5 py-1.5 rounded-full text-[13px] font-semibold border cursor-pointer",
-                          active
-                            ? "bg-primary text-on-primary border-border-ink paper-card-sm"
-                            : "bg-surface-low text-on-surface border-outline-variant hover:border-border-ink",
-                        )}
-                      >
-                        {c.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <label htmlFor="prof-address" className="sr-only">
-                  Street address
-                </label>
-                <textarea
-                  id="prof-address"
-                  rows={2}
-                  value={address}
-                  onChange={(e) => {
-                    clearSaved();
-                    setAddress(e.target.value);
-                  }}
-                  placeholder={`Flat / Street / Landmark in ${city}`}
-                  className="w-full px-3.5 py-2.5 rounded-lg bg-surface-low border-[1.5px] border-border-ink text-[14px] focus:outline-none focus:ring-2 focus:ring-primary/40"
-                />
-              </section>
+              <SavedAddressesSection
+                defaultCity={city}
+                onActiveAddressChanged={(active) => {
+                  if (active) {
+                    setCity(active.city);
+                    setAddress(active.display_address);
+                  } else {
+                    setAddress("");
+                  }
+                }}
+              />
             </>
           ) : (
             <>

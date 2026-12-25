@@ -7,12 +7,12 @@ import {
   ArrowRight,
   Check,
   Loader2,
-  MapPin,
   ShieldAlert,
   Utensils,
 } from "lucide-react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { ProfilePreviewCard } from "@/components/profile/profile-preview-card";
+import { SavedAddressesSection } from "@/components/profile/saved-addresses-section";
 import { BrandMark } from "@/components/ui/brand-mark";
 import { GuardrailAlert } from "@/components/ui/guardrail-alert";
 import { RequireAuth } from "@/components/ui/require-auth";
@@ -202,57 +202,17 @@ function OnboardingForm({ initialProfile }: { initialProfile: ProfileOut }) {
                 </div>
               </section>
 
-              <section className="rounded-2xl bg-surface-lowest border-[1.5px] border-border-ink paper-card p-6 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="font-semibold text-[16px]">Delivery address</h2>
-                    <p className="text-[12px] text-on-surface-variant">
-                      Twiggy stores one active delivery pin per profile across 6 Indian cities.
-                    </p>
-                  </div>
-                  <MapPin className="w-4 h-4 text-primary" />
-                </div>
-
-                <div className="space-y-1.5">
-                  <span className="text-[12px] font-bold uppercase tracking-wide text-on-surface-variant block">
-                    City
-                  </span>
-                  <div className="flex flex-wrap gap-2">
-                    {SUPPORTED_CITIES.map((c) => {
-                      const active = city === c.name;
-                      return (
-                        <button
-                          key={c.name}
-                          type="button"
-                          onClick={() => setCity(c.name)}
-                          className={cn(
-                            "px-3.5 py-1.5 rounded-full text-[13px] font-semibold border cursor-pointer transition-colors",
-                            active
-                              ? "bg-primary text-on-primary border-border-ink paper-card-sm"
-                              : "bg-surface-low text-on-surface border-outline-variant hover:border-border-ink",
-                          )}
-                        >
-                          {c.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label htmlFor="onb-address" className="text-[12px] font-bold uppercase tracking-wide text-on-surface-variant">
-                    Street address
-                  </label>
-                  <textarea
-                    id="onb-address"
-                    rows={2}
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder={`Flat 4B, 12th Main, Indiranagar, ${city}`}
-                    className="w-full px-3.5 py-2.5 rounded-lg bg-surface-low border-[1.5px] border-border-ink text-[14px] focus:outline-none focus:ring-2 focus:ring-primary/40"
-                  />
-                </div>
-              </section>
+              <SavedAddressesSection
+                defaultCity={city}
+                onActiveAddressChanged={(active) => {
+                  if (active) {
+                    setCity(active.city);
+                    setAddress(active.display_address);
+                  } else {
+                    setAddress("");
+                  }
+                }}
+              />
 
               <div className="flex items-center justify-between gap-3 pt-1">
                 <button
