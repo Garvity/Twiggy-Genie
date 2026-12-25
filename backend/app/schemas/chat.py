@@ -40,3 +40,21 @@ class ChatFeedbackOut(BaseModel):
     message_id: str
     rating: Literal[-1, 1]
     reason: str | None = None
+
+
+VoiceLanguageHint = Literal["en", "hinglish", "mixed"]
+
+
+class TranscribeResponse(BaseModel):
+    """In-memory speech-to-text result; audio is never persisted."""
+
+    text: str
+    provider: str
+    language_hint: VoiceLanguageHint
+
+
+class TtsRequest(BaseModel):
+    """Optional server-side neural TTS synthesis request."""
+
+    text: str = Field(min_length=1, max_length=2500)
+    language_hint: VoiceLanguageHint | None = None
