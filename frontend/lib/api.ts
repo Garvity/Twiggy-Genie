@@ -8,6 +8,7 @@ import type {
   CartOut,
   ChatFeedbackOut,
   ChatFeedbackRequest,
+  DishLookupItem,
   EvalTokenRequest,
   EvalTokenResponse,
   MenuOut,
@@ -187,6 +188,13 @@ export const api = {
     });
     const qs = search.toString();
     return requestJson<RestaurantSearchResponse>(`/api/restaurants${qs ? `?${qs}` : ""}`);
+  },
+
+  lookupDishes(dishIds: string[]) {
+    return requestJson<DishLookupItem[]>("/api/restaurants/dishes/lookup", {
+      method: "POST",
+      body: { dish_ids: dishIds },
+    });
   },
 
   getRestaurantMenu(restaurantId: string, includeUnavailable = false) {

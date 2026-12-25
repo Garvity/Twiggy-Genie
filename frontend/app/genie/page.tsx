@@ -40,6 +40,7 @@ import { useAuth } from "@/components/providers/auth-provider";
 import { GenieMarkdown } from "@/components/ui/genie-markdown";
 import { GuardrailAlert } from "@/components/ui/guardrail-alert";
 import { ProfileRequiredBanner } from "@/components/ui/profile-required-banner";
+import { ReplaceCartModal } from "@/components/ui/replace-cart-modal";
 import { RequireAuth } from "@/components/ui/require-auth";
 import { api } from "@/lib/api";
 import { DIET_LABEL, formatAllergenName, QUICK_PROMPTS } from "@/lib/constants";
@@ -107,6 +108,10 @@ interface SavedThread {
 
 function storageKeyForUser(userId: string) {
   return `twiggy_genie_threads_${userId}`;
+}
+
+function cartOriginKeyForUser(userId: string) {
+  return `twiggy_cart_origin_${userId}`;
 }
 
 function makeThreadId(userId: string) {
@@ -234,6 +239,15 @@ function GenieContent() {
 
   const [threads, setThreads] = useState<SavedThread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string>("");
+  const [cartOrigins, setCartOrigins] = useState<Record<string, string>>({});
+  const [mismatchModal, setMismatchModal] = useState<{
+    dishId: string;
+    dishName: string;
+    restaurantName: string;
+    currentRestaurant: string;
+    threadId: string;
+  } | null>(null);
+  const [mismatchSubmitting, setMismatchSubmitting] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileThreadsOpen, setMobileThreadsOpen] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
@@ -261,9 +275,22 @@ function GenieContent() {
     };
   }, []);
 
-  // Load saved threads per user from localStorage
+  // Load saved threads & cart-origin map per user from localStorage
   useEffect(() => {
     if (!profile) return;
+    try {
+      const originRaw = window.localStorage.getItem(cartOriginKeyForUser(profile.id));
+      if (originRaw) {
+        const parsedOrigins = JSON.parse(originRaw) as Record<string, string>;
+        if (parsedOrigins && typeof parsedOrigins === "object") {
+          setCartOrigins(parsedOrigins);
+        }
+      } else {
+        setCartOrigins({});
+      }
+    } catch {
+      setCartOrigins({});
+    }
     try {
       const raw = window.localStorage.getItem(storageKeyForUser(profile.id));
       if (raw) {
@@ -281,6 +308,25 @@ function GenieContent() {
     setThreads([]);
     setActiveThreadId(freshId);
   }, [profile]);
+
+  const recordCartOrigin = useCallback(
+    (cartId: string, threadId: string) => {
+      if (!profile || !cartId || !threadId) return;
+      setCartOrigins((prev) => {
+        const next = { ...prev, [cartId]: threadId };
+        try {
+          window.localStorage.setItem(
+            cartOriginKeyForUser(profile.id),
+            JSON.stringify(next),
+          );
+        } catch {
+          // ignore quota errors
+        }
+        return next;
+      });
+    },
+    [profile],
+  );
 
   const persistThreads = useCallback(
     (next: SavedThread[]) => {
@@ -304,6 +350,26 @@ function GenieContent() {
   const hasAssistantReply = useMemo(() => {
     return activeEntries.some((entry) => entry.kind === "assistant");
   }, [activeEntries]);
+
+  const activeCartOriginThreadId = useMemo(() => {
+    if (!cart?.cart_id) return null;
+    return cart.origin_thread_id ?? cartOrigins[cart.cart_id] ?? null;
+  }, [cart, cartOrigins]);
+
+  const threadHasCartRestaurant = useMemo(() => {
+    const restId = cart?.restaurant_id?.toUpperCase();
+    if (!restId) return false;
+    return activeEntries.some((entry) => {
+      if (entry.kind !== "tool" || !entry.result || typeof entry.result !== "object") {
+        return false;
+      }
+      if (entry.name !== "add_to_cart" && entry.name !== "preview_order") {
+        return false;
+      }
+      const res = entry.result as Record<string, unknown>;
+      return typeof res.restaurant_id === "string" && res.restaurant_id.toUpperCase() === restId;
+    });
+  }, [activeEntries, cart?.restaurant_id]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({
@@ -368,6 +434,13 @@ function GenieContent() {
       setStreaming(true);
       let sawError = false;
       let sawDone = false;
+      let deferredMismatch: {
+        dishId: string;
+        dishName: string;
+        restaurantName: string;
+        currentRestaurant: string;
+        threadId: string;
+      } | null = null;
 
       const handleEvent = (ev: { event: string; data: string }) => {
         let parsed: Record<string, unknown> = {};
@@ -428,6 +501,53 @@ function GenieContent() {
             }),
           );
           void queryClient.invalidateQueries({ queryKey: ["cart"] });
+          if (name === "add_to_cart" && result && typeof result === "object") {
+            const resObj = result as Record<string, unknown>;
+            if (typeof resObj.cart_id === "string" && !toolErr) {
+              recordCartOrigin(resObj.cart_id, displayThreadId);
+            } else if (toolErr?.code === "CART_RESTAURANT_MISMATCH") {
+              const errDetails =
+                resObj.error &&
+                typeof resObj.error === "object" &&
+                "details" in resObj.error &&
+                resObj.error.details &&
+                typeof resObj.error.details === "object"
+                  ? (resObj.error.details as Record<string, unknown>)
+                  : {};
+              const reqDishId =
+                typeof errDetails.requested_dish_id === "string"
+                  ? errDetails.requested_dish_id
+                  : "";
+              const reqDishName =
+                typeof errDetails.requested_dish_name === "string"
+                  ? errDetails.requested_dish_name
+                  : "this dish";
+              const reqRestName =
+                typeof errDetails.requested_restaurant_name === "string"
+                  ? errDetails.requested_restaurant_name
+                  : "another restaurant";
+              const activeRestName =
+                typeof errDetails.active_restaurant_name === "string"
+                  ? errDetails.active_restaurant_name
+                  : cart?.restaurant_name || "your current restaurant";
+              if (reqDishId) {
+                const payloadMismatch = {
+                  dishId: reqDishId,
+                  dishName: reqDishName,
+                  restaurantName: reqRestName,
+                  currentRestaurant: activeRestName,
+                  threadId: displayThreadId,
+                };
+                if (activeCartOriginThreadId === displayThreadId) {
+                  // Case 2: existing chat -> wait until Genie's explanation message finishes.
+                  deferredMismatch = payloadMismatch;
+                } else {
+                  // Case 3: new chat -> show replace-cart popup right away.
+                  setMismatchModal(payloadMismatch);
+                }
+              }
+            }
+          }
           if (name === "place_order" || name === "cancel_order") {
             void queryClient.invalidateQueries({ queryKey: ["orders"] });
           }
@@ -473,6 +593,11 @@ function GenieContent() {
           }
         } else if (ev.event === "done") {
           sawDone = true;
+          if (deferredMismatch) {
+            const pending = deferredMismatch;
+            deferredMismatch = null;
+            setMismatchModal(pending);
+          }
         } else if (ev.event === "error") {
           sawError = true;
           updateThreadEntries(displayThreadId, (entries) => [
@@ -580,7 +705,14 @@ function GenieContent() {
         void queryClient.invalidateQueries({ queryKey: ["cart"] });
       }
     },
-    [persistThreads, queryClient, updateThreadEntries],
+    [
+      activeCartOriginThreadId,
+      cart?.restaurant_name,
+      persistThreads,
+      queryClient,
+      recordCartOrigin,
+      updateThreadEntries,
+    ],
   );
 
   const handleSend = async (overrideText?: string) => {
@@ -1226,7 +1358,30 @@ function GenieContent() {
                   return (
                     <div key={entry.id} className="space-y-2.5">
                       <ToolTraceRow entry={entry} />
-                      {dishes.length > 0 && <ChatDishCards dishes={dishes} />}
+                      {dishes.length > 0 && (
+                        <ChatDishCards
+                          dishes={dishes}
+                          threadId={activeThreadId}
+                          cartOriginThreadId={activeCartOriginThreadId}
+                          threadHasCartRestaurant={threadHasCartRestaurant}
+                          onCartOriginChange={recordCartOrigin}
+                          onExplainDifferentRestaurant={(dish, currentRestaurant) => {
+                            updateThreadEntries(activeThreadId, (entries) => [
+                              ...entries,
+                              {
+                                id: `asst-mismatch-${Date.now()}`,
+                                kind: "assistant",
+                                text:
+                                  `Only items from one restaurant can be ordered at a time. ` +
+                                  `Your cart currently has items from **${currentRestaurant}**. ` +
+                                  `Would you like to replace your existing cart with **${dish.name}**` +
+                                  `${dish.restaurant_name ? ` from **${dish.restaurant_name}**` : ""}?`,
+                                at: new Date().toISOString(),
+                              },
+                            ]);
+                          }}
+                        />
+                      )}
                     </div>
                   );
                 }
@@ -1603,6 +1758,52 @@ function GenieContent() {
       <OrderPreviewModal
         open={previewModalOpen}
         onClose={() => setPreviewModalOpen(false)}
+      />
+
+      <ReplaceCartModal
+        open={Boolean(mismatchModal)}
+        mode="replace"
+        currentRestaurant={mismatchModal?.currentRestaurant}
+        newRestaurant={mismatchModal?.restaurantName}
+        dishName={mismatchModal?.dishName}
+        isSubmitting={mismatchSubmitting}
+        onCancel={() => setMismatchModal(null)}
+        onConfirm={() => {
+          if (!mismatchModal) return;
+          const target = mismatchModal;
+          setMismatchSubmitting(true);
+          void addToCart
+            .mutateAsync({
+              dish_id: target.dishId,
+              qty: 1,
+              mode: "add",
+              replace_cart: true,
+              thread_id: target.threadId,
+            })
+            .then((updated) => {
+              if (updated.cart_id) {
+                recordCartOrigin(updated.cart_id, target.threadId);
+              }
+              setMismatchModal(null);
+            })
+            .catch((err: unknown) => {
+              setMismatchModal(null);
+              updateThreadEntries(target.threadId, (entries) => [
+                ...entries,
+                {
+                  id: `err-replace-${Date.now()}`,
+                  kind: "error",
+                  code: isApiError(err) ? err.code : "ERROR",
+                  message: isApiError(err)
+                    ? err.message
+                    : "Could not replace your cart. Please try again.",
+                },
+              ]);
+            })
+            .finally(() => {
+              setMismatchSubmitting(false);
+            });
+        }}
       />
 
       <FeedbackModal

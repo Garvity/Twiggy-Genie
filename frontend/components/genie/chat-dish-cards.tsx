@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { useIsMutating } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useIsMutating, useQuery } from "@tanstack/react-query";
 import { Clock, Minus, Plus, Star } from "lucide-react";
 import { useAddToCart, useCart, useRemoveFromCart } from "@/components/hooks/use-cart";
 import { useAuth } from "@/components/providers/auth-provider";
@@ -9,9 +9,10 @@ import { DishImage } from "@/components/ui/dish-image";
 import { GuardrailAlert } from "@/components/ui/guardrail-alert";
 import { ReplaceCartModal } from "@/components/ui/replace-cart-modal";
 import { DietDot, SafetyChip, SpiceMeter } from "@/components/ui/safety-badges";
+import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
 import { formatRupees } from "@/lib/money";
-import type { ChatDishCardItem, DietLiteral } from "@/lib/types";
+import type { ChatDishCardItem, DietLiteral, DishLookupItem } from "@/lib/types";
 
 function isDishCompatibleWithProfile(
   dish: ChatDishCardItem,
@@ -40,6 +41,11 @@ function isDishCompatibleWithProfile(
 
 interface ChatDishCardsProps {
   dishes: ChatDishCardItem[];
+  threadId?: string;
+  cartOriginThreadId?: string | null;
+  threadHasCartRestaurant?: boolean;
+  onCartOriginChange?: (cartId: string, threadId: string) => void;
+  onExplainDifferentRestaurant?: (dish: ChatDishCardItem, currentRestaurant: string) => void;
 }
 
 export function extractDishesFromToolResult(
@@ -124,17 +130,81 @@ function parseDish(
   };
 }
 
-export function ChatDishCards({ dishes }: ChatDishCardsProps) {
-  const { profile } = useAuth();
+export function ChatDishCards({
+  dishes,
+  threadId,
+  cartOriginThreadId,
+  threadHasCartRestaurant = false,
+  onCartOriginChange,
+  onExplainDifferentRestaurant,
+}: ChatDishCardsProps) {
+  const { profile, token } = useAuth();
   const { data: cart } = useCart();
   const addToCart = useAddToCart();
   const removeFromCart = useRemoveFromCart();
   const globalCartMutating = useIsMutating({ mutationKey: ["cart-mutate"] });
 
   const [alert, setAlert] = useState<{ code?: string; message: string } | null>(null);
-  const [mismatchDish, setMismatchDish] = useState<ChatDishCardItem | null>(null);
+  const [modalState, setModalState] = useState<{
+    dish: ChatDishCardItem;
+    mode: "replace" | "same-restaurant-choice";
+  } | null>(null);
+  const popupTimerRef = useRef<number | null>(null);
 
-  if (dishes.length === 0) return null;
+  useEffect(() => {
+    return () => {
+      if (popupTimerRef.current !== null) {
+        window.clearTimeout(popupTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Hydrate missing dish images/ratings from backend (restores old saved chat history after login).
+  const idsNeedingHydration = useMemo(
+    () =>
+      dishes
+        .filter((d) => !d.image_url || typeof d.restaurant_rating !== "number")
+        .map((d) => d.id),
+    [dishes],
+  );
+
+  const hydrationQuery = useQuery({
+    queryKey: ["dish-lookup", idsNeedingHydration.join(",")],
+    queryFn: () => api.lookupDishes(idsNeedingHydration),
+    enabled: Boolean(token && idsNeedingHydration.length > 0),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const hydratedById = useMemo(() => {
+    const map = new Map<string, DishLookupItem>();
+    for (const item of hydrationQuery.data ?? []) {
+      map.set(item.id.toUpperCase(), item);
+    }
+    return map;
+  }, [hydrationQuery.data]);
+
+  const enrichedDishes = useMemo(
+    () =>
+      dishes.map((dish) => {
+        const meta = hydratedById.get(dish.id.toUpperCase());
+        if (!meta) return dish;
+        return {
+          ...dish,
+          image_url: dish.image_url || meta.image_url,
+          restaurant_id: dish.restaurant_id || meta.restaurant_id,
+          restaurant_name: dish.restaurant_name || meta.restaurant_name,
+          restaurant_rating:
+            typeof dish.restaurant_rating === "number"
+              ? dish.restaurant_rating
+              : meta.restaurant_rating,
+          rating: dish.rating > 0 ? dish.rating : meta.rating,
+          available: meta.available,
+        };
+      }),
+    [dishes, hydratedById],
+  );
+
+  if (enrichedDishes.length === 0) return null;
 
   const qtyByDish = new Map<string, number>();
   for (const line of cart?.items ?? []) {
@@ -143,28 +213,90 @@ export function ChatDishCards({ dishes }: ChatDishCardsProps) {
 
   const busy = addToCart.isPending || removeFromCart.isPending || globalCartMutating > 0;
 
-  const handleAdd = async (dish: ChatDishCardItem, replaceCart = false) => {
+  const isNewChatForActiveCart = (): boolean => {
+    if (!cart || cart.item_count === 0 || !cart.restaurant_id || !threadId) {
+      return false;
+    }
+    const resolvedOrigin = cart.origin_thread_id ?? cartOriginThreadId ?? null;
+    if (resolvedOrigin) {
+      return resolvedOrigin !== threadId;
+    }
+    // Fallback when origin wasn't recorded yet: treat thread with prior activity for this
+    // restaurant as the existing chat (Case 1 after logout/login).
+    return !threadHasCartRestaurant;
+  };
+
+  const executeAdd = async (dish: ChatDishCardItem, replaceCart = false) => {
     setAlert(null);
     try {
-      await addToCart.mutateAsync({
+      const updated = await addToCart.mutateAsync({
         dish_id: dish.id,
         qty: 1,
         mode: "add",
         replace_cart: replaceCart,
+        ...(threadId ? { thread_id: threadId } : {}),
       });
-      setMismatchDish(null);
+      if (updated.cart_id && threadId && onCartOriginChange) {
+        onCartOriginChange(updated.cart_id, threadId);
+      }
+      setModalState(null);
     } catch (err) {
       if (isApiError(err) && err.code === "CART_RESTAURANT_MISMATCH") {
-        setMismatchDish(dish);
+        setModalState({ dish, mode: "replace" });
         return;
       }
-      setMismatchDish(null);
+      setModalState(null);
       setAlert(
         isApiError(err)
           ? { code: err.code, message: err.message }
           : { message: "Could not update cart." },
       );
     }
+  };
+
+  const handleAddClick = async (dish: ChatDishCardItem) => {
+    setAlert(null);
+    const hasCart = Boolean(cart && cart.item_count > 0 && cart.restaurant_id);
+    if (!hasCart || !cart) {
+      await executeAdd(dish, false);
+      return;
+    }
+
+    const sameRestaurant =
+      dish.restaurant_id.toUpperCase() === (cart.restaurant_id ?? "").toUpperCase();
+    const isNewChat = isNewChatForActiveCart();
+
+    if (sameRestaurant && !isNewChat) {
+      // Case 1: Existing chat (including after logout/login), same restaurant -> add directly, no popup.
+      await executeAdd(dish, false);
+      return;
+    }
+
+    if (!sameRestaurant && !isNewChat) {
+      // Case 2: Same existing chat, different restaurant -> Genie explains first, then popup appears.
+      const currentRestName = cart.restaurant_name ?? "another restaurant";
+      if (onExplainDifferentRestaurant) {
+        onExplainDifferentRestaurant(dish, currentRestName);
+        if (popupTimerRef.current !== null) {
+          window.clearTimeout(popupTimerRef.current);
+        }
+        popupTimerRef.current = window.setTimeout(() => {
+          setModalState({ dish, mode: "replace" });
+        }, 350);
+      } else {
+        setModalState({ dish, mode: "replace" });
+      }
+      return;
+    }
+
+    if (!sameRestaurant && isNewChat) {
+      // Case 3: New chat, different restaurant -> display replace-cart popup.
+      setModalState({ dish, mode: "replace" });
+      return;
+    }
+
+    // Case 4: New chat, same restaurant -> ask whether to add alongside or replace cart.
+    setModalState({ dish, mode: "same-restaurant-choice" });
   };
 
   const handleDecrement = async (dish: ChatDishCardItem, currentQty: number) => {
@@ -199,7 +331,7 @@ export function ChatDishCards({ dishes }: ChatDishCardsProps) {
       )}
 
       <div className="grid sm:grid-cols-2 gap-2.5">
-        {dishes.map((dish) => {
+        {enrichedDishes.map((dish) => {
           const qty = qtyByDish.get(dish.id) ?? 0;
           return (
             <div
@@ -283,7 +415,7 @@ export function ChatDishCards({ dishes }: ChatDishCardsProps) {
                     <button
                       type="button"
                       disabled={busy || !dish.available}
-                      onClick={() => handleAdd(dish)}
+                      onClick={() => void handleAddClick(dish)}
                       className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-primary text-on-primary border border-border-ink text-[12px] font-semibold hover:opacity-95 cursor-pointer disabled:opacity-50 shrink-0"
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -294,7 +426,7 @@ export function ChatDishCards({ dishes }: ChatDishCardsProps) {
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => handleDecrement(dish, qty)}
+                        onClick={() => void handleDecrement(dish, qty)}
                         aria-label={`Remove one ${dish.name}`}
                         className="w-6 h-6 rounded-full hover:bg-surface-container flex items-center justify-center cursor-pointer disabled:opacity-50"
                       >
@@ -306,7 +438,7 @@ export function ChatDishCards({ dishes }: ChatDishCardsProps) {
                       <button
                         type="button"
                         disabled={busy || !dish.available}
-                        onClick={() => handleAdd(dish)}
+                        onClick={() => void handleAddClick(dish)}
                         aria-label={`Add one more ${dish.name}`}
                         className="w-6 h-6 rounded-full bg-primary text-on-primary flex items-center justify-center cursor-pointer disabled:opacity-50"
                       >
@@ -322,14 +454,18 @@ export function ChatDishCards({ dishes }: ChatDishCardsProps) {
       </div>
 
       <ReplaceCartModal
-        open={Boolean(mismatchDish)}
+        open={Boolean(modalState)}
+        mode={modalState?.mode}
         currentRestaurant={cart?.restaurant_name}
-        newRestaurant={mismatchDish?.restaurant_name}
-        dishName={mismatchDish?.name}
+        newRestaurant={modalState?.dish.restaurant_name}
+        dishName={modalState?.dish.name}
         isSubmitting={addToCart.isPending}
-        onCancel={() => setMismatchDish(null)}
+        onCancel={() => setModalState(null)}
         onConfirm={() => {
-          if (mismatchDish) void handleAdd(mismatchDish, true);
+          if (modalState) void executeAdd(modalState.dish, true);
+        }}
+        onAddAlongside={() => {
+          if (modalState) void executeAdd(modalState.dish, false);
         }}
       />
     </div>
