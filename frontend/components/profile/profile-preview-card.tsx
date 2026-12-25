@@ -88,10 +88,10 @@ export function ProfilePreviewCard({
 
         <div className="pt-2 border-t border-outline-variant space-y-1">
           <span className="text-[11px] font-bold tracking-wider uppercase text-on-surface-variant block">
-            Delivery pin · {city}
+            Delivery pin · {city || "None"}
           </span>
           <p className="text-[12px] leading-5 rounded-xl bg-surface-low border border-outline-variant px-3 py-2 text-on-surface">
-            {address.trim() || `Add your street address in ${city}`}
+            {address.trim() || "None"}
           </p>
         </div>
       </div>

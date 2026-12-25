@@ -62,6 +62,7 @@ const GUARDRAIL_TITLES: Record<string, string> = {
   CONFIRMATION_INVALID: "Invalid confirmation ticket",
   ORDER_NOT_CANCELLABLE: "Order can no longer be cancelled",
   UNAUTHORIZED: "Please sign in again",
+  PROFILE_INCOMPLETE: "Complete your profile first",
   RATE_LIMITED: "Too many requests",
   CART_EMPTY: "Your cart is empty",
 };

@@ -22,6 +22,7 @@ from app.models import Cart, CartItem, CartStatus, Dish, Restaurant, User
 from app.schemas.cart import CartLineOut, CartOut
 from app.services.facts import current_local_time, dish_to_facts, restaurant_to_facts, user_to_facts
 from app.services.geo import estimate_eta_minutes
+from app.services.profile_service import require_complete_profile
 
 STALE_CART_WARNING = "Your earlier cart had expired."
 
@@ -270,6 +271,11 @@ async def add_or_set_cart_item(
     safe retry on concurrent first-add unique constraint races.
     """
     normalized_id = dish_id.strip().upper()
+    if mode == "set" and qty == 0:
+        return await remove_cart_item(session, user, normalized_id, now=now)
+
+    require_complete_profile(user)
+
     dish = await session.get(Dish, normalized_id)
     if dish is None:
         raise AppError(
@@ -292,10 +298,6 @@ async def add_or_set_cart_item(
             "mode must be 'add' or 'set'.",
             status_code=status_for_code(ErrorCode.VALIDATION_ERROR),
         )
-
-    # Allow removing a line cleanly with mode="set", qty=0 before availability checks.
-    if mode == "set" and qty == 0:
-        return await remove_cart_item(session, user, normalized_id, now=now)
 
     if qty < 1:
         raise AppError(

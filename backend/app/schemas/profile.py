@@ -23,6 +23,8 @@ class ProfileOut(BaseModel):
     allergens: list[str]
     default_budget_paise: int
     is_eval: bool
+    profile_complete: bool = True
+    missing_profile_fields: list[str] = Field(default_factory=list)
 
 
 class ProfileUpdate(BaseModel):

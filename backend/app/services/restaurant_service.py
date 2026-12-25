@@ -18,6 +18,7 @@ from app.schemas.restaurant import (
 )
 from app.services.facts import current_local_time, dish_to_facts, restaurant_to_facts, user_to_facts
 from app.services.geo import estimate_eta_minutes, normalize_city
+from app.services.profile_service import require_complete_profile
 
 
 def build_restaurant_summary(
@@ -233,6 +234,7 @@ async def search_restaurants(
     limit: int = 20,
 ) -> RestaurantSearchResponse:
     """Query candidate restaurants and dishes from Postgres, then filter safely."""
+    require_complete_profile(user)
     stmt = select(Restaurant)
 
     effective_city: str | None

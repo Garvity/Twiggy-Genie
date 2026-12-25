@@ -39,6 +39,7 @@ import { useAddToCart, useCart, useRemoveFromCart } from "@/components/hooks/use
 import { useAuth } from "@/components/providers/auth-provider";
 import { GenieMarkdown } from "@/components/ui/genie-markdown";
 import { GuardrailAlert } from "@/components/ui/guardrail-alert";
+import { ProfileRequiredBanner } from "@/components/ui/profile-required-banner";
 import { RequireAuth } from "@/components/ui/require-auth";
 import { api } from "@/lib/api";
 import { DIET_LABEL, formatAllergenName, QUICK_PROMPTS } from "@/lib/constants";
@@ -676,6 +677,11 @@ function GenieContent() {
     setEditingTitle("");
   };
 
+  const handleCancelRename = () => {
+    setEditingThreadId(null);
+    setEditingTitle("");
+  };
+
   const handleOpenFeedback = (messageId: string, rating: 1 | -1) => {
     setFeedbackError(null);
     setFeedbackTarget({ messageId, rating });
@@ -744,7 +750,7 @@ function GenieContent() {
               Delivering to
             </p>
             <p className="text-[12px] font-semibold truncate">
-              {profile?.address || profile?.city || "Set delivery address"}
+              {profile?.address?.trim() || "None"}
             </p>
           </div>
         </div>
@@ -957,8 +963,7 @@ function GenieContent() {
                           onChange={(e) => setEditingTitle(e.target.value)}
                           onKeyDown={(e) => {
                             if (e.key === "Escape") {
-                              setEditingThreadId(null);
-                              setEditingTitle("");
+                              handleCancelRename();
                             }
                           }}
                           autoFocus
@@ -968,10 +973,20 @@ function GenieContent() {
                         />
                         <button
                           type="submit"
-                          aria-label="Save conversation name"
+                          aria-label="Apply conversation name"
+                          title="Apply"
                           className="p-1 text-secondary hover:opacity-80 cursor-pointer shrink-0"
                         >
                           <Check className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCancelRename}
+                          aria-label="Cancel renaming conversation"
+                          title="Cancel"
+                          className="p-1 text-on-surface-variant hover:text-error cursor-pointer shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
                         </button>
                       </form>
                     ) : (
@@ -1050,7 +1065,7 @@ function GenieContent() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-on-surface-variant">City</span>
-                  <span className="font-semibold">{profile.city}</span>
+                  <span className="font-semibold">{profile.city || "None"}</span>
                 </div>
               </div>
             </div>
@@ -1107,6 +1122,12 @@ function GenieContent() {
           ref={scrollRef}
           className="flex-1 overflow-y-auto px-4 md:px-6 py-5 space-y-4"
         >
+          {profile && profile.profile_complete === false && !profile.is_eval && (
+            <div className="max-w-3xl mx-auto">
+              <ProfileRequiredBanner missingFields={profile.missing_profile_fields} />
+            </div>
+          )}
+
           {activeEntries.length === 0 ? (
             <div className="max-w-xl mx-auto py-10 space-y-6 text-center">
               <span className="w-14 h-14 mx-auto rounded-2xl bg-tertiary-container text-on-tertiary-container border-2 border-border-ink paper-card flex items-center justify-center">
@@ -1500,8 +1521,7 @@ function GenieContent() {
                             onChange={(e) => setEditingTitle(e.target.value)}
                             onKeyDown={(e) => {
                               if (e.key === "Escape") {
-                                setEditingThreadId(null);
-                                setEditingTitle("");
+                                handleCancelRename();
                               }
                             }}
                             autoFocus
@@ -1511,10 +1531,20 @@ function GenieContent() {
                           />
                           <button
                             type="submit"
-                            aria-label="Save conversation name"
+                            aria-label="Apply conversation name"
+                            title="Apply"
                             className="p-1 text-secondary hover:opacity-80 cursor-pointer shrink-0"
                           >
                             <Check className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleCancelRename}
+                            aria-label="Cancel renaming conversation"
+                            title="Cancel"
+                            className="p-1 text-on-surface-variant hover:text-error cursor-pointer shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5" />
                           </button>
                         </form>
                       ) : (

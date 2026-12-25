@@ -18,6 +18,7 @@ import { useAddToCart, useCart } from "@/components/hooks/use-cart";
 import { useAuth } from "@/components/providers/auth-provider";
 import { DishImage } from "@/components/ui/dish-image";
 import { GuardrailAlert } from "@/components/ui/guardrail-alert";
+import { ProfileRequiredBanner } from "@/components/ui/profile-required-banner";
 import { ReplaceCartModal } from "@/components/ui/replace-cart-modal";
 import { RequireAuth } from "@/components/ui/require-auth";
 import { DietDot, SafetyChip, SpiceMeter } from "@/components/ui/safety-badges";
@@ -26,6 +27,7 @@ import {
   CUISINE_OPTIONS,
   DIET_LABEL,
   formatAllergenName,
+  SPICE_LEVELS,
   SUPPORTED_CITIES,
 } from "@/lib/constants";
 import { isApiError } from "@/lib/errors";
@@ -38,7 +40,10 @@ function BrowseContent() {
   const { data: cart } = useCart();
   const addToCart = useAddToCart();
 
-  const [city, setCity] = useState<string>(profile?.city || "Bengaluru");
+  const profileIncomplete = Boolean(
+    profile && profile.profile_complete === false && !profile.is_eval,
+  );
+  const [city, setCity] = useState<string>(profile?.city || "");
   const [queryText, setQueryText] = useState("");
   const [filtersOpen, setFiltersOpen] = useState(false);
 
@@ -46,7 +51,7 @@ function BrowseContent() {
   const [maxPriceRupees, setMaxPriceRupees] = useState<number>(600);
   const [maxEta, setMaxEta] = useState<number | undefined>(undefined);
   const [minRating, setMinRating] = useState<number | undefined>(undefined);
-  const [spiceFilter, setSpiceFilter] = useState<"all" | "mild" | "spicy">("all");
+  const [spiceLevel, setSpiceLevel] = useState<number | null>(null);
   const [vegOnly, setVegOnly] = useState(false);
   const [jainOnly, setJainOnly] = useState(false);
   const [openOnly, setOpenOnly] = useState(false);
@@ -60,20 +65,32 @@ function BrowseContent() {
 
   const searchParams = useMemo(
     () => ({
-      city: city || "all",
+      city: city || profile?.city || undefined,
       q: queryText.trim() || undefined,
       cuisine: cuisine || undefined,
       max_price_paise: maxPriceRupees < 600 ? rupeesToPaise(maxPriceRupees) : undefined,
       max_eta_minutes: maxEta,
       min_rating: minRating,
-      min_spice: spiceFilter === "spicy" ? 3 : undefined,
-      max_spice: spiceFilter === "mild" ? 2 : undefined,
+      min_spice: spiceLevel !== null ? spiceLevel : undefined,
+      max_spice: spiceLevel !== null ? spiceLevel : undefined,
       veg_only: vegOnly || undefined,
       jain_only: jainOnly || undefined,
       open_only: openOnly || undefined,
       limit: 36,
     }),
-    [city, queryText, cuisine, maxPriceRupees, maxEta, minRating, spiceFilter, vegOnly, jainOnly, openOnly],
+    [
+      city,
+      profile?.city,
+      queryText,
+      cuisine,
+      maxPriceRupees,
+      maxEta,
+      minRating,
+      spiceLevel,
+      vegOnly,
+      jainOnly,
+      openOnly,
+    ],
   );
 
   const safetyKey = profile
@@ -83,7 +100,7 @@ function BrowseContent() {
   const { data, isLoading, error } = useQuery({
     queryKey: ["restaurants", safetyKey, searchParams],
     queryFn: () => api.searchRestaurants(searchParams),
-    enabled: Boolean(profile),
+    enabled: Boolean(profile) && !profileIncomplete,
   });
 
   const activeFilterCount =
@@ -91,7 +108,7 @@ function BrowseContent() {
     (maxPriceRupees < 600 ? 1 : 0) +
     (maxEta ? 1 : 0) +
     (minRating ? 1 : 0) +
-    (spiceFilter !== "all" ? 1 : 0) +
+    (spiceLevel !== null ? 1 : 0) +
     (vegOnly ? 1 : 0) +
     (jainOnly ? 1 : 0) +
     (openOnly ? 1 : 0);
@@ -152,11 +169,28 @@ function BrowseContent() {
     setMaxPriceRupees(600);
     setMaxEta(undefined);
     setMinRating(undefined);
-    setSpiceFilter("all");
+    setSpiceLevel(null);
     setVegOnly(false);
     setJainOnly(false);
     setOpenOnly(false);
   };
+
+  if (profileIncomplete) {
+    return (
+      <div className="max-w-4xl mx-auto px-4 md:px-6 py-8 space-y-5">
+        <div className="space-y-1">
+          <h1 className="font-headline font-bold text-[30px] sm:text-[34px] leading-tight">
+            Browse restaurants
+          </h1>
+          <p className="text-[13px] text-on-surface-variant flex items-center gap-1.5">
+            <MapPin className="w-3.5 h-3.5 text-primary" />
+            Delivering to: <span className="font-mono font-semibold text-on-surface">{profile?.address?.trim() || "None"}</span>
+          </p>
+        </div>
+        <ProfileRequiredBanner missingFields={profile?.missing_profile_fields} />
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-6xl mx-auto px-4 md:px-6 py-6 space-y-6">
@@ -184,6 +218,13 @@ function BrowseContent() {
                   ({totalHidden} unsafe dish{totalHidden === 1 ? "" : "es"} hidden)
                 </span>
               )}
+            </p>
+            <p className="text-[12px] text-on-surface-variant flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-primary shrink-0" />
+              <span>Delivering to:</span>
+              <span className="font-semibold text-on-surface truncate max-w-md">
+                {profile?.address?.trim() || "None"}
+              </span>
             </p>
           </div>
 
@@ -316,25 +357,44 @@ function BrowseContent() {
 
             <div className="space-y-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant block">
-                Spice level
+                Spice level (0–5)
               </span>
-              <div className="grid grid-cols-3 gap-1.5">
-                {(["all", "mild", "spicy"] as const).map((level) => (
+              <div className="grid grid-cols-4 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSpiceLevel(null)}
+                  className={cn(
+                    "py-1.5 rounded-lg border text-[12px] font-semibold cursor-pointer",
+                    spiceLevel === null
+                      ? "bg-on-surface text-surface border-border-ink"
+                      : "bg-surface-low border-outline-variant hover:border-border-ink",
+                  )}
+                >
+                  Any
+                </button>
+                {SPICE_LEVELS.map((opt) => (
                   <button
-                    key={level}
+                    key={opt.value}
                     type="button"
-                    onClick={() => setSpiceFilter(level)}
+                    title={opt.label}
+                    aria-label={`Spice level ${opt.label}`}
+                    onClick={() => setSpiceLevel(opt.value)}
                     className={cn(
-                      "py-1.5 rounded-lg border text-[12px] font-semibold capitalize cursor-pointer",
-                      spiceFilter === level
+                      "py-1.5 rounded-lg border text-[12px] font-mono font-semibold cursor-pointer",
+                      spiceLevel === opt.value
                         ? "bg-on-surface text-surface border-border-ink"
                         : "bg-surface-low border-outline-variant hover:border-border-ink",
                     )}
                   >
-                    {level}
+                    {opt.value}
                   </button>
                 ))}
               </div>
+              {spiceLevel !== null && (
+                <p className="text-[11px] font-mono text-on-surface-variant">
+                  Showing {SPICE_LEVELS[spiceLevel].label}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">

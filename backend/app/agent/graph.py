@@ -25,6 +25,7 @@ from app.core.config import settings
 from app.guardrails import OFF_TOPIC_REFUSAL, is_off_topic_request
 from app.models import User
 from app.schemas.common import paise_to_rupees
+from app.services.profile_service import missing_profile_fields, profile_incomplete_message
 
 logger = logging.getLogger(__name__)
 _BACKGROUND_TASKS: set[asyncio.Task[Any]] = set()
@@ -198,6 +199,22 @@ async def stream_chat_turn(
     """Run one LangGraph turn and emit simple SSE JSON events."""
     if approve is None and is_off_topic_request(message):
         yield format_sse("text", {"delta": OFF_TOPIC_REFUSAL})
+        yield format_sse("done", {"thread_id": thread_id, "status": "completed"})
+        return
+
+    missing = missing_profile_fields(user)
+    if missing:
+        yield format_sse(
+            "text",
+            {
+                "delta": (
+                    f"{profile_incomplete_message(missing)} "
+                    "Please head to your **Profile** page to save your details and delivery "
+                    "address before asking for restaurant recommendations or adding items to "
+                    "your cart."
+                )
+            },
+        )
         yield format_sse("done", {"thread_id": thread_id, "status": "completed"})
         return
 

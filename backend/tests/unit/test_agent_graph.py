@@ -78,6 +78,7 @@ async def test_place_order_interrupts_before_executing_and_runs_on_approve() -> 
     user = User(
         id=uuid.uuid4(),
         name="Garv",
+        address="4B, Indiranagar, Bengaluru",
         city="Bengaluru",
         diet="veg",
         allergens=["peanut"],
@@ -153,6 +154,7 @@ async def test_decline_prevents_place_order_execution() -> None:
     user = User(
         id=uuid.uuid4(),
         name="Garv",
+        address="4B, Indiranagar, Bengaluru",
         city="Bengaluru",
         diet="veg",
         allergens=[],
@@ -237,6 +239,7 @@ async def test_off_topic_request_declined_without_calling_model() -> None:
     user = User(
         id=uuid.uuid4(),
         name="Garv",
+        address="4B, Indiranagar, Bengaluru",
         city="Bengaluru",
         diet="veg",
         allergens=[],
@@ -316,6 +319,7 @@ async def test_same_restaurant_add_produces_no_question() -> None:
     user = User(
         id=uuid.uuid4(),
         name="Garv",
+        address="4B, Indiranagar, Bengaluru",
         city="Bengaluru",
         diet="veg",
         allergens=[],
@@ -391,6 +395,7 @@ async def test_mismatch_add_asks_single_question_naming_current_restaurant() -> 
     user = User(
         id=uuid.uuid4(),
         name="Garv",
+        address="4B, Indiranagar, Bengaluru",
         city="Bengaluru",
         diet="veg",
         allergens=[],

@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-DietLiteral = Literal["veg", "jain", "eggetarian", "nonveg"]
+DietLiteral = Literal["any", "veg", "jain", "eggetarian", "nonveg"]
 
 
 class FirebaseExchangeRequest(BaseModel):

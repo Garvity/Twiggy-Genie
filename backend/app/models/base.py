@@ -28,6 +28,7 @@ class TimestampMixin:
 
 
 class Diet(StrEnum):
+    ANY = "any"
     VEG = "veg"
     EGGETARIAN = "eggetarian"
     JAIN = "jain"

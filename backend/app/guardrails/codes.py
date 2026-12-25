@@ -7,6 +7,7 @@ class ErrorCode(StrEnum):
     # Auth & access
     UNAUTHORIZED = "UNAUTHORIZED"
     FORBIDDEN = "FORBIDDEN"
+    PROFILE_INCOMPLETE = "PROFILE_INCOMPLETE"
     AUTH_NOT_CONFIGURED = "AUTH_NOT_CONFIGURED"
     AUTH_UNAVAILABLE = "AUTH_UNAVAILABLE"
 
@@ -43,6 +44,7 @@ class ErrorCode(StrEnum):
 CODE_STATUS_MAP: dict[ErrorCode, int] = {
     ErrorCode.UNAUTHORIZED: 401,
     ErrorCode.FORBIDDEN: 403,
+    ErrorCode.PROFILE_INCOMPLETE: 403,
     ErrorCode.AUTH_NOT_CONFIGURED: 503,
     ErrorCode.AUTH_UNAVAILABLE: 502,
     ErrorCode.NOT_FOUND: 404,

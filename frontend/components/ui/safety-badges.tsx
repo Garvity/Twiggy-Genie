@@ -58,6 +58,9 @@ export function SpiceMeter({ level, max = 5 }: { level: number; max?: number }) 
           strokeWidth={2}
         />
       ))}
+      <span className="ml-1 font-mono text-[10px] font-medium text-on-surface-variant tabular-nums">
+        {clamped}/{max}
+      </span>
     </span>
   );
 }

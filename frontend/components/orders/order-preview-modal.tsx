@@ -301,9 +301,7 @@ function OrderPreviewDialogBody({ onClose }: { onClose: () => void }) {
                 <div className="min-w-0">
                   <p className="text-[12px] text-on-surface-variant">Delivering to</p>
                   <p className="text-[14px] font-semibold truncate">
-                    {preview.address_snapshot.address ||
-                      preview.address_snapshot.city ||
-                      "Default city pin"}
+                    {preview.address_snapshot.address?.trim() || "None"}
                   </p>
                 </div>
                 <div className="text-right shrink-0">

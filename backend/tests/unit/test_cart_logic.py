@@ -77,6 +77,7 @@ def _make_user(
     return User(
         id=uuid.uuid4(),
         name="Diner",
+        address="4B, 12th Main, Indiranagar, Bengaluru",
         city="Bengaluru",
         lat=12.968,
         lng=77.587,

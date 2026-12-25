@@ -50,6 +50,12 @@ export interface DietOption {
 
 export const DIET_OPTIONS: DietOption[] = [
   {
+    id: "any",
+    label: "Any",
+    shortLabel: "Any",
+    description: "No dietary restriction. Blocked allergens still apply independently.",
+  },
+  {
     id: "veg",
     label: "Veg",
     shortLabel: "Veg",
@@ -76,11 +82,22 @@ export const DIET_OPTIONS: DietOption[] = [
 ];
 
 export const DIET_LABEL: Record<DietLiteral, string> = {
+  any: "Any",
   veg: "Veg",
   eggetarian: "Eggetarian",
   jain: "Jain",
   nonveg: "Non-veg",
 };
+
+/** Exact dataset spice_level values (0-5) from data/dishes.json. */
+export const SPICE_LEVELS = [
+  { value: 0, label: "0 · No spice" },
+  { value: 1, label: "1 · Mild" },
+  { value: 2, label: "2 · Light-Med" },
+  { value: 3, label: "3 · Medium" },
+  { value: 4, label: "4 · Hot" },
+  { value: 5, label: "5 · Extra hot" },
+] as const;
 
 export const CUISINE_OPTIONS = [
   "South Indian",

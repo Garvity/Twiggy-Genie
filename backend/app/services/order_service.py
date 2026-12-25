@@ -36,6 +36,7 @@ from app.services.confirmation_service import (
 )
 from app.services.facts import current_local_time, dish_to_facts, restaurant_to_facts, user_to_facts
 from app.services.geo import estimate_eta_minutes
+from app.services.profile_service import require_complete_profile
 from app.services.simulator import advance_order_if_needed, can_cancel
 
 
@@ -82,6 +83,7 @@ async def place_order(
     now: datetime | None = None,
 ) -> OrderOut:
     """Atomically consume confirmation, re-check every guardrail, and create the order."""
+    require_complete_profile(user)
     if idempotency_key:
         existing_order = (
             await session.scalars(
