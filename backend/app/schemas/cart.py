@@ -13,6 +13,7 @@ class CartAddRequest(BaseModel):
     qty: int = Field(default=1, ge=0)
     mode: Literal["add", "set"] = "add"
     replace_cart: bool = False
+    thread_id: str | None = Field(default=None, min_length=1, max_length=128)
 
     @model_validator(mode="after")
     def _validate_qty_for_mode(self) -> CartAddRequest:
@@ -52,3 +53,4 @@ class CartOut(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     reset_reason: str | None = None
     existing_items_note: str | None = None
+    origin_thread_id: str | None = None
