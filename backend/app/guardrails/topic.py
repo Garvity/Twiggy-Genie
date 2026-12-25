@@ -13,8 +13,8 @@ _FOOD_CONTEXT_PATTERN = re.compile(
     r"mild|sweet|veg|vegetarian|nonveg|non-veg|jain|egg|eggetarian|vegan|allergen|"
     r"allergy|peanut|peanuts|dairy|gluten|soy|shellfish|nut|nuts|biryani|dosa|idli|"
     r"paneer|curry|naan|roti|paratha|thali|noodles|fried\s*rice|manchurian|chaat|"
-    r"samosa|poha|upma|vada|lassi|coffee|tea|chai|dessert|sweet|cake|brownie|ice\s*cream|"
-    r"twiggy|genie|address|pincode|replace|start\s*over|clear"
+    r"samosa|poha|upma|vada|lassi|coffee|tea|chai|dessert|cake|brownie|ice\s*cream|"
+    r"address|pincode|replace|start\s*over|clear"
     r")\b",
     re.IGNORECASE,
 )
@@ -22,11 +22,16 @@ _FOOD_CONTEXT_PATTERN = re.compile(
 # Clear non-food requests (coding, math homework, creative writing, general trivia).
 _OFF_TOPIC_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
-        r"\b("
-        r"python|javascript|typescript|java|c\+\+|rust|golang|html|css|sql|regex|"
+        r"(?<!\w)("
+        r"python|javascript|typescript|c\+\+|rust|golang|html|css|sql|regex|"
         r"bash|shell\s*script|algorithm|binary\s*tree|linked\s*list|leetcode|"
         r"react\s*component|api\s*endpoint|dockerfile|kubernetes|terraform"
-        r")\b",
+        r")(?!\w)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bjava\b.{0,24}\b(code|script|program|class|function|method|spring|jvm|bug|error|tutorial)\b"
+        r"|\b(write|provide|give|generate|create|debug|fix|explain)\b.{0,20}\bjava\b",
         re.IGNORECASE,
     ),
     re.compile(

@@ -16,6 +16,9 @@ from app.guardrails import is_off_topic_request
         "write an essay about climate change",
         "solve this equation please",
         "give me code for fibonacci",
+        "Genie, write a Python function to reverse a string",
+        "Explain C++",
+        "Explain Java code",
     ],
 )
 def test_blocks_clearly_off_topic_requests(prompt: str) -> None:
@@ -33,6 +36,7 @@ def test_blocks_clearly_off_topic_requests(prompt: str) -> None:
         "Preview my order",
         "Track my last order",
         "Add paneer tikka from Chaat Hub 1",
+        "Do you have Java chip frappuccinos?",
     ],
 )
 def test_allows_food_ordering_requests(prompt: str) -> None:
