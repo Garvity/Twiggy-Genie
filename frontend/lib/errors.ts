@@ -52,6 +52,7 @@ const GUARDRAIL_TITLES: Record<string, string> = {
   ALLERGEN_CONFLICT: "Blocked by allergen safety",
   DIET_CONFLICT: "Blocked by diet lock",
   RESTAURANT_CLOSED: "Restaurant is closed",
+  RESTAURANT_OUT_OF_CITY: "Outside your delivery city",
   DISH_UNAVAILABLE: "Dish unavailable",
   CART_RESTAURANT_MISMATCH: "Different kitchen in cart",
   QTY_LIMIT_EXCEEDED: "Quantity limit reached",
