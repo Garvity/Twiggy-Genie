@@ -8,7 +8,12 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.guardrails import check_restaurant_open, dish_safety_verdict
+from app.guardrails import (
+    UserFacts,
+    check_restaurant_open,
+    dish_safety_verdict,
+    normalize_diet,
+)
 from app.models import Dish, Restaurant, User
 from app.schemas.restaurant import (
     DishOut,
@@ -72,11 +77,26 @@ def filter_and_rank_restaurants(
     veg_only: bool = False,
     jain_only: bool = False,
     open_only: bool = False,
+    closed_only: bool = False,
+    diet_filter: str | None = None,
     limit: int = 20,
     max_dishes_per_restaurant: int = 5,
 ) -> RestaurantSearchResponse:
-    """Pure filtering/ranking over loaded ORM rows (easy to unit test without a DB)."""
-    user_facts = user_to_facts(user)
+    """Pure filtering/ranking over loaded ORM rows (easy to unit test without a DB).
+
+    When `diet_filter` is supplied for read-only browsing, it overrides only the
+    diet check for display while keeping the user's saved allergens enforced.
+    """
+    saved_facts = user_to_facts(user)
+    user_facts = (
+        UserFacts(
+            diet=normalize_diet(diet_filter),
+            allergens=saved_facts.allergens,
+            default_budget_paise=saved_facts.default_budget_paise,
+        )
+        if diet_filter is not None and diet_filter.strip()
+        else saved_facts
+    )
     local_t = current_local_time() if settings.enforce_open_hours else None
 
     effective_city: str | None
@@ -116,6 +136,8 @@ def filter_and_rank_restaurants(
             local_time=local_t,
         ).allowed
         if open_only and not is_effectively_open:
+            continue
+        if closed_only and is_effectively_open:
             continue
 
         rest_text_matches = q_lower is None or (
@@ -231,6 +253,8 @@ async def search_restaurants(
     veg_only: bool = False,
     jain_only: bool = False,
     open_only: bool = False,
+    closed_only: bool = False,
+    diet_filter: str | None = None,
     limit: int = 20,
 ) -> RestaurantSearchResponse:
     """Query candidate restaurants and dishes from Postgres, then filter safely."""
@@ -277,5 +301,7 @@ async def search_restaurants(
         veg_only=veg_only,
         jain_only=jain_only,
         open_only=open_only,
+        closed_only=closed_only,
+        diet_filter=diet_filter,
         limit=limit,
     )

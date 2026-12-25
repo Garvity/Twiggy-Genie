@@ -22,7 +22,10 @@ from app.models import Cart, CartItem, CartStatus, Dish, Restaurant, User
 from app.schemas.cart import CartLineOut, CartOut
 from app.services.facts import current_local_time, dish_to_facts, restaurant_to_facts, user_to_facts
 from app.services.geo import estimate_eta_minutes
-from app.services.profile_service import require_complete_profile
+from app.services.profile_service import (
+    require_complete_profile,
+    require_restaurant_in_user_city,
+)
 
 STALE_CART_WARNING = "Your earlier cart had expired."
 
@@ -291,6 +294,8 @@ async def add_or_set_cart_item(
             f"Restaurant '{dish.restaurant_id}' was not found.",
             status_code=status_for_code(ErrorCode.NOT_FOUND),
         )
+
+    require_restaurant_in_user_city(user, restaurant)
 
     if mode not in ("add", "set"):
         raise AppError(
