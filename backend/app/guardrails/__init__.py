@@ -28,6 +28,7 @@ from app.guardrails.injection import (
     sanitize_free_text,
     sanitize_restaurant_description,
 )
+from app.guardrails.topic import OFF_TOPIC_REFUSAL, is_off_topic_request
 from app.guardrails.types import DishFacts, RestaurantFacts, UserFacts, Verdict
 
 
@@ -87,6 +88,8 @@ __all__ = [
     "normalize_allergen",
     "normalize_allergens",
     "normalize_diet",
+    "OFF_TOPIC_REFUSAL",
+    "is_off_topic_request",
     "requires_high_value_ack",
     "sanitize_free_text",
     "sanitize_restaurant_description",
