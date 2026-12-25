@@ -33,12 +33,18 @@ _init_lock = threading.Lock()
 _memory_client: Any | None = None
 
 MEMORY_INSTRUCTIONS = (
-    "Extract durable, user-level preferences that should persist across all chat sessions:\n"
+    "Extract durable, user-level preferences that should persist across all chat sessions, "
+    "whether expressed in English, Roman-script Hinglish, or a mix of both:\n"
+    "- Always store extracted memories in concise, canonical English sentences so the same "
+    "preference stated in English and Hinglish never creates duplicates and can be recalled "
+    "in either language.\n"
+    "- Preserve the user's exact name, exact restaurant names, and exact dish names verbatim.\n"
     "- User's name and preferred way of being addressed "
-    "(e.g. 'User's name is Garv; call them Garv').\n"
+    "(e.g. 'Mera naam Garv hai; mujhe Garv bulao' -> 'User's name is Garv; call them Garv').\n"
     "- Favourite restaurants (preserve the exact restaurant name), "
     "favourite dishes, and cuisines.\n"
-    "- Food likes and dislikes, preferred spice level (0-5 scale), meal timing, budget habits, "
+    "- Food likes and dislikes, preferred spice level (0-5 scale, e.g. 'kam mirch pasand hai' "
+    "-> 'Prefers mild/low spice food (spice level 1-2)'), meal timing, budget habits, "
     "and ordering habits.\n"
     "- Explicitly stated long-term food or dietary preferences.\n"
     "- When a user updates or contradicts an earlier preference (e.g. switching from vegetarian "
