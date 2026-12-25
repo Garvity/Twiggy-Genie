@@ -19,8 +19,13 @@ import type {
 const TOKEN_STORAGE_KEY = "twiggy_jwt";
 
 export function getBackendUrl(): string {
-  const raw = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
-  return raw.replace(/\/+$/, "");
+  const raw = (process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000").trim();
+  const unquoted =
+    raw.length >= 2 &&
+    ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'")))
+      ? raw.slice(1, -1).trim()
+      : raw;
+  return unquoted.replace(/,+$/, "").replace(/\/+$/, "");
 }
 
 export function getStoredToken(): string | null {
