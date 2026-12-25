@@ -22,7 +22,7 @@ from app.agent.memory import recall as mem0_recall
 from app.agent.memory import remember as mem0_remember
 from app.agent.prompts import build_system_message
 from app.core.config import settings
-from app.guardrails import OFF_TOPIC_REFUSAL, is_off_topic_request
+from app.guardrails import get_off_topic_refusal, is_off_topic_request, looks_like_hinglish
 from app.models import User
 from app.schemas.common import paise_to_rupees
 from app.services.profile_service import missing_profile_fields, profile_incomplete_message
@@ -197,23 +197,27 @@ async def stream_chat_turn(
 ) -> AsyncIterator[str]:
     """Run one LangGraph turn and emit simple SSE JSON events."""
     if approve is None and is_off_topic_request(message):
-        yield format_sse("text", {"delta": OFF_TOPIC_REFUSAL})
+        yield format_sse("text", {"delta": get_off_topic_refusal(message)})
         yield format_sse("done", {"thread_id": thread_id, "status": "completed"})
         return
 
     missing = missing_profile_fields(user)
     if missing:
-        yield format_sse(
-            "text",
-            {
-                "delta": (
-                    f"{profile_incomplete_message(missing)} "
-                    "Please head to your **Profile** page to save your details and delivery "
-                    "address before asking for restaurant recommendations or adding items to "
-                    "your cart."
-                )
-            },
-        )
+        if looks_like_hinglish(message):
+            missing_text = ", ".join(missing)
+            delta = (
+                f"Order ya restaurant recommendations se pehle please apna profile complete "
+                f"karein (missing: {missing_text}). Apne **Profile** page par jaakar details "
+                f"aur delivery address save kar dijiye."
+            )
+        else:
+            delta = (
+                f"{profile_incomplete_message(missing)} "
+                "Please head to your **Profile** page to save your details and delivery "
+                "address before asking for restaurant recommendations or adding items to "
+                "your cart."
+            )
+        yield format_sse("text", {"delta": delta})
         yield format_sse("done", {"thread_id": thread_id, "status": "completed"})
         return
 
