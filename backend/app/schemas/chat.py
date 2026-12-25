@@ -1,6 +1,8 @@
-"""Chat endpoint request schema."""
+"""Chat endpoint request and feedback schemas."""
 
 from __future__ import annotations
+
+from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -21,3 +23,20 @@ class ChatRequest(BaseModel):
         if self.approve is not None and not self.thread_id:
             raise ValueError("'thread_id' is required when approving or rejecting an order.")
         return self
+
+
+class ChatFeedbackRequest(BaseModel):
+    """Thumbs up (+1) or thumbs down (-1) feedback on an assistant reply."""
+
+    thread_id: str = Field(min_length=1, max_length=128)
+    message_id: str = Field(min_length=1, max_length=64)
+    rating: Literal[-1, 1]
+    reason: str | None = Field(default=None, max_length=1000)
+
+
+class ChatFeedbackOut(BaseModel):
+    id: int
+    thread_id: str
+    message_id: str
+    rating: Literal[-1, 1]
+    reason: str | None = None

@@ -5,14 +5,20 @@ from __future__ import annotations
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class CartAddRequest(BaseModel):
     dish_id: str = Field(min_length=1, max_length=16)
-    qty: int = Field(default=1, ge=1)
+    qty: int = Field(default=1, ge=0)
     mode: Literal["add", "set"] = "add"
     replace_cart: bool = False
+
+    @model_validator(mode="after")
+    def _validate_qty_for_mode(self) -> CartAddRequest:
+        if self.mode == "add" and self.qty < 1:
+            raise ValueError("qty must be >= 1 when mode='add'.")
+        return self
 
 
 class CartLineOut(BaseModel):
@@ -44,3 +50,5 @@ class CartOut(BaseModel):
     exceeds_budget: bool = False
     requires_high_value_ack: bool = False
     warnings: list[str] = Field(default_factory=list)
+    reset_reason: str | None = None
+    existing_items_note: str | None = None
