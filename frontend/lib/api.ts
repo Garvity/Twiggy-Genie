@@ -1,8 +1,13 @@
 import { parseErrorEnvelope, ApiError } from "./errors";
 import type {
+  AddressCreate,
+  AddressOut,
+  AddressUpdate,
   CancelOrderOut,
   CartAddRequest,
   CartOut,
+  ChatFeedbackOut,
+  ChatFeedbackRequest,
   EvalTokenRequest,
   EvalTokenResponse,
   MenuOut,
@@ -128,6 +133,48 @@ export const api = {
   updateProfile(payload: ProfileUpdate) {
     return requestJson<ProfileOut>("/api/profile", {
       method: "PATCH",
+      body: payload,
+    });
+  },
+
+  listAddresses() {
+    return requestJson<AddressOut[]>("/api/profile/addresses");
+  },
+
+  createAddress(payload: AddressCreate) {
+    return requestJson<AddressOut>("/api/profile/addresses", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  updateAddress(addressId: string, payload: AddressUpdate) {
+    return requestJson<AddressOut>(
+      `/api/profile/addresses/${encodeURIComponent(addressId)}`,
+      {
+        method: "PATCH",
+        body: payload,
+      },
+    );
+  },
+
+  deleteAddress(addressId: string) {
+    return requestJson<void>(
+      `/api/profile/addresses/${encodeURIComponent(addressId)}`,
+      { method: "DELETE" },
+    );
+  },
+
+  selectAddress(addressId: string) {
+    return requestJson<AddressOut>(
+      `/api/profile/addresses/${encodeURIComponent(addressId)}/select`,
+      { method: "POST" },
+    );
+  },
+
+  submitChatFeedback(payload: ChatFeedbackRequest) {
+    return requestJson<ChatFeedbackOut>("/api/chat/feedback", {
+      method: "POST",
       body: payload,
     });
   },

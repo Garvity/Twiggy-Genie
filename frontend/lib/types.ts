@@ -162,6 +162,87 @@ export interface CartOut {
   exceeds_budget: boolean;
   requires_high_value_ack: boolean;
   warnings: string[];
+  reset_reason?: string | null;
+  existing_items_note?: string | null;
+}
+
+export type AddressLabel = "Home" | "Work" | "Other";
+
+export interface AddressCreate {
+  label: AddressLabel;
+  flat_no: string;
+  building?: string;
+  street?: string;
+  area: string;
+  landmark?: string;
+  pincode?: string;
+  city: string;
+  phone: string;
+  lat?: number | null;
+  lng?: number | null;
+  is_default?: boolean;
+}
+
+export interface AddressUpdate {
+  label?: AddressLabel;
+  flat_no?: string;
+  building?: string;
+  street?: string;
+  area?: string;
+  landmark?: string;
+  pincode?: string;
+  city?: string;
+  phone?: string;
+  lat?: number | null;
+  lng?: number | null;
+  is_default?: boolean;
+}
+
+export interface AddressOut {
+  id: string;
+  label: AddressLabel | string;
+  flat_no: string;
+  building: string;
+  street: string;
+  area: string;
+  landmark: string;
+  pincode: string;
+  city: string;
+  phone: string;
+  lat: number | null;
+  lng: number | null;
+  is_default: boolean;
+  display_address: string;
+}
+
+export interface ChatFeedbackRequest {
+  thread_id: string;
+  message_id: string;
+  rating: -1 | 1;
+  reason?: string;
+}
+
+export interface ChatFeedbackOut {
+  id: number;
+  thread_id: string;
+  message_id: string;
+  rating: -1 | 1;
+  reason: string | null;
+}
+
+export interface ChatDishCardItem {
+  id: string;
+  restaurant_id: string;
+  restaurant_name?: string;
+  name: string;
+  diet_class: string;
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  price_inr: number;
+  prep_minutes: number;
+  rating: number;
+  available: boolean;
 }
 
 export interface OrderPreviewOut {
