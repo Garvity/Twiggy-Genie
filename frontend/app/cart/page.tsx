@@ -108,6 +108,14 @@ function CartContent() {
         )}
       </div>
 
+      {cart?.reset_reason === "STALE" && (
+        <GuardrailAlert
+          tone="warn"
+          title="Cart expired"
+          message="Your earlier cart had expired. You can start a fresh order anytime."
+        />
+      )}
+
       {alert && (
         <GuardrailAlert
           code={alert.code}
@@ -340,8 +348,8 @@ function CartContent() {
                 <ArrowRight className="w-4 h-4" />
               </button>
 
-              <p className="text-[11px] font-mono text-center text-on-surface-variant">
-                Issues a single-use 5-min confirmation_id
+              <p className="text-[11px] text-center text-on-surface-variant">
+                You&apos;ll review everything before your order is placed.
               </p>
             </div>
           </aside>

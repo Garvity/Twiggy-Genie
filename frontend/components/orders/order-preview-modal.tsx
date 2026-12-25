@@ -158,7 +158,7 @@ function OrderPreviewDialogBody({ onClose }: { onClose: () => void }) {
           <div className="py-12 flex flex-col items-center justify-center gap-3 text-on-surface-variant">
             <Loader2 className="w-6 h-6 animate-spin text-primary" />
             <p className="text-[14px] font-medium">
-              Re-checking diet, allergens, and issuing confirmation ticket...
+              Re-checking diet, allergens, and preparing your order summary...
             </p>
           </div>
         )}
@@ -200,13 +200,13 @@ function OrderPreviewDialogBody({ onClose }: { onClose: () => void }) {
         {!loading && preview && (
           <>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-surface-low border border-outline-variant p-3.5">
-              <div className="space-y-1 min-w-0">
+              <div className="space-y-0.5 min-w-0">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant block">
-                  Confirmation ID
+                  Review before placing
                 </span>
-                <span className="inline-block font-mono text-[12px] font-medium px-2 py-0.5 rounded bg-surface-lowest border border-border-ink truncate max-w-[260px]">
-                  {preview.confirmation_id}
-                </span>
+                <p className="text-[13px] font-semibold">
+                  Everything is locked for your safety review
+                </p>
               </div>
 
               <div className="flex items-center gap-2.5 shrink-0">
@@ -236,7 +236,7 @@ function OrderPreviewDialogBody({ onClose }: { onClose: () => void }) {
                     {formattedCountdown}
                   </p>
                   <p className="text-[11px] text-on-surface-variant">
-                    {isExpired ? "Ticket expired" : "Lock expires in"}
+                    {isExpired ? "Summary expired" : "Review expires in"}
                   </p>
                 </div>
               </div>
@@ -246,7 +246,7 @@ function OrderPreviewDialogBody({ onClose }: { onClose: () => void }) {
               <GuardrailAlert
                 tone="warn"
                 code="CONFIRMATION_EXPIRED"
-                message="Your 5-minute confirmation lock expired. Refresh to generate a fresh ticket."
+                message="Your 5-minute order summary expired. Refresh to check live availability."
                 action={
                   <button
                     type="button"
