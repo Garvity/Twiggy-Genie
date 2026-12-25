@@ -18,9 +18,7 @@ import { RequireAuth } from "@/components/ui/require-auth";
 import { api } from "@/lib/api";
 import {
   CANONICAL_ALLERGENS,
-  CITY_BY_NAME,
   DIET_OPTIONS,
-  SUPPORTED_CITIES,
 } from "@/lib/constants";
 import { isApiError } from "@/lib/errors";
 import { paiseToRupeesInt, rupeesToPaise } from "@/lib/money";
@@ -61,13 +59,8 @@ function ProfileForm({ initialProfile }: { initialProfile: ProfileOut }) {
     setSavedBanner(null);
     setSaving(true);
     try {
-      const cityInfo = CITY_BY_NAME[city] ?? SUPPORTED_CITIES[0];
       await api.updateProfile({
         name: name.trim() || "Twiggy User",
-        city,
-        address: address.trim() || null,
-        lat: cityInfo.lat,
-        lng: cityInfo.lng,
         diet,
         allergens,
         default_budget_paise: rupeesToPaise(Math.max(0, Number(budgetRupees) || 0)),

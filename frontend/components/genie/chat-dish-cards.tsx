@@ -1,14 +1,38 @@
 "use client";
 
 import { useState } from "react";
+import { useIsMutating } from "@tanstack/react-query";
 import { Clock, Minus, Plus, Star } from "lucide-react";
 import { useAddToCart, useCart, useRemoveFromCart } from "@/components/hooks/use-cart";
+import { useAuth } from "@/components/providers/auth-provider";
 import { GuardrailAlert } from "@/components/ui/guardrail-alert";
 import { ReplaceCartModal } from "@/components/ui/replace-cart-modal";
 import { DietDot, SafetyChip, SpiceMeter } from "@/components/ui/safety-badges";
 import { isApiError } from "@/lib/errors";
 import { formatRupees } from "@/lib/money";
-import type { ChatDishCardItem } from "@/lib/types";
+import type { ChatDishCardItem, DietLiteral } from "@/lib/types";
+
+function isDishCompatibleWithProfile(
+  dish: ChatDishCardItem,
+  diet: DietLiteral | undefined,
+  blockedAllergens: string[],
+): boolean {
+  const blocked = new Set(blockedAllergens.map((a) => a.toLowerCase()));
+  if (dish.allergens.some((a) => blocked.has(a.toLowerCase()))) {
+    return false;
+  }
+  const dc = dish.diet_class.toLowerCase();
+  if (diet === "jain") {
+    return dish.jain_friendly && (dc === "veg" || dc === "jain");
+  }
+  if (diet === "veg") {
+    return dc === "veg" || dc === "jain";
+  }
+  if (diet === "eggetarian") {
+    return dc === "veg" || dc === "jain" || dc === "egg" || dc === "eggetarian";
+  }
+  return true;
+}
 
 interface ChatDishCardsProps {
   dishes: ChatDishCardItem[];
@@ -87,9 +111,11 @@ function parseDish(raw: unknown, restaurantName?: string): ChatDishCardItem | nu
 }
 
 export function ChatDishCards({ dishes }: ChatDishCardsProps) {
+  const { profile } = useAuth();
   const { data: cart } = useCart();
   const addToCart = useAddToCart();
   const removeFromCart = useRemoveFromCart();
+  const globalCartMutating = useIsMutating({ mutationKey: ["cart-mutate"] });
 
   const [alert, setAlert] = useState<{ code?: string; message: string } | null>(null);
   const [mismatchDish, setMismatchDish] = useState<ChatDishCardItem | null>(null);
@@ -101,7 +127,7 @@ export function ChatDishCards({ dishes }: ChatDishCardsProps) {
     qtyByDish.set(line.dish_id, line.qty);
   }
 
-  const busy = addToCart.isPending || removeFromCart.isPending;
+  const busy = addToCart.isPending || removeFromCart.isPending || globalCartMutating > 0;
 
   const handleAdd = async (dish: ChatDishCardItem, replaceCart = false) => {
     setAlert(null);
@@ -118,6 +144,7 @@ export function ChatDishCards({ dishes }: ChatDishCardsProps) {
         setMismatchDish(dish);
         return;
       }
+      setMismatchDish(null);
       setAlert(
         isApiError(err)
           ? { code: err.code, message: err.message }
@@ -201,7 +228,13 @@ export function ChatDishCards({ dishes }: ChatDishCardsProps) {
 
               <div className="flex items-center justify-between gap-2 pt-1 border-t border-surface-container">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  {dish.jain_friendly ? (
+                  {!isDishCompatibleWithProfile(
+                    dish,
+                    profile?.diet,
+                    profile?.allergens ?? [],
+                  ) ? (
+                    <SafetyChip label="Check profile" variant="warn" />
+                  ) : dish.jain_friendly ? (
                     <SafetyChip label="Jain" variant="jain" />
                   ) : (
                     <SafetyChip label="Safe" variant="safe" />
@@ -234,7 +267,7 @@ export function ChatDishCards({ dishes }: ChatDishCardsProps) {
                     </span>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || !dish.available}
                       onClick={() => handleAdd(dish)}
                       aria-label={`Add one more ${dish.name}`}
                       className="w-6 h-6 rounded-full bg-primary text-on-primary flex items-center justify-center cursor-pointer disabled:opacity-50"

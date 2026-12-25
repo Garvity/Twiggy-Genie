@@ -17,6 +17,7 @@ export function useCart() {
 export function useAddToCart() {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: ["cart-mutate"],
     mutationFn: (payload: CartAddRequest) => api.addCartItem(payload),
     onSuccess: (updatedCart) => {
       queryClient.setQueriesData({ queryKey: ["cart"] }, updatedCart);
@@ -27,6 +28,7 @@ export function useAddToCart() {
 export function useRemoveFromCart() {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: ["cart-mutate"],
     mutationFn: (dishId: string) => api.removeCartItem(dishId),
     onSuccess: (updatedCart) => {
       queryClient.setQueriesData({ queryKey: ["cart"] }, updatedCart);
@@ -37,6 +39,7 @@ export function useRemoveFromCart() {
 export function useClearCart() {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: ["cart-mutate"],
     mutationFn: () => api.clearCart(),
     onSuccess: (updatedCart) => {
       queryClient.setQueriesData({ queryKey: ["cart"] }, updatedCart);

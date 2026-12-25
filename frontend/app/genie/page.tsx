@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowUp,
@@ -229,6 +229,7 @@ function GenieContent() {
   const { data: cart } = useCart();
   const addToCart = useAddToCart();
   const removeFromCart = useRemoveFromCart();
+  const globalCartBusy = useIsMutating({ mutationKey: ["cart-mutate"] }) > 0;
 
   const [threads, setThreads] = useState<SavedThread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string>("");
@@ -802,7 +803,7 @@ function GenieContent() {
                 <div className="flex items-center justify-between">
                   <button
                     type="button"
-                    disabled={addToCart.isPending || removeFromCart.isPending}
+                    disabled={globalCartBusy}
                     onClick={() => removeFromCart.mutate(line.dish_id)}
                     aria-label={`Remove ${line.name}`}
                     className="p-1 text-on-surface-variant hover:text-error cursor-pointer disabled:opacity-50"
@@ -812,7 +813,7 @@ function GenieContent() {
                   <div className="inline-flex items-center gap-1 rounded-full bg-surface-low border border-border-ink p-0.5">
                     <button
                       type="button"
-                      disabled={addToCart.isPending || removeFromCart.isPending}
+                      disabled={globalCartBusy}
                       onClick={() =>
                         line.qty <= 1
                           ? removeFromCart.mutate(line.dish_id)
@@ -832,7 +833,7 @@ function GenieContent() {
                     </span>
                     <button
                       type="button"
-                      disabled={addToCart.isPending || removeFromCart.isPending}
+                      disabled={globalCartBusy}
                       onClick={() =>
                         addToCart.mutate({
                           dish_id: line.dish_id,
@@ -1400,6 +1401,8 @@ function GenieContent() {
               className="flex items-center gap-2 rounded-full bg-surface-lowest border-2 border-border-ink paper-card p-1.5 pl-4"
             >
               <input
+                id="genie-chat-input"
+                name="message"
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}

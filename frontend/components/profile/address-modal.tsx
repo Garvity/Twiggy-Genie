@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Briefcase, Check, Home, Loader2, MapPin, X } from "lucide-react";
+import { useDialogFocus } from "@/components/hooks/use-dialog-focus";
 import { CITY_BY_NAME, SUPPORTED_CITIES } from "@/lib/constants";
 import type { AddressCreate, AddressLabel, AddressOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -47,14 +48,7 @@ function AddressModalBody({
   );
   const [phone, setPhone] = useState(editingAddress?.phone ?? "");
   const [validationError, setValidationError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !submitting) onCancel();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [submitting, onCancel]);
+  const dialogRef = useDialogFocus<HTMLFormElement>(onCancel, submitting);
 
   const isEditing = Boolean(editingAddress);
 
@@ -74,6 +68,7 @@ function AddressModalBody({
     }
     setValidationError(null);
     const cityInfo = CITY_BY_NAME[city] ?? SUPPORTED_CITIES[0];
+    const shouldSendCityCoords = !editingAddress || editingAddress.city !== cityInfo.name;
     onSave({
       label,
       flat_no: flatNo.trim(),
@@ -84,8 +79,7 @@ function AddressModalBody({
       pincode: pincode.trim(),
       city: cityInfo.name,
       phone: phone.trim(),
-      lat: cityInfo.lat,
-      lng: cityInfo.lng,
+      ...(shouldSendCityCoords ? { lat: cityInfo.lat, lng: cityInfo.lng } : {}),
     });
   };
 
@@ -102,8 +96,10 @@ function AddressModalBody({
       }}
     >
       <form
+        ref={dialogRef}
+        tabIndex={-1}
         onSubmit={handleSubmit}
-        className="w-full max-w-lg rounded-3xl bg-surface-lowest border-2 border-border-ink paper-card p-6 space-y-4 my-auto"
+        className="w-full max-w-lg rounded-3xl bg-surface-lowest border-2 border-border-ink paper-card p-6 space-y-4 my-auto focus:outline-none"
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">

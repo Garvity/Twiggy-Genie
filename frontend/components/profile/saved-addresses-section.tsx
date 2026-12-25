@@ -47,14 +47,6 @@ export function SavedAddressesSection({
     enabled: Boolean(token),
   });
 
-  const syncAfterChange = async (nextList?: AddressOut[]) => {
-    await queryClient.invalidateQueries({ queryKey: ["addresses"] });
-    await refreshProfile();
-    if (onActiveAddressChanged && nextList) {
-      onActiveAddressChanged(nextList.find((a) => a.is_default) ?? nextList[0] ?? null);
-    }
-  };
-
   const saveMutation = useMutation({
     mutationFn: async (payload: AddressCreate) => {
       if (editing) {
@@ -92,10 +84,22 @@ export function SavedAddressesSection({
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.deleteAddress(id),
-    onSuccess: async () => {
+    onSuccess: async (_data, deletedId) => {
       setActionError(null);
-      const updated = await api.listAddresses();
-      await syncAfterChange(updated);
+      queryClient.setQueryData<AddressOut[]>(["addresses", token], (prev) =>
+        prev ? prev.filter((item) => item.id !== deletedId) : prev,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["addresses"] });
+      try {
+        await refreshProfile();
+        const refreshed = await api.listAddresses();
+        queryClient.setQueryData(["addresses", token], refreshed);
+        onActiveAddressChanged?.(
+          refreshed.find((a) => a.is_default) ?? refreshed[0] ?? null,
+        );
+      } catch {
+        // Deletion succeeded; background sync can retry on next load/refetch.
+      }
     },
     onError: (err) => {
       setActionError(isApiError(err) ? err.message : "Could not delete address.");
@@ -156,6 +160,19 @@ export function SavedAddressesSection({
         <div className="py-6 flex items-center justify-center gap-2 text-[13px] text-on-surface-variant">
           <Loader2 className="w-4 h-4 animate-spin text-primary" />
           Loading saved addresses...
+        </div>
+      ) : addressesQuery.isError && addressesQuery.data === undefined ? (
+        <div className="rounded-xl bg-error-container/70 border border-error p-4 text-center space-y-2">
+          <p className="text-[13px] font-semibold text-on-error-container">
+            Could not load your saved addresses.
+          </p>
+          <button
+            type="button"
+            onClick={() => void addressesQuery.refetch()}
+            className="px-4 py-1.5 rounded-full bg-surface-lowest border border-border-ink text-[12px] font-semibold cursor-pointer hover:bg-surface-low"
+          >
+            Try again
+          </button>
         </div>
       ) : addresses.length === 0 ? (
         <div className="rounded-xl border border-dashed border-outline-variant p-5 text-center space-y-1.5">

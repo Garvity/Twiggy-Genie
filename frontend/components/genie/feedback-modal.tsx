@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Loader2, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { useDialogFocus } from "@/components/hooks/use-dialog-focus";
 
 interface FeedbackModalProps {
   open: boolean;
@@ -26,14 +27,7 @@ function FeedbackModalBody({
   onSubmit: (reason: string) => void;
 }) {
   const [reason, setReason] = useState("");
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !submitting) onCancel();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [submitting, onCancel]);
+  const dialogRef = useDialogFocus<HTMLDivElement>(onCancel, submitting);
 
   const isPositive = rating === 1;
 
@@ -47,7 +41,11 @@ function FeedbackModalBody({
         if (e.target === e.currentTarget && !submitting) onCancel();
       }}
     >
-      <div className="w-full max-w-md rounded-2xl bg-surface-lowest border-2 border-border-ink paper-card p-6 space-y-4">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-md rounded-2xl bg-surface-lowest border-2 border-border-ink paper-card p-6 space-y-4 focus:outline-none"
+      >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <span
