@@ -15,6 +15,7 @@ from app.api.deps import user_from_token
 from app.core.config import settings
 from app.core.db import AsyncSessionLocal
 from app.core.errors import AppError, error_envelope
+from app.core.redis import check_rate_limit
 from app.guardrails import ErrorCode
 from app.mcp_server.limits import PerUserRateLimiter, parse_rate_limit
 from app.models import User
@@ -40,7 +41,13 @@ async def run_for_current_user[T](
         raise _tool_error(ErrorCode.UNAUTHORIZED.value, "Missing bearer token.")
 
     rate_key = access.client_id or access.token[:16]
-    if not _limiter.allow(rate_key):
+    redis_allowed = await check_rate_limit(
+        f"twiggy:rl:mcp:{rate_key}",
+        max_requests=_max_req,
+        window_seconds=int(_window_s),
+    )
+    allowed = redis_allowed if redis_allowed is not None else _limiter.allow(rate_key)
+    if not allowed:
         raise _tool_error(
             ErrorCode.RATE_LIMITED.value,
             "MCP rate limit exceeded. Please slow down and try again.",

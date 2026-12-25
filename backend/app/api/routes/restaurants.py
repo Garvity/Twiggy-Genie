@@ -10,10 +10,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, get_session
 from app.models import User
 from app.schemas.auth import DietLiteral
-from app.schemas.restaurant import RestaurantSearchResponse
-from app.services.restaurant_service import search_restaurants
+from app.schemas.restaurant import DishLookupItem, DishLookupRequest, RestaurantSearchResponse
+from app.services.restaurant_service import lookup_dishes, search_restaurants
 
 router = APIRouter(prefix="/api/restaurants", tags=["restaurants"])
+
+
+@router.post("/dishes/lookup", response_model=list[DishLookupItem])
+async def lookup_dishes_route(
+    payload: DishLookupRequest,
+    _current_user: Annotated[User, Depends(get_current_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+) -> list[DishLookupItem]:
+    """Restore dish image URLs and ratings for saved chat suggestions."""
+    return await lookup_dishes(session, payload.dish_ids)
 
 
 @router.get("", response_model=RestaurantSearchResponse)

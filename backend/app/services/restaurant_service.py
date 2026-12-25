@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.redis import cache_get_json, cache_set_json
 from app.guardrails import (
     UserFacts,
     check_restaurant_open,
@@ -16,6 +17,7 @@ from app.guardrails import (
 )
 from app.models import Dish, Restaurant, User
 from app.schemas.restaurant import (
+    DishLookupItem,
     DishOut,
     RestaurantSearchResponse,
     RestaurantSearchResult,
@@ -305,3 +307,56 @@ async def search_restaurants(
         diet_filter=diet_filter,
         limit=limit,
     )
+
+
+async def lookup_dishes(
+    session: AsyncSession,
+    dish_ids: list[str],
+) -> list[DishLookupItem]:
+    """Batch-fetch dish Cloudinary image URLs and ratings (read-through cached in Redis).
+
+    Used to restore dish imagery for saved chat history after logout/login, including
+    suggested dishes that were never added to the cart.
+    """
+    unique_ids: list[str] = []
+    seen: set[str] = set()
+    for raw_id in dish_ids:
+        norm = raw_id.strip().upper()
+        if norm and norm not in seen:
+            seen.add(norm)
+            unique_ids.append(norm)
+
+    if not unique_ids:
+        return []
+
+    found: dict[str, DishLookupItem] = {}
+    misses: list[str] = []
+    for dish_id in unique_ids:
+        cached = await cache_get_json(f"twiggy:dish_meta:{dish_id}")
+        if isinstance(cached, dict) and "id" in cached:
+            found[dish_id] = DishLookupItem.model_validate(cached)
+        else:
+            misses.append(dish_id)
+
+    if misses:
+        rows = (
+            await session.execute(
+                select(Dish, Restaurant)
+                .join(Restaurant, Dish.restaurant_id == Restaurant.id)
+                .where(Dish.id.in_(misses))
+            )
+        ).all()
+        for dish, rest in rows:
+            item = DishLookupItem(
+                id=dish.id,
+                restaurant_id=rest.id,
+                restaurant_name=rest.name,
+                restaurant_rating=rest.rating,
+                rating=dish.rating,
+                image_url=dish.image_url,
+                available=dish.available,
+            )
+            found[dish.id] = item
+            await cache_set_json(f"twiggy:dish_meta:{dish.id}", item.model_dump())
+
+    return [found[did] for did in unique_ids if did in found]

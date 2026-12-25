@@ -135,6 +135,7 @@ export interface CartAddRequest {
   qty?: number;
   mode?: "add" | "set";
   replace_cart?: boolean;
+  thread_id?: string;
 }
 
 export interface CartLineOut {
@@ -168,6 +169,17 @@ export interface CartOut {
   warnings: string[];
   reset_reason?: string | null;
   existing_items_note?: string | null;
+  origin_thread_id?: string | null;
+}
+
+export interface DishLookupItem {
+  id: string;
+  restaurant_id: string;
+  restaurant_name: string;
+  restaurant_rating: number;
+  rating: number;
+  image_url: string | null;
+  available: boolean;
 }
 
 export type AddressLabel = "Home" | "Work" | "Other";

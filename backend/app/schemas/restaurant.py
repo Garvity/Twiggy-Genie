@@ -54,3 +54,17 @@ class RestaurantSearchResponse(BaseModel):
     city: str | None = None
     total: int
     results: list[RestaurantSearchResult]
+
+
+class DishLookupRequest(BaseModel):
+    dish_ids: list[str] = Field(min_length=1, max_length=60)
+
+
+class DishLookupItem(BaseModel):
+    id: str
+    restaurant_id: str
+    restaurant_name: str
+    restaurant_rating: float
+    rating: float
+    image_url: str | None = None
+    available: bool

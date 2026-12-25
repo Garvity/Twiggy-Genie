@@ -29,6 +29,7 @@ dependencies = [
     "uvicorn[standard]>=0.58.0",
     "litellm>=1.115.1",
     "langchain-litellm>=0.12.0",
+    "upstash-redis>=1.10.0",
 ]
 
 [dependency-groups]

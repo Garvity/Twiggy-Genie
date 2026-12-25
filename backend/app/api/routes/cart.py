@@ -43,6 +43,7 @@ async def add_cart_item(
         qty=payload.qty,
         mode=payload.mode,
         replace_cart=payload.replace_cart,
+        thread_id=payload.thread_id,
     )
 
 

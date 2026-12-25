@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.errors import AppError
+from app.core.redis import cache_delete, cache_get_json, cache_set_json
 from app.guardrails import (
     ErrorCode,
     check_quantity_limits,
@@ -62,6 +63,7 @@ def build_cart_out(
     reset_reason: str | None = None,
     extra_warnings: list[str] | None = None,
     existing_items_note: str | None = None,
+    origin_thread_id: str | None = None,
 ) -> CartOut:
     """Build a CartOut snapshot with totals, ETA, budget/high-value flags, and safety warnings."""
     if cart is None or restaurant is None or not cart.items:
@@ -165,6 +167,7 @@ def build_cart_out(
         warnings=deduped_warnings,
         reset_reason=reset_reason,
         existing_items_note=existing_items_note,
+        origin_thread_id=origin_thread_id,
     )
 
 
@@ -178,6 +181,28 @@ async def get_active_cart(session: AsyncSession, user: User) -> Cart | None:
             )
         )
     ).first()
+
+
+def _cart_origin_key(user_id: object, cart_id: object) -> str:
+    return f"twiggy:cart_origin:{user_id}:{cart_id}"
+
+
+async def _get_cart_origin(user_id: object, cart_id: object) -> str | None:
+    cached = await cache_get_json(_cart_origin_key(user_id, cart_id))
+    if isinstance(cached, dict):
+        tid = cached.get("thread_id")
+        if isinstance(tid, str):
+            return tid
+    return None
+
+
+async def _set_cart_origin(user_id: object, cart_id: object, thread_id: str) -> None:
+    ttl_seconds = max(3600, int(settings.cart_stale_hours) * 3600)
+    await cache_set_json(
+        _cart_origin_key(user_id, cart_id),
+        {"thread_id": thread_id},
+        ttl_seconds=ttl_seconds,
+    )
 
 
 async def _load_cart_view(
@@ -198,6 +223,7 @@ async def _load_cart_view(
     restaurant = await session.get(Restaurant, cart.restaurant_id)
     dish_ids = [item.dish_id for item in cart.items]
     dishes = list((await session.scalars(select(Dish).where(Dish.id.in_(dish_ids)))).all())
+    origin_thread_id = await _get_cart_origin(user.id, cart.id)
     return build_cart_out(
         cart,
         restaurant,
@@ -206,6 +232,7 @@ async def _load_cart_view(
         reset_reason=reset_reason,
         extra_warnings=extra_warnings,
         existing_items_note=existing_items_note,
+        origin_thread_id=origin_thread_id,
     )
 
 
@@ -265,6 +292,7 @@ async def add_or_set_cart_item(
     qty: int,
     mode: str = "add",
     replace_cart: bool = False,
+    thread_id: str | None = None,
     now: datetime | None = None,
 ) -> CartOut:
     """Validate guardrails and add/set a dish in the authenticated user's active cart.
@@ -353,11 +381,22 @@ async def add_or_set_cart_item(
                     "active_restaurant_name": active_rest_name,
                     "requested_restaurant_id": restaurant.id,
                     "requested_restaurant_name": restaurant.name,
+                    "requested_dish_id": dish.id,
+                    "requested_dish_name": dish.name,
                 },
             )
         cart.status = CartStatus.ABANDONED.value
         cart.cart_reset_reason = "REPLACED"
         await session.flush()
+        await cache_delete(_cart_origin_key(user.id, cart.id))
+        cart = None
+        reset_reason = "REPLACED"
+    elif cart is not None and replace_cart:
+        # Honor explicit replacement even for same-restaurant adds (e.g. from a new chat).
+        cart.status = CartStatus.ABANDONED.value
+        cart.cart_reset_reason = "REPLACED"
+        await session.flush()
+        await cache_delete(_cart_origin_key(user.id, cart.id))
         cart = None
         reset_reason = "REPLACED"
 
@@ -397,6 +436,8 @@ async def add_or_set_cart_item(
                             "active_restaurant_name": active_rest_name,
                             "requested_restaurant_id": restaurant.id,
                             "requested_restaurant_name": restaurant.name,
+                            "requested_dish_id": dish.id,
+                            "requested_dish_name": dish.name,
                         },
                     ) from None
                 cart.status = CartStatus.ABANDONED.value
@@ -442,6 +483,10 @@ async def add_or_set_cart_item(
     cart.updated_at = current_time
     await session.commit()
     await session.refresh(cart, attribute_names=["items"])
+    if thread_id and (reset_reason in ("REPLACED", "STALE") or len(cart.items) == 1):
+        await _set_cart_origin(user.id, cart.id, thread_id)
+    elif thread_id and await _get_cart_origin(user.id, cart.id) is None:
+        await _set_cart_origin(user.id, cart.id, thread_id)
     return await _load_cart_view(
         session,
         user,
@@ -496,6 +541,7 @@ async def remove_cart_item(
 
     await session.commit()
     if cart.status != CartStatus.ACTIVE.value:
+        await cache_delete(_cart_origin_key(user.id, cart.id))
         return CartOut(reset_reason="CLEARED")
     await session.refresh(cart, attribute_names=["items"])
     return await _load_cart_view(session, user, cart)
@@ -508,5 +554,6 @@ async def clear_cart(session: AsyncSession, user: User) -> CartOut:
         cart.status = CartStatus.ABANDONED.value
         cart.cart_reset_reason = "CLEARED"
         await session.commit()
+        await cache_delete(_cart_origin_key(user.id, cart.id))
         return CartOut(reset_reason="CLEARED")
     return CartOut()
