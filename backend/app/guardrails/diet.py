@@ -5,7 +5,7 @@ from __future__ import annotations
 from app.guardrails.codes import ErrorCode
 from app.guardrails.types import DishFacts, UserFacts, Verdict
 
-VALID_DIETS: frozenset[str] = frozenset({"veg", "eggetarian", "jain", "nonveg"})
+VALID_DIETS: frozenset[str] = frozenset({"any", "veg", "eggetarian", "jain", "nonveg"})
 VALID_DISH_CLASSES: frozenset[str] = frozenset({"veg", "egg", "nonveg"})
 
 
@@ -36,7 +36,7 @@ def check_diet(user: UserFacts, dish: DishFacts) -> Verdict:
             details={"dish_id": dish.id, "user_diet": user_diet, "dish_class": dish.diet_class},
         )
 
-    if user_diet == "nonveg":
+    if user_diet in ("any", "nonveg"):
         return Verdict.ok()
 
     if user_diet == "eggetarian":
