@@ -28,6 +28,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import { OrderPreviewModal } from "@/components/orders/order-preview-modal";
 import { useAddToCart, useCart, useRemoveFromCart } from "@/components/hooks/use-cart";
 import { useAuth } from "@/components/providers/auth-provider";
+import { GenieMarkdown } from "@/components/ui/genie-markdown";
 import { GuardrailAlert } from "@/components/ui/guardrail-alert";
 import { RequireAuth } from "@/components/ui/require-auth";
 import { DIET_LABEL, formatAllergenName, QUICK_PROMPTS } from "@/lib/constants";
@@ -1020,8 +1021,8 @@ function GenieContent() {
                       <span className="w-8 h-8 rounded-full bg-tertiary text-on-tertiary border border-border-ink flex items-center justify-center shrink-0 mt-0.5">
                         <Sparkles className="w-4 h-4" />
                       </span>
-                      <div className="max-w-[85%] rounded-2xl rounded-tl-sm bg-surface-lowest border-[1.5px] border-border-ink paper-card-sm px-4 py-3 text-[14px] leading-6 whitespace-pre-wrap">
-                        {entry.text}
+                      <div className="max-w-[85%] min-w-0 rounded-2xl rounded-tl-sm bg-surface-lowest border-[1.5px] border-border-ink paper-card-sm px-4 py-3">
+                        <GenieMarkdown content={entry.text} />
                       </div>
                     </div>
                   );
