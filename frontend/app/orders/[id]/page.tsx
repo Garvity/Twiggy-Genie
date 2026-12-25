@@ -386,9 +386,7 @@ function OrderTrackingContent() {
           <div className="flex items-start gap-2 text-[13px] text-on-surface-variant">
             <MapPin className="w-4 h-4 text-primary shrink-0 mt-0.5" />
             <span>
-              {order.address_snapshot.address ||
-                order.address_snapshot.city ||
-                "Delivery address snapshot"}
+              {order.address_snapshot.address?.trim() || "None"}
             </span>
           </div>
           <div className="text-right">

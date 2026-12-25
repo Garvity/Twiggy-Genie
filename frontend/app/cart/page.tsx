@@ -269,9 +269,11 @@ function CartContent() {
                     Delivering to
                   </p>
                   <p className="text-[14px] font-semibold truncate">
-                    {profile?.address || profile?.city || "Set your delivery pin"}
+                    {profile?.address?.trim() || "None"}
                   </p>
-                  <p className="text-[12px] text-on-surface-variant">{profile?.city}</p>
+                  {profile?.address?.trim() && profile?.city && (
+                    <p className="text-[12px] text-on-surface-variant">{profile.city}</p>
+                  )}
                 </div>
               </div>
               <Link
