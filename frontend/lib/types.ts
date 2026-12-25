@@ -3,7 +3,7 @@
  * Money fields from REST are always integer paise (`*_paise`).
  */
 
-export type DietLiteral = "veg" | "jain" | "eggetarian" | "nonveg";
+export type DietLiteral = "any" | "veg" | "jain" | "eggetarian" | "nonveg";
 
 export interface ErrorDetail {
   code: string;
@@ -47,6 +47,8 @@ export interface ProfileOut {
   allergens: string[];
   default_budget_paise: number;
   is_eval: boolean;
+  profile_complete?: boolean;
+  missing_profile_fields?: string[];
 }
 
 export interface ProfileUpdate {
@@ -234,6 +236,7 @@ export interface ChatDishCardItem {
   id: string;
   restaurant_id: string;
   restaurant_name?: string;
+  restaurant_rating?: number | null;
   name: string;
   diet_class: string;
   jain_friendly: boolean;
@@ -243,6 +246,7 @@ export interface ChatDishCardItem {
   prep_minutes: number;
   rating: number;
   available: boolean;
+  image_url?: string | null;
 }
 
 export interface OrderPreviewOut {
