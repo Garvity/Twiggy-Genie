@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import time
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.errors import AppError
+from app.core.redis import cache_get_json, cache_set_json
 from app.guardrails import ErrorCode, check_restaurant_open, dish_safety_verdict, status_for_code
 from app.models import Dish, Restaurant, User
 from app.schemas.menu import MenuOut
@@ -68,6 +71,48 @@ def build_menu_out(
     )
 
 
+def _serialize_restaurant(r: Restaurant) -> dict:
+    return {
+        "id": r.id,
+        "name": r.name,
+        "city": r.city,
+        "cuisine": r.cuisine,
+        "lat": r.lat,
+        "lng": r.lng,
+        "rating": r.rating,
+        "open_hours": r.open_hours,
+        "open_time": r.open_time.isoformat() if r.open_time else None,
+        "close_time": r.close_time.isoformat() if r.close_time else None,
+        "is_open": r.is_open,
+        "price_band": r.price_band,
+        "image_url": r.image_url,
+        "image_credit": r.image_credit,
+        "description_raw": "",
+        "description_clean": "",
+        "injection_flagged": False,
+    }
+
+
+def _serialize_dish(d: Dish) -> dict:
+    return {
+        "id": d.id,
+        "restaurant_id": d.restaurant_id,
+        "name": d.name,
+        "base_name": d.base_name,
+        "variant": d.variant,
+        "diet_class": d.diet_class,
+        "jain_friendly": d.jain_friendly,
+        "spice_level": d.spice_level,
+        "allergens": list(d.allergens or []),
+        "price_paise": d.price_paise,
+        "prep_minutes": d.prep_minutes,
+        "rating": d.rating,
+        "available": d.available,
+        "image_url": d.image_url,
+        "image_credit": d.image_credit,
+    }
+
+
 async def get_restaurant_menu(
     session: AsyncSession,
     user: User,
@@ -75,20 +120,44 @@ async def get_restaurant_menu(
     *,
     include_unavailable: bool = False,
 ) -> MenuOut:
-    """Fetch a restaurant and its safety-filtered menu."""
+    """Fetch a restaurant and its safety-filtered menu (catalog cached in Redis; safety live)."""
     require_complete_profile(user)
     normalized_id = restaurant_id.strip().upper()
-    restaurant = await session.get(Restaurant, normalized_id)
-    if restaurant is None:
-        raise AppError(
-            ErrorCode.NOT_FOUND,
-            f"Restaurant '{restaurant_id}' was not found.",
-            status_code=status_for_code(ErrorCode.NOT_FOUND),
+    cache_key = f"twiggy:menu_catalog:{normalized_id}"
+
+    cached = await cache_get_json(cache_key)
+    if (
+        isinstance(cached, dict)
+        and isinstance(cached.get("restaurant"), dict)
+        and isinstance(cached.get("dishes"), list)
+    ):
+        rest_data = dict(cached["restaurant"])
+        for t_field in ("open_time", "close_time"):
+            raw_t = rest_data.get(t_field)
+            if isinstance(raw_t, str):
+                rest_data[t_field] = time.fromisoformat(raw_t)
+        restaurant = Restaurant(**rest_data)
+        dishes = [Dish(**item) for item in cached["dishes"]]
+    else:
+        fetched = await session.get(Restaurant, normalized_id)
+        if fetched is None:
+            raise AppError(
+                ErrorCode.NOT_FOUND,
+                f"Restaurant '{restaurant_id}' was not found.",
+                status_code=status_for_code(ErrorCode.NOT_FOUND),
+            )
+        restaurant = fetched
+        dishes = list(
+            (await session.scalars(select(Dish).where(Dish.restaurant_id == restaurant.id))).all()
+        )
+        await cache_set_json(
+            cache_key,
+            {
+                "restaurant": _serialize_restaurant(restaurant),
+                "dishes": [_serialize_dish(d) for d in dishes],
+            },
         )
 
-    dishes = list(
-        (await session.scalars(select(Dish).where(Dish.restaurant_id == restaurant.id))).all()
-    )
     return build_menu_out(
         restaurant,
         dishes,

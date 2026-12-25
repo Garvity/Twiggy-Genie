@@ -78,6 +78,11 @@ class Settings(BaseSettings):
     mem0_collection_name: str = "twiggy_memories"
     mem0_embedding_dims: int = 1024
 
+    # --- Upstash Redis (optional at startup; read-through cache, rate limits, cart origin) ---
+    upstash_redis_rest_url: str = ""
+    upstash_redis_rest_token: str = ""
+    redis_cache_ttl_seconds: int = 300
+
     @property
     def direct_database_url(self) -> str:
         """Direct/session DB URL for Alembic migrations; falls back to database_url."""
