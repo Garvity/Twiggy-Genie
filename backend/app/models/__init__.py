@@ -1,4 +1,5 @@
 """Import every model so Alembic sees them through Base.metadata."""
+from app.models.address import UserAddress
 from app.models.base import (
     ORDER_FLOW,
     Base,
@@ -17,5 +18,6 @@ from app.models.user import User
 __all__ = [
     "ORDER_FLOW", "Base", "CartStatus", "Diet", "DietClass", "OrderStatus",
     "Cart", "CartItem", "Dish", "Restaurant", "AgentFeedback", "ChatSession",
-    "OrderConfirmation", "Order", "OrderEvent", "OrderFeedback", "OrderItem", "User",
+    "OrderConfirmation", "Order", "OrderEvent", "OrderFeedback", "OrderItem",
+    "User", "UserAddress",
 ]
