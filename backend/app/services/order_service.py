@@ -36,7 +36,10 @@ from app.services.confirmation_service import (
 )
 from app.services.facts import current_local_time, dish_to_facts, restaurant_to_facts, user_to_facts
 from app.services.geo import estimate_eta_minutes
-from app.services.profile_service import require_complete_profile
+from app.services.profile_service import (
+    require_complete_profile,
+    require_restaurant_in_user_city,
+)
 from app.services.simulator import advance_order_if_needed, can_cancel
 
 
@@ -125,6 +128,12 @@ async def place_order(
         await session.rollback()
         _raise_code(ErrorCode.NOT_FOUND, f"Restaurant '{cart.restaurant_id}' was not found.")
         raise AssertionError("unreachable")
+
+    try:
+        require_restaurant_in_user_city(user, restaurant)
+    except AppError:
+        await session.rollback()
+        raise
 
     dish_ids = [item.dish_id for item in cart.items]
     dishes = list((await session.scalars(select(Dish).where(Dish.id.in_(dish_ids)))).all())

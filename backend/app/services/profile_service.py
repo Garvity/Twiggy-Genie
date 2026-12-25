@@ -12,9 +12,30 @@ from app.guardrails import (
     normalize_diet,
     status_for_code,
 )
-from app.models import User
+from app.models import Restaurant, User
 from app.schemas.profile import ProfileOut, ProfileUpdate
 from app.services.geo import city_centroid, normalize_city
+
+
+def require_restaurant_in_user_city(user: User, restaurant: Restaurant) -> None:
+    """Reject cart/order actions when restaurant is outside the user's saved address city."""
+    user_city = normalize_city(user.city)
+    rest_city = normalize_city(restaurant.city)
+    if user_city and rest_city and user_city.lower() != rest_city.lower():
+        raise AppError(
+            ErrorCode.RESTAURANT_OUT_OF_CITY.value,
+            (
+                f"{restaurant.name} is in {rest_city}, which is outside your saved "
+                f"address city ({user_city}). You can browse its menu, but ordering is "
+                f"only available from restaurants in {user_city}."
+            ),
+            status_code=status_for_code(ErrorCode.RESTAURANT_OUT_OF_CITY),
+            details={
+                "user_city": user_city,
+                "restaurant_city": rest_city,
+                "restaurant_id": restaurant.id,
+            },
+        )
 
 
 def missing_profile_fields(user: User) -> list[str]:

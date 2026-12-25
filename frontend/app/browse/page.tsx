@@ -26,13 +26,15 @@ import { api } from "@/lib/api";
 import {
   CUISINE_OPTIONS,
   DIET_LABEL,
+  DIET_OPTIONS,
   formatAllergenName,
+  isSameCity,
   SPICE_LEVELS,
   SUPPORTED_CITIES,
 } from "@/lib/constants";
 import { isApiError } from "@/lib/errors";
 import { formatPaise, rupeesToPaise } from "@/lib/money";
-import type { DishOut } from "@/lib/types";
+import type { DietLiteral, DishOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function BrowseContent() {
@@ -52,9 +54,9 @@ function BrowseContent() {
   const [maxEta, setMaxEta] = useState<number | undefined>(undefined);
   const [minRating, setMinRating] = useState<number | undefined>(undefined);
   const [spiceLevel, setSpiceLevel] = useState<number | null>(null);
-  const [vegOnly, setVegOnly] = useState(false);
-  const [jainOnly, setJainOnly] = useState(false);
-  const [openOnly, setOpenOnly] = useState(false);
+  const [availabilityFilter, setAvailabilityFilter] = useState<"all" | "open" | "closed">("all");
+  // Browse-only dietary preference filter; defaults from saved Profile, never overwrites it.
+  const [browseDiet, setBrowseDiet] = useState<DietLiteral>(profile?.diet ?? "veg");
 
   const [alert, setAlert] = useState<{ code?: string; message: string } | null>(null);
   const [pendingReplace, setPendingReplace] = useState<{
@@ -73,9 +75,9 @@ function BrowseContent() {
       min_rating: minRating,
       min_spice: spiceLevel !== null ? spiceLevel : undefined,
       max_spice: spiceLevel !== null ? spiceLevel : undefined,
-      veg_only: vegOnly || undefined,
-      jain_only: jainOnly || undefined,
-      open_only: openOnly || undefined,
+      open_only: availabilityFilter === "open" ? true : undefined,
+      closed_only: availabilityFilter === "closed" ? true : undefined,
+      diet: browseDiet,
       limit: 36,
     }),
     [
@@ -87,9 +89,8 @@ function BrowseContent() {
       maxEta,
       minRating,
       spiceLevel,
-      vegOnly,
-      jainOnly,
-      openOnly,
+      availabilityFilter,
+      browseDiet,
     ],
   );
 
@@ -103,21 +104,22 @@ function BrowseContent() {
     enabled: Boolean(profile) && !profileIncomplete,
   });
 
+  const dietDiffersFromProfile = Boolean(profile && browseDiet !== profile.diet);
   const activeFilterCount =
     (cuisine ? 1 : 0) +
     (maxPriceRupees < 600 ? 1 : 0) +
     (maxEta ? 1 : 0) +
     (minRating ? 1 : 0) +
     (spiceLevel !== null ? 1 : 0) +
-    (vegOnly ? 1 : 0) +
-    (jainOnly ? 1 : 0) +
-    (openOnly ? 1 : 0);
+    (availabilityFilter !== "all" ? 1 : 0) +
+    (dietDiffersFromProfile ? 1 : 0);
 
   const dishes = useMemo(() => {
     if (!data?.results) return [];
     const flattened: Array<{
       dish: DishOut;
       restaurantName: string;
+      restaurantCity: string;
       eta: number | null;
       isOpen: boolean;
     }> = [];
@@ -126,6 +128,7 @@ function BrowseContent() {
         flattened.push({
           dish,
           restaurantName: item.restaurant.name,
+          restaurantCity: item.restaurant.city,
           eta: item.restaurant.eta_minutes,
           isOpen: item.restaurant.is_open,
         });
@@ -170,9 +173,8 @@ function BrowseContent() {
     setMaxEta(undefined);
     setMinRating(undefined);
     setSpiceLevel(null);
-    setVegOnly(false);
-    setJainOnly(false);
-    setOpenOnly(false);
+    setAvailabilityFilter("all");
+    setBrowseDiet(profile?.diet ?? "veg");
   };
 
   if (profileIncomplete) {
@@ -284,42 +286,11 @@ function BrowseContent() {
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setOpenOnly((prev) => !prev)}
-              className={cn(
-                "px-3.5 py-1.5 rounded-full border text-[12px] font-semibold cursor-pointer",
-                openOnly
-                  ? "bg-secondary text-on-secondary border-border-ink"
-                  : "bg-surface-lowest border-outline-variant hover:border-border-ink",
-              )}
-            >
-              Open now
-            </button>
-            <button
-              type="button"
-              onClick={() => setVegOnly((prev) => !prev)}
-              className={cn(
-                "px-3.5 py-1.5 rounded-full border text-[12px] font-semibold cursor-pointer",
-                vegOnly
-                  ? "bg-secondary text-on-secondary border-border-ink"
-                  : "bg-surface-lowest border-outline-variant hover:border-border-ink",
-              )}
-            >
-              Veg only
-            </button>
-            <button
-              type="button"
-              onClick={() => setJainOnly((prev) => !prev)}
-              className={cn(
-                "px-3.5 py-1.5 rounded-full border text-[12px] font-semibold cursor-pointer",
-                jainOnly
-                  ? "bg-secondary text-on-secondary border-border-ink"
-                  : "bg-surface-lowest border-outline-variant hover:border-border-ink",
-              )}
-            >
-              Jain friendly
-            </button>
+            {dietDiffersFromProfile && profile && (
+              <span className="px-3 py-1 rounded-full bg-tertiary-container text-on-tertiary-container border border-border-ink text-[12px] font-semibold">
+                Filter: {DIET_LABEL[browseDiet]} · Profile default: {DIET_LABEL[profile.diet]}
+              </span>
+            )}
           </div>
 
           {activeFilterCount > 0 && (
@@ -335,7 +306,74 @@ function BrowseContent() {
 
         {/* Expanded Filter Panel */}
         {filtersOpen && (
-          <div className="rounded-2xl bg-surface-lowest border-[1.5px] border-border-ink paper-card p-5 grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div className="rounded-2xl bg-surface-lowest border-[1.5px] border-border-ink paper-card p-5 space-y-5">
+            <div className="grid sm:grid-cols-2 gap-5 pb-4 border-b border-outline-variant">
+              <div className="space-y-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant block">
+                  Availability
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      { id: "open", label: "Open Now" },
+                      { id: "closed", label: "Closed Now" },
+                    ] as const
+                  ).map((opt) => {
+                    const active = availabilityFilter === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          setAvailabilityFilter((curr) => (curr === opt.id ? "all" : opt.id))
+                        }
+                        className={cn(
+                          "px-4 py-1.5 rounded-full border text-[13px] font-semibold cursor-pointer transition-colors",
+                          active
+                            ? "bg-on-surface text-surface border-border-ink"
+                            : "bg-surface-low border-outline-variant hover:border-border-ink",
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
+                    Dietary Preference
+                  </span>
+                  <span className="text-[11px] text-on-surface-variant">
+                    Browse filter only · never changes your Profile
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {DIET_OPTIONS.map((opt) => {
+                    const active = browseDiet === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setBrowseDiet(opt.id)}
+                        className={cn(
+                          "px-3.5 py-1.5 rounded-full border text-[13px] font-semibold cursor-pointer transition-colors",
+                          active
+                            ? "bg-secondary text-on-secondary border-border-ink"
+                            : "bg-surface-low border-outline-variant hover:border-border-ink",
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
             <div className="space-y-2">
               <label htmlFor="filter-cuisine" className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant block">
                 Cuisine
@@ -452,6 +490,7 @@ function BrowseContent() {
                 </select>
               </div>
             </div>
+            </div>
           </div>
         )}
       </div>
@@ -502,7 +541,9 @@ function BrowseContent() {
           </div>
         ) : (
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {data!.results.map(({ restaurant, hidden_for_safety }) => (
+            {data!.results.map(({ restaurant, hidden_for_safety }) => {
+              const outOfCity = !isSameCity(profile?.city, restaurant.city);
+              return (
               <Link
                 key={restaurant.id}
                 href={`/restaurants/${restaurant.id}`}
@@ -540,6 +581,11 @@ function BrowseContent() {
                       >
                         {restaurant.is_open ? "Open now" : "Closed"}
                       </span>
+                      {outOfCity && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold border bg-tertiary-container text-on-tertiary-container border-border-ink">
+                          Browse only · Other city
+                        </span>
+                      )}
                       <span className="text-[11px] font-mono text-on-surface-variant">
                         {restaurant.open_hours}
                       </span>
@@ -567,7 +613,8 @@ function BrowseContent() {
                   </span>
                 </div>
               </Link>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
@@ -590,7 +637,9 @@ function BrowseContent() {
           </div>
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {dishes.map(({ dish, restaurantName, eta, isOpen }) => (
+            {dishes.map(({ dish, restaurantName, restaurantCity, eta, isOpen }) => {
+              const outOfCity = !isSameCity(profile?.city, restaurantCity);
+              return (
               <article
                 key={dish.id}
                 className="rounded-2xl bg-surface-lowest border-[1.5px] border-border-ink paper-card overflow-hidden flex flex-col"
@@ -607,6 +656,11 @@ function BrowseContent() {
                       {eta} min
                     </span>
                   )}
+                  {outOfCity && (
+                    <span className="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-tertiary-container/95 border border-border-ink text-[10px] font-bold text-on-tertiary-container">
+                      Browse only · {restaurantCity}
+                    </span>
+                  )}
                 </div>
 
                 <div className="p-4 flex-1 flex flex-col gap-3">
@@ -616,7 +670,7 @@ function BrowseContent() {
                       <div className="min-w-0">
                         <h3 className="font-semibold text-[15px] leading-5">{dish.name}</h3>
                         <p className="text-[12px] text-on-surface-variant truncate">
-                          {restaurantName}
+                          {restaurantName} · {restaurantCity}
                         </p>
                       </div>
                     </div>
@@ -636,7 +690,7 @@ function BrowseContent() {
                     </span>
                     <button
                       type="button"
-                      disabled={!isOpen || !dish.available || addToCart.isPending}
+                      disabled={outOfCity || !isOpen || !dish.available || addToCart.isPending}
                       onClick={() => handleAddDish(dish, restaurantName)}
                       className={cn(
                         "inline-flex items-center gap-1 px-4 py-1.5 rounded-full border border-border-ink paper-card-sm text-[13px] font-semibold cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
@@ -645,13 +699,20 @@ function BrowseContent() {
                           : "bg-primary text-on-primary hover:opacity-95",
                       )}
                     >
-                      <Plus className="w-3.5 h-3.5" />
-                      {!isOpen ? "Closed" : addedDishId === dish.id ? "Added" : "Add"}
+                      {!outOfCity && <Plus className="w-3.5 h-3.5" />}
+                      {outOfCity
+                        ? `Only in ${restaurantCity}`
+                        : !isOpen
+                          ? "Closed"
+                          : addedDishId === dish.id
+                            ? "Added"
+                            : "Add"}
                     </button>
                   </div>
                 </div>
               </article>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}

@@ -21,7 +21,7 @@ import { ReplaceCartModal } from "@/components/ui/replace-cart-modal";
 import { RequireAuth } from "@/components/ui/require-auth";
 import { DietDot, SafetyChip, SpiceMeter } from "@/components/ui/safety-badges";
 import { api } from "@/lib/api";
-import { DIET_LABEL, formatAllergenName } from "@/lib/constants";
+import { DIET_LABEL, formatAllergenName, isSameCity } from "@/lib/constants";
 import { isApiError } from "@/lib/errors";
 import { formatPaise } from "@/lib/money";
 import type { DishOut } from "@/lib/types";
@@ -130,6 +130,7 @@ function RestaurantMenuContent() {
   }
 
   const { restaurant, dishes, hidden_for_safety } = data;
+  const outOfCity = !isSameCity(profile?.city, restaurant.city);
 
   return (
     <div className="max-w-6xl mx-auto px-4 md:px-6 py-6 space-y-6">
@@ -196,6 +197,15 @@ function RestaurantMenuContent() {
           </span>
         </div>
       </section>
+
+      {outOfCity && (
+        <GuardrailAlert
+          tone="warn"
+          code="RESTAURANT_OUT_OF_CITY"
+          title="Browse only — different city"
+          message={`${restaurant.name} is in ${restaurant.city}, which is outside your saved address city (${profile?.city || "None"}). You can browse its menu, but ordering is only available from restaurants in ${profile?.city || "your city"}.`}
+        />
+      )}
 
       {!restaurant.is_open && (
         <GuardrailAlert
@@ -327,7 +337,7 @@ function RestaurantMenuContent() {
                       <button
                         type="button"
                         aria-label={`Increase quantity of ${dish.name}`}
-                        disabled={!restaurant.is_open || !dish.available || addToCart.isPending}
+                        disabled={outOfCity || !restaurant.is_open || !dish.available || addToCart.isPending}
                         onClick={() => handleQty(dish, qty + 1, "set")}
                         className="w-7 h-7 rounded-full bg-primary text-on-primary flex items-center justify-center cursor-pointer disabled:opacity-50"
                       >
@@ -337,12 +347,12 @@ function RestaurantMenuContent() {
                   ) : (
                     <button
                       type="button"
-                      disabled={!restaurant.is_open || !dish.available || addToCart.isPending}
+                      disabled={outOfCity || !restaurant.is_open || !dish.available || addToCart.isPending}
                       onClick={() => handleQty(dish, 1, "add")}
                       className="inline-flex items-center gap-1 px-4 py-1.5 rounded-full bg-primary text-on-primary border border-border-ink paper-card-sm text-[13px] font-semibold hover:opacity-95 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                     >
-                      <Plus className="w-3.5 h-3.5" />
-                      Add
+                      {!outOfCity && <Plus className="w-3.5 h-3.5" />}
+                      {outOfCity ? "Other city" : "Add"}
                     </button>
                   )}
                 </div>

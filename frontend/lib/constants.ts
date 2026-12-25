@@ -132,3 +132,37 @@ export const QUICK_PROMPTS = [
 export function formatAllergenName(code: string): string {
   return ALLERGEN_LABEL[code] ?? code.replaceAll("_", " ");
 }
+
+const CITY_ALIASES: Record<string, string> = {
+  bengaluru: "Bengaluru",
+  bangalore: "Bengaluru",
+  blr: "Bengaluru",
+  mumbai: "Mumbai",
+  bombay: "Mumbai",
+  bom: "Mumbai",
+  delhi: "Delhi",
+  "new delhi": "Delhi",
+  ncr: "Delhi",
+  hyderabad: "Hyderabad",
+  hyd: "Hyderabad",
+  chennai: "Chennai",
+  madras: "Chennai",
+  maa: "Chennai",
+  pune: "Pune",
+  poona: "Pune",
+  pnq: "Pune",
+};
+
+export function normalizeCityName(raw?: string | null): string {
+  if (!raw) return "";
+  const cleaned = raw.trim();
+  if (!cleaned) return "";
+  return CITY_ALIASES[cleaned.toLowerCase()] ?? cleaned;
+}
+
+export function isSameCity(a?: string | null, b?: string | null): boolean {
+  const normA = normalizeCityName(a);
+  const normB = normalizeCityName(b);
+  if (!normA || !normB) return true;
+  return normA.toLowerCase() === normB.toLowerCase();
+}

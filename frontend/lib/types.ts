@@ -119,6 +119,8 @@ export interface RestaurantSearchParams {
   veg_only?: boolean;
   jain_only?: boolean;
   open_only?: boolean;
+  closed_only?: boolean;
+  diet?: DietLiteral;
   limit?: number;
 }
 

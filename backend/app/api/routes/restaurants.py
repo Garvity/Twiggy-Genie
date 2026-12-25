@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_session
 from app.models import User
+from app.schemas.auth import DietLiteral
 from app.schemas.restaurant import RestaurantSearchResponse
 from app.services.restaurant_service import search_restaurants
 
@@ -30,6 +31,13 @@ async def list_restaurants(
     veg_only: bool = Query(default=False),
     jain_only: bool = Query(default=False),
     open_only: bool = Query(default=False),
+    closed_only: bool = Query(default=False),
+    diet: Annotated[
+        DietLiteral | None,
+        Query(
+            description="Browse-only diet filter; never updates profile or relaxes allergens.",
+        ),
+    ] = None,
     limit: int = Query(default=20, ge=1, le=120),
 ) -> RestaurantSearchResponse:
     """Search restaurants and matching safe dishes using the user's safety profile."""
@@ -47,5 +55,7 @@ async def list_restaurants(
         veg_only=veg_only,
         jain_only=jain_only,
         open_only=open_only,
+        closed_only=closed_only,
+        diet_filter=diet,
         limit=limit,
     )
