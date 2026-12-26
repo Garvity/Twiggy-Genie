@@ -40,7 +40,7 @@ from app.services.profile_service import (
     require_complete_profile,
     require_restaurant_in_user_city,
 )
-from app.services.simulator import advance_order_if_needed, can_cancel
+from app.services.simulator import advance_order_if_needed, advance_orders_batch, can_cancel
 
 
 def _raise_code(code: ErrorCode, message: str, details: dict | None = None) -> None:
@@ -307,10 +307,10 @@ async def list_orders(
     )
     rest_names = {r.id: r.name for r in rests}
 
-    results: list[OrderOut] = []
-    for order in orders:
-        await advance_order_if_needed(session, order)
-        results.append(_to_order_out(order, rest_names.get(order.restaurant_id)))
+    await advance_orders_batch(session, orders)
+    results: list[OrderOut] = [
+        _to_order_out(order, rest_names.get(order.restaurant_id)) for order in orders
+    ]
     return results
 
 
