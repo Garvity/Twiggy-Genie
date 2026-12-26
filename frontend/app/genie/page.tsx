@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useIsMutating, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowUp,
@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  CloudSun,
   Loader2,
   MapPin,
   Mic,
@@ -241,6 +242,14 @@ function GenieContent() {
   const { profile } = useAuth();
   const queryClient = useQueryClient();
   const { data: cart } = useCart();
+  const contextQuery = useQuery({
+    queryKey: ["chat-context", profile?.address ?? "", profile?.city ?? ""],
+    queryFn: () => api.getChatContext(),
+    enabled: Boolean(profile),
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+  const chatContext = contextQuery.data;
   const addToCart = useAddToCart();
   const removeFromCart = useRemoveFromCart();
   const globalCartBusy = useIsMutating({ mutationKey: ["cart-mutate"] }) > 0;
@@ -1284,6 +1293,22 @@ function GenieContent() {
               <Sparkles className="w-3 h-3" />
               Live MCP · 8 tools
             </span>
+            {chatContext && (
+              <span
+                className="hidden xl:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface-lowest text-on-surface-variant border border-outline-variant text-[11px] font-medium"
+                title={
+                  chatContext.weather
+                    ? `${chatContext.weather.condition_text} near ${chatContext.weather.location_name}`
+                    : chatContext.meal_hint
+                }
+              >
+                <CloudSun className="w-3 h-3 text-primary" />
+                {chatContext.meal_label}
+                {chatContext.weather
+                  ? ` · ${Math.round(chatContext.weather.temp_c)}°C ${chatContext.weather.condition_text}`
+                  : ""}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -1358,6 +1383,17 @@ function GenieContent() {
                   , and always pauses for your confirmation before placing an order.
                 </p>
               </div>
+              {chatContext && (
+                <div className="flex flex-wrap justify-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-low border border-outline-variant text-[12px] font-medium text-on-surface-variant">
+                    <CloudSun className="w-3.5 h-3.5 text-primary" />
+                    {chatContext.meal_label} ({chatContext.local_time})
+                    {chatContext.weather
+                      ? ` · ${Math.round(chatContext.weather.temp_c)}°C, ${chatContext.weather.condition_text}`
+                      : ""}
+                  </span>
+                </div>
+              )}
               <div className="flex flex-wrap justify-center gap-2">
                 {QUICK_PROMPTS.map((prompt) => (
                   <button
