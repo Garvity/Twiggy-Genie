@@ -26,7 +26,11 @@ def _normalize_async_url(url: str) -> str:
 engine: AsyncEngine = create_async_engine(
     _normalize_async_url(settings.database_url),
     echo=False,
-    pool_pre_ping=True,
+    # Avoid extra remote SELECT 1 pre-ping round-trip (~800ms on pooled Supabase).
+    pool_pre_ping=False,
+    pool_recycle=240,
+    pool_size=10,
+    max_overflow=10,
     # Required for Supabase transaction pooler (PgBouncer / Supavisor).
     connect_args={"statement_cache_size": 0},
 )
