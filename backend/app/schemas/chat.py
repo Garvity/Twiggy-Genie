@@ -12,8 +12,11 @@ class ChatRequest(BaseModel):
 
     thread_id: str | None = Field(default=None, min_length=1, max_length=128)
     message: str | None = Field(default=None, max_length=4000)
+    request_id: str | None = Field(default=None, min_length=1, max_length=128)
     approve: bool | None = None
     ack_high_value: bool | None = None
+    pending_action: Literal["place_order", "clear_cart"] | None = None
+    action_id: str | None = Field(default=None, min_length=1, max_length=128)
 
     @model_validator(mode="after")
     def _validate_message_or_approve(self) -> ChatRequest:
@@ -21,8 +24,29 @@ class ChatRequest(BaseModel):
         if not has_message and self.approve is None:
             raise ValueError("Provide either 'message' or 'approve'.")
         if self.approve is not None and not self.thread_id:
-            raise ValueError("'thread_id' is required when approving or rejecting an order.")
+            raise ValueError("'thread_id' is required when approving or rejecting an action.")
+        if self.pending_action == "clear_cart" and self.approve is not None and not self.action_id:
+            raise ValueError("'action_id' is required when confirming or declining clear_cart.")
         return self
+
+
+class SuggestionMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=1500)
+
+
+class ChatSuggestionsRequest(BaseModel):
+    """Generate 2-4 contextual follow-up chips for the latest assistant reply."""
+
+    messages: list[SuggestionMessage] = Field(default_factory=list, max_length=12)
+    has_cart_items: bool = False
+    restaurant_name: str | None = Field(default=None, max_length=120)
+    response_language: Literal["en", "hinglish"] | None = None
+
+
+class ChatSuggestionsOut(BaseModel):
+    suggestions: list[str]
+    source: Literal["ai", "fallback"]
 
 
 class ChatFeedbackRequest(BaseModel):

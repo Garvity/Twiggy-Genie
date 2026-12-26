@@ -443,8 +443,22 @@ export interface CancelOrderOut {
 export interface ChatRequest {
   thread_id?: string;
   message?: string;
+  request_id?: string;
   approve?: boolean;
   ack_high_value?: boolean;
+  pending_action?: "place_order" | "clear_cart";
+  action_id?: string;
+}
+
+export interface ChatSuggestionsRequest {
+  messages: Array<{ role: "user" | "assistant"; content: string }>;
+  has_cart_items: boolean;
+  restaurant_name?: string | null;
+}
+
+export interface ChatSuggestionsOut {
+  suggestions: string[];
+  source: "ai" | "fallback";
 }
 
 export type ChatEventName =
@@ -483,6 +497,7 @@ export interface ChatPreviewEventData {
   payload?: {
     type?: string;
     tool?: string;
+    action_id?: string;
     args?: Record<string, unknown>;
     message?: string;
   };

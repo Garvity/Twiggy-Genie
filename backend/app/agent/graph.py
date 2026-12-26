@@ -78,8 +78,10 @@ def build_agent_graph(
     tools: Sequence[BaseTool],
     system_prompt: str,
     checkpointer: Any,
+    user_id: str | None = None,
+    request_id: str | None = None,
 ) -> Any:
-    """Compile the LangGraph ordering graph with an explicit interrupt gate before place_order."""
+    """Compile LangGraph ordering graph with interrupt gates on place_order and clear_cart."""
     tool_map = {t.name: t for t in tools}
     bound_model = (
         model.bind_tools(list(tools))
@@ -108,16 +110,23 @@ def build_agent_graph(
                     {
                         "type": "order_approval",
                         "tool": name,
+                        "action_id": call_id,
                         "args": args,
                         "message": "Confirm placing this order?",
                     }
                 )
-                approved = (
-                    bool(decision.get("approved"))
-                    if isinstance(decision, dict)
-                    else str(decision).strip().lower()
-                    in ("yes", "y", "approve", "approved", "true")
-                )
+                if isinstance(decision, dict):
+                    action_ok = decision.get("action") in (None, "place_order")
+                    id_ok = decision.get("action_id") in (None, call_id)
+                    approved = bool(decision.get("approved")) and action_ok and id_ok
+                else:
+                    approved = str(decision).strip().lower() in (
+                        "yes",
+                        "y",
+                        "approve",
+                        "approved",
+                        "true",
+                    )
                 if not approved:
                     outputs.append(
                         ToolMessage(
@@ -136,6 +145,43 @@ def build_agent_graph(
                     continue
                 if isinstance(decision, dict) and decision.get("ack_high_value") is not None:
                     args["ack_high_value"] = bool(decision["ack_high_value"])
+                if not args.get("idempotency_key") and user_id and request_id:
+                    args["idempotency_key"] = f"{user_id}:{request_id}:{call_id}"
+
+            if name == "clear_cart":
+                # Strictly scoped confirmation gate: unrelated messages or mismatched action_id
+                # MUST NEVER accidentally clear the cart.
+                decision = interrupt(
+                    {
+                        "type": "clear_cart_approval",
+                        "tool": name,
+                        "action_id": call_id,
+                        "args": args,
+                        "message": "Clear all items from your cart?",
+                    }
+                )
+                approved = (
+                    isinstance(decision, dict)
+                    and decision.get("approved") is True
+                    and decision.get("action") == "clear_cart"
+                    and decision.get("action_id") == call_id
+                )
+                if not approved:
+                    outputs.append(
+                        ToolMessage(
+                            content=json.dumps(
+                                {
+                                    "error": {
+                                        "code": "USER_DECLINED",
+                                        "message": "User declined clearing the cart.",
+                                    }
+                                }
+                            ),
+                            tool_call_id=call_id,
+                            name=name,
+                        )
+                    )
+                    continue
 
             tool = tool_map.get(name)
             if tool is None:
@@ -192,8 +238,11 @@ async def stream_chat_turn(
     bearer_token: str,
     thread_id: str,
     message: str | None = None,
+    request_id: str | None = None,
     approve: bool | None = None,
     ack_high_value: bool | None = None,
+    pending_action: str | None = None,
+    action_id: str | None = None,
     model: Any | None = None,
     tools: Sequence[BaseTool] | None = None,
     checkpointer: Any | None = None,
@@ -268,9 +317,21 @@ async def stream_chat_turn(
         resume_payload: dict[str, Any] = {"approved": approve}
         if ack_high_value is not None:
             resume_payload["ack_high_value"] = ack_high_value
+        if pending_action is not None:
+            resume_payload["action"] = pending_action
+        if action_id is not None:
+            resume_payload["action_id"] = action_id
         graph_input: Any = Command(resume=resume_payload)
     else:
         graph_input = {"messages": [HumanMessage(content=message or "")]}
+
+    async def _has_pending_interrupt(compiled: Any) -> bool:
+        try:
+            snapshot = await compiled.aget_state(config)
+            tasks = getattr(snapshot, "tasks", None) or ()
+            return any(bool(getattr(task, "interrupts", None)) for task in tasks)
+        except Exception:
+            return False
 
     async def _run_with_checkpointer(cp: Any) -> AsyncIterator[str]:
         compiled = build_agent_graph(
@@ -278,7 +339,25 @@ async def stream_chat_turn(
             tools=mcp_tools,
             system_prompt=system_prompt,
             checkpointer=cp,
+            user_id=str(user.id),
+            request_id=request_id,
         )
+        # If the user sends a new unrelated message while a confirmation interrupt is still
+        # pending, explicitly cancel that pending action FIRST so it can never fire later.
+        if approve is None and await _has_pending_interrupt(compiled):
+            try:
+                await compiled.ainvoke(
+                    Command(
+                        resume={
+                            "approved": False,
+                            "reason": "superseded_by_new_message",
+                        }
+                    ),
+                    config=config,
+                )
+            except Exception:
+                logger.warning("Failed to clear pending interrupt for thread_id=%s", thread_id)
+
         assistant_texts: list[str] = []
         interrupted = False
 

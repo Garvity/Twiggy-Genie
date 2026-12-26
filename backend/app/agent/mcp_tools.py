@@ -1,4 +1,4 @@
-"""Real Streamable HTTP MCP client converting the 8 Twiggy /mcp tools into LangChain tools."""
+"""Real Streamable HTTP MCP client converting the Twiggy /mcp tools into LangChain tools."""
 
 from __future__ import annotations
 
@@ -111,7 +111,7 @@ def build_mcp_tools(
     *,
     mcp_url: str | None = None,
 ) -> list[StructuredTool]:
-    """Bind the exact 8 Twiggy /mcp tools as LangChain StructuredTools for one user turn."""
+    """Bind the Twiggy /mcp tools as LangChain StructuredTools for one user turn."""
     target_url = (mcp_url or settings.effective_mcp_url).rstrip("/")
 
     def _make_coro(tool_name: str) -> Any:
@@ -154,6 +154,14 @@ def build_mcp_tools(
             coroutine=_make_coro("view_cart"),
             name="view_cart",
             description="Show the user's active cart lines, INR totals, ETA, and warnings.",
+            args_schema=_EmptyArgs,
+        ),
+        StructuredTool.from_function(
+            coroutine=_make_coro("clear_cart"),
+            name="clear_cart",
+            description=(
+                "Empty the user's active cart completely. Requires explicit user confirmation."
+            ),
             args_schema=_EmptyArgs,
         ),
         StructuredTool.from_function(

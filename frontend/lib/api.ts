@@ -9,6 +9,8 @@ import type {
   ChatContextOut,
   ChatFeedbackOut,
   ChatFeedbackRequest,
+  ChatSuggestionsOut,
+  ChatSuggestionsRequest,
   DishLookupItem,
   EvalTokenRequest,
   EvalTokenResponse,
@@ -180,6 +182,13 @@ export const api = {
 
   getChatContext() {
     return requestJson<ChatContextOut>("/api/chat/context");
+  },
+
+  getChatSuggestions(payload: ChatSuggestionsRequest) {
+    return requestJson<ChatSuggestionsOut>("/api/chat/suggestions", {
+      method: "POST",
+      body: payload,
+    });
   },
 
   startGroupOrder() {
