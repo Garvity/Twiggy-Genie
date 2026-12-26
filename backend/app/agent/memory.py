@@ -16,6 +16,7 @@ import logging
 import os
 import tempfile
 import threading
+import time
 from typing import Any
 
 from app.agent.llm import (
@@ -26,6 +27,7 @@ from app.agent.llm import (
 )
 from app.agent.mem0_pg_history import PostgresHistoryManager
 from app.core.config import Settings, settings
+from app.core.telemetry import record_llm_usage, start_span
 
 logger = logging.getLogger(__name__)
 
@@ -83,21 +85,43 @@ class _FallbackMem0LLM:
         with self._lock:
             original_model = self._inner.config.model
             try:
-                for model in models:
-                    try:
-                        self._inner.config.model = model
-                        response = self._inner.generate_response(*args, **kwargs)
-                        if self._preferred_model != model:
-                            logger.info("Mem0 extraction using model=%s", model)
-                            self._preferred_model = model
-                        return response
-                    except Exception as exc:
-                        last_exc = exc
-                        logger.warning(
-                            "Mem0 extraction failed for model=%s (%s); trying next provider.",
-                            model,
-                            type(exc).__name__,
-                        )
+                for attempt, model in enumerate(models, start=1):
+                    started = time.perf_counter()
+                    with start_span(
+                        "mem0.llm_extract",
+                        **{"gen_ai.request.model": model, "llm.attempt": attempt},
+                    ) as span:
+                        try:
+                            self._inner.config.model = model
+                            response = self._inner.generate_response(*args, **kwargs)
+                            duration_ms = (time.perf_counter() - started) * 1000.0
+                            record_llm_usage(
+                                span=span,
+                                model=model,
+                                purpose="mem0_extract",
+                                duration_ms=duration_ms,
+                                status="ok",
+                            )
+                            if self._preferred_model != model:
+                                logger.info("Mem0 extraction using model=%s", model)
+                                self._preferred_model = model
+                            return response
+                        except Exception as exc:
+                            last_exc = exc
+                            duration_ms = (time.perf_counter() - started) * 1000.0
+                            record_llm_usage(
+                                span=span,
+                                model=model,
+                                purpose="mem0_extract",
+                                duration_ms=duration_ms,
+                                status="error",
+                                error_type=type(exc).__name__,
+                            )
+                            logger.warning(
+                                "Mem0 extraction failed for model=%s (%s); trying next provider.",
+                                model,
+                                type(exc).__name__,
+                            )
             finally:
                 self._inner.config.model = original_model
 

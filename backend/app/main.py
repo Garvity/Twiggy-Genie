@@ -18,10 +18,21 @@ from app.api.routes import (
     restaurants,
 )
 from app.core.config import settings
-from app.core.db import dispose_db
+from app.core.db import dispose_db, engine
 from app.core.errors import register_exception_handlers
 from app.core.limiter import limiter
+from app.core.telemetry import (
+    RequestObservabilityMiddleware,
+    configure_telemetry,
+    instrument_fastapi_app,
+    instrument_sqlalchemy_engine,
+    shutdown_telemetry,
+    start_span,
+)
 from app.mcp_server.server import create_mcp_asgi_app, mcp_server
+
+configure_telemetry()
+instrument_sqlalchemy_engine(engine)
 
 mcp_asgi_app = create_mcp_asgi_app()
 
@@ -29,9 +40,12 @@ mcp_asgi_app = create_mcp_asgi_app()
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Manage DB pool shutdown and the MCP Streamable HTTP session manager lifecycle."""
-    async with mcp_server.session_manager.run():
-        yield
-    await dispose_db()
+    with start_span("app.startup", service="twiggy-genie-backend", env=settings.app_env):
+        async with mcp_server.session_manager.run():
+            yield
+    with start_span("app.shutdown", service="twiggy-genie-backend", env=settings.app_env):
+        await dispose_db()
+    shutdown_telemetry()
 
 
 def create_app() -> FastAPI:
@@ -50,7 +64,9 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Request-Id", "traceparent"],
     )
+    application.add_middleware(RequestObservabilityMiddleware, async_engine=engine)
     register_exception_handlers(application)
 
     application.include_router(health.router)
@@ -72,6 +88,7 @@ def create_app() -> FastAPI:
 
     # Mount Streamable HTTP MCP sub-app last so all REST routes take precedence.
     application.mount("/", mcp_asgi_app)
+    instrument_fastapi_app(application)
     return application
 
 

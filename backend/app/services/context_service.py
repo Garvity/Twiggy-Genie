@@ -9,6 +9,7 @@ gracefully without ever breaking chat or leaking the API key.
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
@@ -18,6 +19,7 @@ import httpx
 
 from app.core.config import Settings, settings
 from app.core.redis import cache_get_json, cache_set_json
+from app.core.telemetry import record_external_call_metric, start_span
 from app.models import User
 from app.schemas.chat import ChatContextOut, WeatherContextOut
 
@@ -276,76 +278,107 @@ async def fetch_weather_for_user(
     if isinstance(cached, dict):
         parsed = WeatherSnapshot.from_cache_dict(cached)
         if parsed is not None:
+            record_external_call_metric(
+                service="weatherapi",
+                operation="current",
+                status="cache_hit",
+                duration_ms=0.0,
+            )
             return parsed, None
 
     url = f"{cfg.weather_api_base_url.rstrip('/')}/current.json"
     params = {"key": api_key, "q": query_q, "aqi": "no"}
+    started = time.perf_counter()
 
-    try:
-        if http_client is not None:
-            resp = await http_client.get(
-                url,
-                params=params,
-                timeout=cfg.weather_timeout_seconds,
-            )
-        else:
-            async with httpx.AsyncClient() as owned_client:
-                resp = await owned_client.get(
+    with start_span("external.weatherapi.current", service="weatherapi") as span:
+        try:
+            if http_client is not None:
+                resp = await http_client.get(
                     url,
                     params=params,
                     timeout=cfg.weather_timeout_seconds,
                 )
-        resp.raise_for_status()
-        payload = resp.json()
-        current = payload.get("current") if isinstance(payload, dict) else None
-        location = payload.get("location") if isinstance(payload, dict) else None
-        if not isinstance(current, dict):
+            else:
+                async with httpx.AsyncClient() as owned_client:
+                    resp = await owned_client.get(
+                        url,
+                        params=params,
+                        timeout=cfg.weather_timeout_seconds,
+                    )
+            span.set_attribute("http.response.status_code", resp.status_code)
+            resp.raise_for_status()
+            payload = resp.json()
+            current = payload.get("current") if isinstance(payload, dict) else None
+            location = payload.get("location") if isinstance(payload, dict) else None
+            if not isinstance(current, dict):
+                record_external_call_metric(
+                    service="weatherapi",
+                    operation="current",
+                    status="invalid_response",
+                    duration_ms=(time.perf_counter() - started) * 1000.0,
+                )
+                return None, "unavailable"
+
+            raw_condition = current.get("condition")
+            condition: dict[str, Any] = raw_condition if isinstance(raw_condition, dict) else {}
+            temp_c = float(current["temp_c"])
+            feelslike_c = float(current.get("feelslike_c", temp_c))
+            precip_mm = float(current.get("precip_mm", 0.0))
+            humidity = int(current.get("humidity", 0))
+            condition_text = str(condition.get("text") or "Clear").strip()
+            condition_code = int(condition.get("code", 0) or 0)
+            location_name = (
+                str(location.get("name") or "").strip()
+                if isinstance(location, dict)
+                else ""
+            ) or (user.city or "")
+
+            category, food_hint = classify_weather(
+                temp_c=temp_c,
+                condition_text=condition_text,
+                condition_code=condition_code,
+                precip_mm=precip_mm,
+                humidity=humidity,
+            )
+            snapshot = WeatherSnapshot(
+                temp_c=temp_c,
+                feelslike_c=feelslike_c,
+                condition_text=condition_text,
+                precip_mm=precip_mm,
+                humidity=humidity,
+                category=category,
+                location_name=location_name,
+                food_hint=food_hint,
+            )
+            await cache_set_json(
+                cache_key,
+                snapshot.to_cache_dict(),
+                ttl_seconds=cfg.weather_cache_ttl_seconds,
+            )
+            duration_ms = (time.perf_counter() - started) * 1000.0
+            span.set_attribute("weather.category", category)
+            record_external_call_metric(
+                service="weatherapi",
+                operation="current",
+                status="ok",
+                duration_ms=duration_ms,
+            )
+            return snapshot, None
+        except Exception as exc:
+            duration_ms = (time.perf_counter() - started) * 1000.0
+            span.set_attribute("error.type", type(exc).__name__)
+            record_external_call_metric(
+                service="weatherapi",
+                operation="current",
+                status="error",
+                duration_ms=duration_ms,
+            )
+            # Never log params/URL because params contains the WeatherAPI key.
+            logger.warning(
+                "WeatherAPI lookup failed (%s); continuing without weather.",
+                type(exc).__name__,
+            )
             return None, "unavailable"
-
-        raw_condition = current.get("condition")
-        condition: dict[str, Any] = raw_condition if isinstance(raw_condition, dict) else {}
-        temp_c = float(current["temp_c"])
-        feelslike_c = float(current.get("feelslike_c", temp_c))
-        precip_mm = float(current.get("precip_mm", 0.0))
-        humidity = int(current.get("humidity", 0))
-        condition_text = str(condition.get("text") or "Clear").strip()
-        condition_code = int(condition.get("code", 0) or 0)
-        location_name = (
-            str(location.get("name") or "").strip()
-            if isinstance(location, dict)
-            else ""
-        ) or (user.city or "")
-
-        category, food_hint = classify_weather(
-            temp_c=temp_c,
-            condition_text=condition_text,
-            condition_code=condition_code,
-            precip_mm=precip_mm,
-            humidity=humidity,
-        )
-        snapshot = WeatherSnapshot(
-            temp_c=temp_c,
-            feelslike_c=feelslike_c,
-            condition_text=condition_text,
-            precip_mm=precip_mm,
-            humidity=humidity,
-            category=category,
-            location_name=location_name,
-            food_hint=food_hint,
-        )
-        await cache_set_json(
-            cache_key,
-            snapshot.to_cache_dict(),
-            ttl_seconds=cfg.weather_cache_ttl_seconds,
-        )
-        return snapshot, None
-    except Exception as exc:
-        # Never log params/URL because params contains the WeatherAPI key.
-        logger.warning(
-            "WeatherAPI lookup failed (%s); continuing without weather.",
-            type(exc).__name__,
-        )
-        return None, "unavailable"
 
 
 async def build_food_context(

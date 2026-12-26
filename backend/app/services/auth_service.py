@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.core.firebase import verify_firebase_id_token
 from app.core.security import create_access_token, decode_access_token
+from app.core.telemetry import set_request_user_context, start_span
 from app.guardrails import ErrorCode, status_for_code
 from app.models import User
 from app.services.profile_service import require_complete_profile
@@ -85,20 +86,26 @@ async def exchange_firebase_token(
     await session.refresh(user)
 
     token = create_access_token(user.id, kind="user")
+    set_request_user_context(user.id, token_kind="user")
     return token, user, is_new_user
 
 
 def create_user_mcp_token(user: User) -> tuple[str, datetime, int]:
     """Mint a user-linked MCP token after verifying registration and profile completion."""
-    if not user.firebase_uid and not user.email:
-        raise AppError(
-            ErrorCode.FORBIDDEN,
-            "MCP tokens can only be generated for registered accounts.",
-            status_code=status_for_code(ErrorCode.FORBIDDEN),
-        )
-    require_complete_profile(user)
-    token = create_access_token(user.id, kind="mcp")
-    payload = decode_access_token(token)
-    expires_at = datetime.fromtimestamp(payload.exp, tz=UTC)
-    expires_in_seconds = max(0, payload.exp - payload.iat)
-    return token, expires_at, expires_in_seconds
+    with start_span("auth.mint_mcp_token", **{"user.id": str(user.id)}) as span:
+        if not user.firebase_uid and not user.email:
+            span.set_attribute("auth.outcome", "forbidden_unregistered")
+            raise AppError(
+                ErrorCode.FORBIDDEN,
+                "MCP tokens can only be generated for registered accounts.",
+                status_code=status_for_code(ErrorCode.FORBIDDEN),
+            )
+        require_complete_profile(user)
+        token = create_access_token(user.id, kind="mcp")
+        payload = decode_access_token(token)
+        expires_at = datetime.fromtimestamp(payload.exp, tz=UTC)
+        expires_in_seconds = max(0, payload.exp - payload.iat)
+        span.set_attribute("auth.outcome", "issued")
+        span.set_attribute("auth.token_kind", "mcp")
+        span.set_attribute("auth.ttl_seconds", expires_in_seconds)
+        return token, expires_at, expires_in_seconds

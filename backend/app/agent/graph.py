@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import time
 from collections.abc import AsyncIterator, Sequence
 from typing import Annotated, Any, TypedDict
 
@@ -23,6 +24,12 @@ from app.agent.memory import recall as mem0_recall
 from app.agent.memory import remember as mem0_remember
 from app.agent.prompts import build_system_message
 from app.core.config import settings
+from app.core.telemetry import (
+    extract_model_name,
+    extract_token_usage,
+    record_llm_usage,
+    start_span,
+)
 from app.guardrails import (
     detect_response_language,
     get_off_topic_refusal,
@@ -99,6 +106,7 @@ def build_agent_graph(
     checkpointer: Any,
     user_id: str | None = None,
     request_id: str | None = None,
+    run_stats: dict[str, Any] | None = None,
 ) -> Any:
     """Compile LangGraph ordering graph with interrupt gates on place_order and clear_cart."""
     tool_map = {t.name: t for t in tools}
@@ -107,11 +115,68 @@ def build_agent_graph(
         if tools and hasattr(model, "bind_tools")
         else model
     )
+    stats = run_stats if run_stats is not None else {}
 
     async def agent_node(state: AgentState) -> dict[str, list[BaseMessage]]:
+        iteration = int(stats.get("iterations", 0)) + 1
+        stats["iterations"] = iteration
         prompt_messages = [SystemMessage(content=system_prompt), *state["messages"]]
-        response = await bound_model.ainvoke(prompt_messages)
-        return {"messages": [response]}
+        started = time.perf_counter()
+        with start_span(
+            "agent.llm_call",
+            **{
+                "agent.iteration": iteration,
+                "user.id": user_id,
+                "agent.message_count": len(prompt_messages),
+            },
+        ) as span:
+            try:
+                response = await bound_model.ainvoke(prompt_messages)
+            except Exception as exc:
+                duration_ms = (time.perf_counter() - started) * 1000.0
+                record_llm_usage(
+                    span=span,
+                    model=str(getattr(bound_model, "model_name", "unknown")),
+                    purpose="agent_chat",
+                    duration_ms=duration_ms,
+                    status="error",
+                    user_id=user_id,
+                    error_type=type(exc).__name__,
+                )
+                raise
+
+            duration_ms = (time.perf_counter() - started) * 1000.0
+            in_tok, out_tok, tot_tok = extract_token_usage(response)
+            model_name = extract_model_name(
+                response,
+                fallback=str(getattr(bound_model, "model_name", "unknown")),
+            )
+            cost = record_llm_usage(
+                span=span,
+                model=model_name,
+                purpose="agent_chat",
+                duration_ms=duration_ms,
+                status="ok",
+                input_tokens=in_tok,
+                output_tokens=out_tok,
+                total_tokens=tot_tok,
+                user_id=user_id,
+            )
+            if in_tok is not None:
+                stats["input_tokens"] = int(stats.get("input_tokens", 0)) + in_tok
+            if out_tok is not None:
+                stats["output_tokens"] = int(stats.get("output_tokens", 0)) + out_tok
+            if tot_tok is not None:
+                stats["total_tokens"] = int(stats.get("total_tokens", 0)) + tot_tok
+            if cost.cost_available and cost.total_cost_usd is not None:
+                stats["cost_usd"] = float(stats.get("cost_usd", 0.0)) + cost.total_cost_usd
+                stats["cost_available"] = True
+            else:
+                stats["cost_unpriced_calls"] = int(stats.get("cost_unpriced_calls", 0)) + 1
+            tc_list = getattr(response, "tool_calls", None) or []
+            if tc_list:
+                span.set_attribute("agent.tool_calls_requested", len(tc_list))
+            return {"messages": [response]}
 
     async def tools_node(state: AgentState) -> dict[str, list[BaseMessage]]:
         last = state["messages"][-1]
@@ -126,27 +191,32 @@ def build_agent_graph(
 
             if name == "place_order":
                 # Hard code-level human-in-the-loop gate before any destructive order placement.
-                decision = interrupt(
-                    {
-                        "type": "order_approval",
-                        "tool": name,
-                        "action_id": expected_action_id,
-                        "args": args,
-                        "message": "Confirm placing this order?",
-                    }
-                )
-                if isinstance(decision, dict):
-                    action_ok = decision.get("action") in (None, "place_order")
-                    id_ok = decision.get("action_id") in (None, expected_action_id)
-                    approved = bool(decision.get("approved")) and action_ok and id_ok
-                else:
-                    approved = str(decision).strip().lower() in (
-                        "yes",
-                        "y",
-                        "approve",
-                        "approved",
-                        "true",
+                with start_span(
+                    "agent.approval_gate",
+                    **{"mcp.tool.name": name, "user.id": user_id},
+                ) as gate_span:
+                    decision = interrupt(
+                        {
+                            "type": "order_approval",
+                            "tool": name,
+                            "action_id": expected_action_id,
+                            "args": args,
+                            "message": "Confirm placing this order?",
+                        }
                     )
+                    if isinstance(decision, dict):
+                        action_ok = decision.get("action") in (None, "place_order")
+                        id_ok = decision.get("action_id") in (None, expected_action_id)
+                        approved = bool(decision.get("approved")) and action_ok and id_ok
+                    else:
+                        approved = str(decision).strip().lower() in (
+                            "yes",
+                            "y",
+                            "approve",
+                            "approved",
+                            "true",
+                        )
+                    gate_span.set_attribute("approval.approved", approved)
                 if not approved:
                     outputs.append(
                         ToolMessage(
@@ -171,21 +241,26 @@ def build_agent_graph(
             if name == "clear_cart":
                 # Strictly scoped confirmation gate: unrelated messages or mismatched action_id
                 # MUST NEVER accidentally clear the cart.
-                decision = interrupt(
-                    {
-                        "type": "clear_cart_approval",
-                        "tool": name,
-                        "action_id": expected_action_id,
-                        "args": args,
-                        "message": "Clear all items from your cart?",
-                    }
-                )
-                approved = (
-                    isinstance(decision, dict)
-                    and decision.get("approved") is True
-                    and decision.get("action") == "clear_cart"
-                    and decision.get("action_id") == expected_action_id
-                )
+                with start_span(
+                    "agent.approval_gate",
+                    **{"mcp.tool.name": name, "user.id": user_id},
+                ) as gate_span:
+                    decision = interrupt(
+                        {
+                            "type": "clear_cart_approval",
+                            "tool": name,
+                            "action_id": expected_action_id,
+                            "args": args,
+                            "message": "Clear all items from your cart?",
+                        }
+                    )
+                    approved = (
+                        isinstance(decision, dict)
+                        and decision.get("approved") is True
+                        and decision.get("action") == "clear_cart"
+                        and decision.get("action_id") == expected_action_id
+                    )
+                    gate_span.set_attribute("approval.approved", approved)
                 if not approved:
                     outputs.append(
                         ToolMessage(
@@ -301,23 +376,30 @@ async def stream_chat_turn(
     query_for_memory = message or ""
     memories: list[str] = []
     if query_for_memory:
-        try:
-            memories = await asyncio.wait_for(
-                recall_fn(str(user.id), query_for_memory),
-                timeout=10.0,
-            )
-        except Exception:
-            logger.exception("memory recall timed out or failed for user_id=%s", user.id)
-            memories = []
+        with start_span("agent.memory_recall", **{"user.id": str(user.id)}) as mem_span:
+            try:
+                memories = await asyncio.wait_for(
+                    recall_fn(str(user.id), query_for_memory),
+                    timeout=10.0,
+                )
+                mem_span.set_attribute("memory.recalled_count", len(memories))
+            except Exception:
+                mem_span.set_attribute("memory.status", "error")
+                logger.exception("memory recall timed out or failed for user_id=%s", user.id)
+                memories = []
 
     context_lines: list[str] = []
     if approve is None:
-        try:
-            food_context = await asyncio.wait_for(context_fn(user), timeout=5.0)
-            context_lines = food_context.summary_lines()
-        except Exception:
-            logger.warning("food context lookup failed for user_id=%s", user.id)
-            context_lines = []
+        with start_span("agent.food_context", **{"user.id": str(user.id)}) as ctx_span:
+            try:
+                food_context = await asyncio.wait_for(context_fn(user), timeout=5.0)
+                context_lines = food_context.summary_lines()
+                ctx_span.set_attribute("context.meal_period", food_context.meal_period)
+                ctx_span.set_attribute("context.has_weather", food_context.weather is not None)
+            except Exception:
+                ctx_span.set_attribute("context.status", "error")
+                logger.warning("food context lookup failed for user_id=%s", user.id)
+                context_lines = []
 
     system_prompt = build_system_message(
         diet=user.diet,
@@ -354,90 +436,140 @@ async def stream_chat_turn(
             return False
 
     async def _run_with_checkpointer(cp: Any) -> AsyncIterator[str]:
-        compiled = build_agent_graph(
-            model=chat_model,
-            tools=mcp_tools,
-            system_prompt=system_prompt,
-            checkpointer=cp,
-            user_id=str(user.id),
-            request_id=request_id,
-        )
-        # If the user sends a new unrelated message while a confirmation interrupt is still
-        # pending, explicitly cancel that pending action FIRST so it can never fire later.
-        if approve is None and await _has_pending_interrupt(compiled):
-            try:
-                await compiled.ainvoke(
-                    Command(
-                        resume={
-                            "approved": False,
-                            "reason": "superseded_by_new_message",
-                        }
-                    ),
-                    config=config,
-                )
-            except Exception:
-                logger.warning("Failed to clear pending interrupt for thread_id=%s", thread_id)
-
-        assistant_texts: list[str] = []
-        interrupted = False
-
-        async for chunk in compiled.astream(graph_input, config=config, stream_mode="updates"):
-            if "__interrupt__" in chunk:
-                interrupted = True
-                for intr in chunk["__interrupt__"]:
-                    val = getattr(intr, "value", intr)
-                    yield format_sse(
-                        "preview",
-                        {"thread_id": thread_id, "approval_required": True, "payload": val},
+        run_stats: dict[str, Any] = {
+            "iterations": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "total_tokens": 0,
+            "cost_usd": 0.0,
+            "cost_available": False,
+            "cost_unpriced_calls": 0,
+        }
+        run_started = time.perf_counter()
+        with start_span(
+            "agent.run",
+            **{
+                "user.id": str(user.id),
+                "agent.thread_id": thread_id,
+                "agent.is_resume": approve is not None,
+                "agent.pending_action": pending_action,
+            },
+        ) as run_span:
+            compiled = build_agent_graph(
+                model=chat_model,
+                tools=mcp_tools,
+                system_prompt=system_prompt,
+                checkpointer=cp,
+                user_id=str(user.id),
+                request_id=request_id,
+                run_stats=run_stats,
+            )
+            # If the user sends a new unrelated message while a confirmation interrupt is still
+            # pending, explicitly cancel that pending action FIRST so it can never fire later.
+            if approve is None and await _has_pending_interrupt(compiled):
+                try:
+                    await compiled.ainvoke(
+                        Command(
+                            resume={
+                                "approved": False,
+                                "reason": "superseded_by_new_message",
+                            }
+                        ),
+                        config=config,
                     )
-                continue
+                except Exception:
+                    logger.warning("Failed to clear pending interrupt for thread_id=%s", thread_id)
 
-            if "agent" in chunk:
-                for msg in chunk["agent"].get("messages", []):
-                    for tc in getattr(msg, "tool_calls", None) or []:
+            assistant_texts: list[str] = []
+            interrupted = False
+
+            async for chunk in compiled.astream(graph_input, config=config, stream_mode="updates"):
+                if "__interrupt__" in chunk:
+                    interrupted = True
+                    run_span.set_attribute("agent.interrupted", True)
+                    for intr in chunk["__interrupt__"]:
+                        val = getattr(intr, "value", intr)
                         yield format_sse(
-                            "tool_call",
-                            {"id": tc["id"], "name": tc["name"], "args": tc.get("args", {})},
+                            "preview",
+                            {"thread_id": thread_id, "approval_required": True, "payload": val},
                         )
-                    text = _extract_message_text(getattr(msg, "content", ""))
-                    if text.strip():
-                        assistant_texts.append(text)
-                        yield format_sse("text", {"delta": text})
+                    continue
 
-            if "tools" in chunk:
-                for msg in chunk["tools"].get("messages", []):
-                    raw = msg.content if isinstance(msg.content, str) else json.dumps(msg.content)
-                    try:
-                        parsed = json.loads(raw)
-                    except json.JSONDecodeError:
-                        parsed = {"raw": raw}
-                    yield format_sse(
-                        "tool_result",
-                        {"id": msg.tool_call_id, "name": msg.name, "result": parsed},
+                if "agent" in chunk:
+                    for msg in chunk["agent"].get("messages", []):
+                        for tc in getattr(msg, "tool_calls", None) or []:
+                            yield format_sse(
+                                "tool_call",
+                                {"id": tc["id"], "name": tc["name"], "args": tc.get("args", {})},
+                            )
+                        text = _extract_message_text(getattr(msg, "content", ""))
+                        if text.strip():
+                            assistant_texts.append(text)
+                            yield format_sse("text", {"delta": text})
+
+                if "tools" in chunk:
+                    for msg in chunk["tools"].get("messages", []):
+                        raw = (
+                            msg.content
+                            if isinstance(msg.content, str)
+                            else json.dumps(msg.content)
+                        )
+                        try:
+                            parsed = json.loads(raw)
+                        except json.JSONDecodeError:
+                            parsed = {"raw": raw}
+                        yield format_sse(
+                            "tool_result",
+                            {"id": msg.tool_call_id, "name": msg.name, "result": parsed},
+                        )
+                        if (
+                            msg.name == "preview_order"
+                            and isinstance(parsed, dict)
+                            and "error" not in parsed
+                        ):
+                            yield format_sse("preview", {"thread_id": thread_id, "preview": parsed})
+
+            if message and assistant_texts:
+                # Persist memories after streaming all text replies and before `done`, so an
+                # immediately opened new chat reliably sees facts learned in this turn.
+                with start_span("agent.memory_remember", **{"user.id": str(user.id)}):
+                    await _safe_remember(
+                        remember_fn,
+                        str(user.id),
+                        [
+                            {"role": "user", "content": message},
+                            {"role": "assistant", "content": "\n".join(assistant_texts)},
+                        ],
                     )
-                    if (
-                        msg.name == "preview_order"
-                        and isinstance(parsed, dict)
-                        and "error" not in parsed
-                    ):
-                        yield format_sse("preview", {"thread_id": thread_id, "preview": parsed})
 
-        if message and assistant_texts:
-            # Persist memories after streaming all text replies and before `done`, so an
-            # immediately opened new chat reliably sees facts learned in this turn.
-            await _safe_remember(
-                remember_fn,
-                str(user.id),
-                [
-                    {"role": "user", "content": message},
-                    {"role": "assistant", "content": "\n".join(assistant_texts)},
-                ],
+            run_span.set_attribute("agent.iterations", int(run_stats["iterations"]))
+            run_span.set_attribute(
+                "agent.duration_ms",
+                round((time.perf_counter() - run_started) * 1000.0, 2),
+            )
+            run_span.set_attribute("gen_ai.usage.input_tokens", int(run_stats["input_tokens"]))
+            run_span.set_attribute("gen_ai.usage.output_tokens", int(run_stats["output_tokens"]))
+            run_span.set_attribute("gen_ai.usage.total_tokens", int(run_stats["total_tokens"]))
+            run_span.set_attribute("twiggy.llm.cost_available", bool(run_stats["cost_available"]))
+            if run_stats["cost_available"]:
+                run_span.set_attribute("twiggy.llm.total_cost_usd", float(run_stats["cost_usd"]))
+            if run_stats["cost_unpriced_calls"]:
+                run_span.set_attribute(
+                    "twiggy.llm.unpriced_calls",
+                    int(run_stats["cost_unpriced_calls"]),
+                )
+            run_span.set_attribute(
+                "agent.status",
+                "awaiting_approval" if interrupted else "completed",
             )
 
-        yield format_sse(
-            "done",
-            {"thread_id": thread_id, "status": "awaiting_approval" if interrupted else "completed"},
-        )
+            yield format_sse(
+                "done",
+                {
+                    "thread_id": thread_id,
+                    "status": "awaiting_approval" if interrupted else "completed",
+                },
+            )
 
     try:
         if checkpointer is not None:

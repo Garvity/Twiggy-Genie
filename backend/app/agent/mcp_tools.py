@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from typing import Any, Literal
 
@@ -11,6 +12,7 @@ from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field, model_validator
 
 from app.core.config import settings
+from app.core.telemetry import get_current_traceparent, get_request_telemetry, start_span
 
 
 def _decode_mcp_response(resp: httpx.Response) -> dict[str, Any]:
@@ -39,30 +41,43 @@ async def call_mcp_tool(
         "Accept": "application/json, text/event-stream",
         "Content-Type": "application/json",
     }
+    tp = get_current_traceparent()
+    if tp:
+        headers["traceparent"] = tp
+    req_stats = get_request_telemetry()
+    if req_stats is not None and req_stats.request_id:
+        headers["X-Request-Id"] = req_stats.request_id
     payload = {
         "jsonrpc": "2.0",
         "id": uuid.uuid4().hex,
         "method": "tools/call",
         "params": {"name": name, "arguments": arguments},
     }
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        resp = await client.post(mcp_url, headers=headers, json=payload)
-        resp.raise_for_status()
-        body = _decode_mcp_response(resp)
+    started = time.perf_counter()
+    with start_span(f"mcp.client.{name}", **{"mcp.tool.name": name}) as span:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.post(mcp_url, headers=headers, json=payload)
+            span.set_attribute("http.response.status_code", resp.status_code)
+            resp.raise_for_status()
+            body = _decode_mcp_response(resp)
+        elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
+        span.set_attribute("mcp.client.elapsed_ms", elapsed_ms)
 
-    result = body.get("result", {})
-    if result.get("isError"):
+        result = body.get("result", {})
+        if result.get("isError"):
+            span.set_attribute("mcp.client.is_error", True)
+            content = result.get("content") or []
+            text = content[0].get("text", "") if content else ""
+            # Strip mcp==2.4.0's "Error executing tool <name>: " prefix when JSON is present.
+            json_start = text.find("{")
+            if json_start != -1:
+                return text[json_start:]
+            return text or '{"error":{"code":"TOOL_ERROR"}}'
+        span.set_attribute("mcp.client.is_error", False)
+        if result.get("structuredContent") is not None:
+            return json.dumps(result["structuredContent"])
         content = result.get("content") or []
-        text = content[0].get("text", "") if content else ""
-        # Strip mcp==2.4.0's "Error executing tool <name>: " prefix when JSON is present.
-        json_start = text.find("{")
-        if json_start != -1:
-            return text[json_start:]
-        return text or '{"error":{"code":"TOOL_ERROR"}}'
-    if result.get("structuredContent") is not None:
-        return json.dumps(result["structuredContent"])
-    content = result.get("content") or []
-    return content[0].get("text", "{}") if content else "{}"
+        return content[0].get("text", "{}") if content else "{}"
 
 
 class _SearchArgs(BaseModel):

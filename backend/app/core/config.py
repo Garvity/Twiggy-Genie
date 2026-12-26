@@ -101,6 +101,18 @@ class Settings(BaseSettings):
     weather_cache_ttl_seconds: int = 900
     weather_timeout_seconds: float = 5.0
 
+    # --- Pydantic Logfire observability (optional; metadata-only by default) ---
+    logfire_enabled: bool = True
+    logfire_send_to_logfire: str = "if-token-present"
+    logfire_token: str = ""
+    logfire_service_name: str = "twiggy-genie-backend"
+    logfire_service_version: str = "0.1.0"
+    logfire_environment: str = ""
+    logfire_capture_content: bool = False
+    logfire_console_enabled: bool = False
+    logfire_slow_request_ms: float = 1000.0
+    logfire_slow_query_ms: float = 200.0
+
     @property
     def direct_database_url(self) -> str:
         """Direct/session DB URL for Alembic migrations; falls back to database_url."""

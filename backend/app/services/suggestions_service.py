@@ -6,11 +6,18 @@ import asyncio
 import json
 import logging
 import re
+import time
 from typing import Any, Literal
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.agent.llm import get_chat_model
+from app.core.telemetry import (
+    extract_model_name,
+    extract_token_usage,
+    record_llm_usage,
+    start_span,
+)
 from app.guardrails import detect_response_language
 from app.schemas.chat import ChatSuggestionsOut, SuggestionMessage
 
@@ -154,30 +161,64 @@ async def generate_suggestions(
         + "\n".join(convo_lines)
     )
 
-    try:
-        chat_model = (
-            model
-            if model is not None
-            else get_chat_model(streaming=False, max_tokens=160, timeout=4.0)
-        )
-        response = await asyncio.wait_for(
-            chat_model.ainvoke(
-                [
-                    SystemMessage(content=_SUGGESTION_SYSTEM_PROMPT),
-                    HumanMessage(content=prompt),
-                ]
-            ),
-            timeout=timeout_seconds,
-        )
-        raw_text = _extract_text(getattr(response, "content", ""))
-        chips = _parse_suggestions_json(raw_text)
-        if chips:
-            return ChatSuggestionsOut(suggestions=chips, source="ai")
-    except Exception as exc:
-        logger.warning(
-            "Dynamic suggestion generation failed (%s); using cart-state fallback.",
-            type(exc).__name__,
-        )
+    started = time.perf_counter()
+    with start_span(
+        "suggestions.generate",
+        **{"suggestions.language": lang, "suggestions.has_cart_items": has_cart_items},
+    ) as span:
+        try:
+            chat_model = (
+                model
+                if model is not None
+                else get_chat_model(streaming=False, max_tokens=160, timeout=4.0)
+            )
+            response = await asyncio.wait_for(
+                chat_model.ainvoke(
+                    [
+                        SystemMessage(content=_SUGGESTION_SYSTEM_PROMPT),
+                        HumanMessage(content=prompt),
+                    ]
+                ),
+                timeout=timeout_seconds,
+            )
+            duration_ms = (time.perf_counter() - started) * 1000.0
+            in_tok, out_tok, tot_tok = extract_token_usage(response)
+            model_name = extract_model_name(
+                response,
+                fallback=str(getattr(chat_model, "model_name", "unknown")),
+            )
+            record_llm_usage(
+                span=span,
+                model=model_name,
+                purpose="suggestions",
+                duration_ms=duration_ms,
+                status="ok",
+                input_tokens=in_tok,
+                output_tokens=out_tok,
+                total_tokens=tot_tok,
+            )
+            raw_text = _extract_text(getattr(response, "content", ""))
+            chips = _parse_suggestions_json(raw_text)
+            if chips:
+                span.set_attribute("suggestions.source", "ai")
+                span.set_attribute("suggestions.count", len(chips))
+                return ChatSuggestionsOut(suggestions=chips, source="ai")
+            span.set_attribute("suggestions.source", "fallback_parse")
+        except Exception as exc:
+            duration_ms = (time.perf_counter() - started) * 1000.0
+            record_llm_usage(
+                span=span,
+                model="unknown",
+                purpose="suggestions",
+                duration_ms=duration_ms,
+                status="error",
+                error_type=type(exc).__name__,
+            )
+            span.set_attribute("suggestions.source", "fallback_error")
+            logger.warning(
+                "Dynamic suggestion generation failed (%s); using cart-state fallback.",
+                type(exc).__name__,
+            )
 
     return ChatSuggestionsOut(
         suggestions=fallback_suggestions(has_cart_items=has_cart_items, language=lang),

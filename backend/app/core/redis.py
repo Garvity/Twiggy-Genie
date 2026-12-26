@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any
 
 from app.core.config import settings
+from app.core.telemetry import record_external_call_metric
 
 logger = logging.getLogger(__name__)
 
@@ -73,14 +75,34 @@ async def cache_get_json(key: str) -> Any | None:
     client = get_redis_client()
     if client is None:
         return None
+    started = time.perf_counter()
     try:
         raw = await client.get(key)
+        duration_ms = (time.perf_counter() - started) * 1000.0
         if raw is None:
+            record_external_call_metric(
+                service="upstash_redis",
+                operation="get",
+                status="miss",
+                duration_ms=duration_ms,
+            )
             return None
+        record_external_call_metric(
+            service="upstash_redis",
+            operation="get",
+            status="hit",
+            duration_ms=duration_ms,
+        )
         if isinstance(raw, (dict, list)):
             return raw
         return json.loads(raw)
     except Exception:
+        record_external_call_metric(
+            service="upstash_redis",
+            operation="get",
+            status="error",
+            duration_ms=(time.perf_counter() - started) * 1000.0,
+        )
         logger.debug("Redis GET failed for key=%s; falling back to Postgres.", key)
         return None
 
