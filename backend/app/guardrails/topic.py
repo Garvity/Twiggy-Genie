@@ -59,18 +59,43 @@ _OFF_TOPIC_PATTERNS: tuple[re.Pattern[str], ...] = (
     ),
 )
 
+# Explicit response-language override phrases (checked before token heuristics).
+_EXPLICIT_ENGLISH_RE = re.compile(
+    r"\b("
+    r"(?:reply|respond|answer|speak|talk|write|explain|type|tell\s+me|say(?:\s+it)?)"
+    r"\s+in\s+english|"
+    r"in\s+english\s+(?:please|only|pls)|"
+    r"english\s+(?:mein|me|main)\s+(?:batao|bata|bolo|likho|reply|answer|baat)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_EXPLICIT_HINGLISH_RE = re.compile(
+    r"\b("
+    r"(?:reply|respond|answer|speak|talk|write|explain|type|tell\s+me|say(?:\s+it)?)"
+    r"\s+in\s+(?:hinglish|hindi)|"
+    r"in\s+(?:hinglish|hindi)\s+(?:please|only|pls)|"
+    r"(?:hinglish|hindi)\s+(?:mein|me|main)\s+(?:batao|bata|bolo|likho|reply|answer|baat)"
+    r")\b",
+    re.IGNORECASE,
+)
+
 # Lightweight Roman-script Hinglish token detector (strictly pure stdlib).
+# Avoid bare English homographs like "do", "main", "the", "par", "ha" to prevent false positives.
 _HINGLISH_MARKERS = re.compile(
     r"\b("
-    r"mujhe|mujhko|mera|meri|mere|mai|main|hum|aap|tum|tera|teri|tere|uska|uski|"
-    r"kuch|kya|kaise|kaisa|kaisi|kahan|kaha|kab|kyun|kyu|kaun|kitna|kitne|kitni|"
-    r"hai|hain|ho|tha|thi|the|hoga|hogi|karo|karna|kardo|kar\s+do|kar\s+de|kar\s+dena|"
-    r"batao|bata|batana|dikhao|dikhana|chahiye|chahie|pasand|nahi|nhi|nahin|mat|"
-    r"haan|haanji|ha|accha|achha|acha|badhiya|badiya|theek|thik|sahi|bilkul|"
+    r"mujhe|mujhko|mera|meri|mere|mai|hum|aap|tum|tera|teri|tere|uska|uski|"
+    r"kuch|kya|kaise|kaisa|kaisi|kahan|kaha|kab|kyun|kyu|kaun|kaunsa|kaunsi|konsa|konsi|"
+    r"kitna|kitne|kitni|hai|hain|hoga|hogi|karo|karna|kardo|"
+    r"kar\s+do|kar\s+de|kar\s+dena|daal\s+do|dal\s+do|hata\s+do|nikal\s+do|"
+    r"de\s+do|bata\s+do|dikha\s+do|bhej\s+do|laga\s+do|le\s+lo|"
+    r"batao|bata|batana|dikhao|dikhana|bolo|samjhao|chahiye|chahie|pasand|"
+    r"nahi|nhi|nahin|mat|haan|haanji|accha|achha|acha|badhiya|badiya|theek|thik|sahi|bilkul|"
     r"khana|khaana|khane|khao|bhook|bhookh|teekha|tikha|mirch|mirchi|kam|zyada|jyada|"
-    r"andar|wala|wali|wale|yaar|bhai|ek|do|teen|char|chaar|paanch|yahi|wahi|yeh|woh|"
-    r"aur|lekin|par|phir|abhi|thoda|thodi|bahut|bahot|bulao|mangao|mangwao|hata|hatao|"
-    r"nikal|nikalo|rupaye|rupay|sasta|mehnga|likh|likho|pahuncha|kaisa"
+    r"andar|wala|wali|wale|yaar|bhai|ek|teen|char|chaar|paanch|yahi|wahi|yeh|woh|"
+    r"aur|lekin|phir|abhi|thoda|thodi|bahut|bahot|bulao|mangao|mangwao|hata|hatao|"
+    r"nikal|nikalo|rupaye|rupay|sasta|mehnga|likh|likho|pahuncha|chalega|hisaab|sirf|"
+    r"do\s+(?:masala|dosa|idli|naan|roti|paratha|plate|plates|paneer|biryani|chai|coffee|piece)"
     r")\b",
     re.IGNORECASE,
 )
@@ -110,11 +135,24 @@ def looks_like_hinglish(text: str | None) -> bool:
             "kahan",
             "kitna",
             "kitne",
+            "kaunsa",
+            "kaunsi",
+            "konsa",
+            "konsi",
             "karo",
             "kardo",
             "kar do",
+            "daal do",
+            "dal do",
+            "hata do",
+            "nikal do",
+            "de do",
+            "bata do",
+            "dikha do",
             "batao",
             "dikhao",
+            "bolo",
+            "samjhao",
             "chahiye",
             "pasand",
             "nahi",
@@ -142,13 +180,32 @@ def looks_like_hinglish(text: str | None) -> bool:
             "bulao",
             "rupaye",
             "sasta",
-        }
+            "chalega",
+            "hisaab",
+        } or token.startswith("do ")
     return False
+
+
+def detect_response_language(text: str | None) -> str:
+    """Return 'en' or 'hinglish' for the assistant reply to the user's latest message.
+
+    Honors explicit user language requests first (even if phrased in the other language),
+    then falls back to Roman-script Hinglish detection.
+    """
+    if not text or not text.strip():
+        return "en"
+    if _EXPLICIT_ENGLISH_RE.search(text):
+        return "en"
+    if _EXPLICIT_HINGLISH_RE.search(text):
+        return "hinglish"
+    if looks_like_hinglish(text):
+        return "hinglish"
+    return "en"
 
 
 def get_off_topic_refusal(text: str | None) -> str:
     """Return the off-topic refusal in English or Hinglish matching the user's style."""
-    if looks_like_hinglish(text):
+    if detect_response_language(text) == "hinglish":
         return HINGLISH_OFF_TOPIC_REFUSAL
     return OFF_TOPIC_REFUSAL
 
