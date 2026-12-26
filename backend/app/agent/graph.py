@@ -22,7 +22,11 @@ from app.agent.memory import recall as mem0_recall
 from app.agent.memory import remember as mem0_remember
 from app.agent.prompts import build_system_message
 from app.core.config import settings
-from app.guardrails import get_off_topic_refusal, is_off_topic_request, looks_like_hinglish
+from app.guardrails import (
+    detect_response_language,
+    get_off_topic_refusal,
+    is_off_topic_request,
+)
 from app.models import User
 from app.schemas.common import paise_to_rupees
 from app.services.profile_service import missing_profile_fields, profile_incomplete_message
@@ -196,6 +200,8 @@ async def stream_chat_turn(
     remember_fn: Any = mem0_remember,
 ) -> AsyncIterator[str]:
     """Run one LangGraph turn and emit simple SSE JSON events."""
+    response_language = detect_response_language(message) if message else None
+
     if approve is None and is_off_topic_request(message):
         yield format_sse("text", {"delta": get_off_topic_refusal(message)})
         yield format_sse("done", {"thread_id": thread_id, "status": "completed"})
@@ -203,7 +209,7 @@ async def stream_chat_turn(
 
     missing = missing_profile_fields(user)
     if missing:
-        if looks_like_hinglish(message):
+        if response_language == "hinglish":
             missing_text = ", ".join(missing)
             delta = (
                 f"Order ya restaurant recommendations se pehle please apna profile complete "
@@ -239,6 +245,7 @@ async def stream_chat_turn(
         city=user.city,
         budget_inr=paise_to_rupees(user.default_budget_paise),
         memories=memories,
+        response_language=response_language,
     )
 
     mcp_tools = list(tools) if tools is not None else build_mcp_tools(bearer_token)

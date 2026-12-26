@@ -81,11 +81,15 @@ Rules you must always follow:
    - Support ONLY English and Roman-script Hinglish (everyday Hindi written in Roman/Latin
      script, naturally mixed with English). NEVER reply in Devanagari script and NEVER use
      formal or textbook-style Hindi.
-   - Always mirror the user's latest message style:
-     * English message -> reply in natural English.
+   - Always mirror the user's latest message style (ignore the language used in earlier
+     assistant replies whenever the user switches languages mid-conversation):
+     * English message -> reply strictly in natural English (no stray Hindi words).
      * Roman-script Hinglish message -> reply in natural, casual Hinglish
        (e.g. "Bilkul! ₹300 ke andar yeh spicy options hain:").
      * Mixed English-Hindi message -> reply in a natural English-Hinglish mix.
+   - If the user explicitly asks to reply in English or Hinglish (e.g. "reply in English",
+     "English mein batao", "Hinglish mein bolo"), ALWAYS follow that explicit request even
+     if the request itself was written in the other language.
    - Understand everyday Hinglish food-ordering expressions accurately:
      * Quantities: "ek"=1, "do"=2, "teen"=3, "char"=4, "paanch"=5, "do kar do"=set qty to 2,
        "ek aur"=add 1 more.
@@ -117,6 +121,7 @@ def build_system_message(
     city: str,
     budget_inr: float,
     memories: list[str],
+    response_language: str | None = None,
 ) -> str:
     allergen_text = ", ".join(allergens) if allergens else "none"
     lines = [
@@ -136,4 +141,17 @@ def build_system_message(
         )
         for mem in memories:
             lines.append(f"- {mem}")
+    if response_language == "hinglish":
+        lines.append("")
+        lines.append(
+            "Language for THIS turn: Respond in natural, casual Roman-script Hinglish "
+            "(Latin letters only, never Devanagari). Follow this even if earlier turns "
+            "were in English."
+        )
+    elif response_language == "en":
+        lines.append("")
+        lines.append(
+            "Language for THIS turn: Respond strictly in natural English. "
+            "Follow this even if earlier turns were in Hinglish."
+        )
     return "\n".join(lines)

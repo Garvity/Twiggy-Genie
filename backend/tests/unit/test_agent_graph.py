@@ -558,3 +558,58 @@ async def test_hinglish_incomplete_profile_returns_hinglish_notice() -> None:
     reply = "".join(data.get("delta", "") for name, data in events if name == "text")
     assert "profile complete" in reply.lower()
     assert "delivery address" in reply.lower()
+
+
+async def test_language_switch_injects_per_turn_directive() -> None:
+    captured_prompts: list[str] = []
+
+    class _CaptureModel:
+        def bind_tools(self, _tools: list[Any]) -> _CaptureModel:
+            return self
+
+        async def ainvoke(self, messages: list[Any]) -> AIMessage:
+            captured_prompts.append(str(messages[0].content))
+            return AIMessage(content="ok")
+
+    user = User(
+        id=uuid.uuid4(),
+        name="Garv",
+        address="4B, Indiranagar, Bengaluru",
+        city="Bengaluru",
+        diet="veg",
+        allergens=[],
+        default_budget_paise=50_000,
+    )
+    saver = InMemorySaver()
+    model = _CaptureModel()
+
+    async def _noop_recall(_uid: str, _q: str) -> list[str]:
+        return []
+
+    async def _noop_remember(_uid: str, _msgs: list[dict[str, str]]) -> bool:
+        return True
+
+    turns = [
+        "Show me mild paneer dishes",
+        "Ab kuch teekha batao 300 ke andar",
+        "Actually reply in English, what is in my cart?",
+    ]
+    for msg in turns:
+        _ = [
+            ev
+            async for ev in stream_chat_turn(
+                user=user,
+                bearer_token="tok",
+                thread_id="thread-lang-switch",
+                message=msg,
+                model=model,
+                tools=[],
+                checkpointer=saver,
+                recall_fn=_noop_recall,
+                remember_fn=_noop_remember,
+            )
+        ]
+
+    assert "Respond strictly in natural English." in captured_prompts[0]
+    assert "Respond in natural, casual Roman-script Hinglish" in captured_prompts[1]
+    assert "Respond strictly in natural English." in captured_prompts[2]
