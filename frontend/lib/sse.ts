@@ -1,5 +1,6 @@
 import { getBackendUrl, getStoredToken } from "./api";
 import { parseErrorEnvelope, ApiError } from "./errors";
+import { attachCorrelationHeaders } from "./telemetry";
 
 export interface SseEvent {
   event: string;
@@ -39,6 +40,7 @@ export async function streamSse(path: string, options: StreamOptions): Promise<v
   if (jwt) {
     headers.set("Authorization", `Bearer ${jwt}`);
   }
+  attachCorrelationHeaders(headers);
 
   let response: Response;
   try {
