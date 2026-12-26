@@ -74,7 +74,6 @@ def _make_user(
         diet=diet,
         allergens=allergens or [],
         default_budget_paise=50_000,
-        is_eval=False,
     )
 
 

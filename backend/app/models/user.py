@@ -1,7 +1,7 @@
 """Users and their safety profile (diet, allergens, budget, address)."""
 import uuid
 
-from sqlalchemy import Boolean, CheckConstraint, Float, Integer, String, Text, text
+from sqlalchemy import CheckConstraint, Float, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -12,9 +12,8 @@ class User(TimestampMixin, Base):
     __tablename__ = "users"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-    # Linked Firebase Auth user id (nullable for eval users).
+    # Linked Firebase Auth user id.
     firebase_uid: Mapped[str | None] = mapped_column(String(128), unique=True)
-    # Eval users have no email or password, so both are nullable.
     email: Mapped[str | None] = mapped_column(String(255), unique=True)
     password_hash: Mapped[str | None] = mapped_column(String(255))
     name: Mapped[str] = mapped_column(String(120), default="Guest")
@@ -33,9 +32,6 @@ class User(TimestampMixin, Base):
     )
     default_budget_paise: Mapped[int] = mapped_column(
         Integer, default=50000, server_default=text("50000")
-    )
-    is_eval: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=text("false")
     )
 
     __table_args__ = (

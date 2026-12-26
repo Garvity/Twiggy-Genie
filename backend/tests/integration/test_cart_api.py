@@ -7,22 +7,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.guardrails import ErrorCode
 from app.models import Dish, Restaurant
-from app.schemas.auth import EvalTokenRequest
-from app.services.auth_service import create_eval_user_and_token
 from app.services.cart_service import add_or_set_cart_item, clear_cart, remove_cart_item, view_cart
 from scripts.seed import seed_all
+from tests.integration.helpers import create_test_user_and_token
 
 
 async def test_cart_full_flow_and_guardrails(db_session: AsyncSession) -> None:
     await seed_all(db_session)
 
-    _t1, veg_user = await create_eval_user_and_token(
-        db_session,
-        EvalTokenRequest(diet="veg", allergens=["peanut"], city="Bengaluru", budget=400),
+    _t1, veg_user = await create_test_user_and_token(
+        db_session, diet="veg", allergens=["peanut"], city="Bengaluru", budget=400
     )
-    _t2, other_user = await create_eval_user_and_token(
-        db_session,
-        EvalTokenRequest(diet="nonveg", allergens=[], city="Bengaluru", budget=1000),
+    _t2, other_user = await create_test_user_and_token(
+        db_session, diet="nonveg", allergens=[], city="Bengaluru", budget=1000
     )
 
     # D0001 is Mysore Masala Dosa (veg, no peanut, R001)

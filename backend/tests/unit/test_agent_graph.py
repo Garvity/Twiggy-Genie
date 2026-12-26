@@ -530,7 +530,6 @@ async def test_hinglish_incomplete_profile_returns_hinglish_notice() -> None:
         diet="veg",
         allergens=[],
         default_budget_paise=50_000,
-        is_eval=False,
     )
 
     async def _noop_recall(_uid: str, _q: str) -> list[str]:

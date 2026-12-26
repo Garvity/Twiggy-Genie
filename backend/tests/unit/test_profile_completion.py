@@ -56,7 +56,6 @@ def _incomplete_user() -> User:
         diet="veg",
         allergens=[],
         default_budget_paise=50_000,
-        is_eval=False,
     )
 
 
@@ -128,18 +127,18 @@ async def test_incomplete_profile_blocked_across_services_and_agent() -> None:
     assert "address" in combined
 
 
-def test_eval_user_without_address_is_allowed() -> None:
-    eval_user = User(
+def test_missing_address_blocks_profile_completion() -> None:
+    user = User(
         id=uuid.uuid4(),
-        name="Eval User",
+        name="Diner",
         address=None,
         city="Bengaluru",
         diet="veg",
         allergens=[],
         default_budget_paise=50_000,
-        is_eval=True,
     )
-    assert is_profile_complete(eval_user) is True
+    assert is_profile_complete(user) is False
+    assert missing_profile_fields(user) == ["address"]
 
 
 def test_any_diet_allows_all_classes_while_preserving_allergen_blocks() -> None:

@@ -41,17 +41,16 @@ def require_restaurant_in_user_city(user: User, restaurant: Restaurant) -> None:
 def missing_profile_fields(user: User) -> list[str]:
     """Return required profile fields that are missing or empty for this user.
 
-    Regular users must supply name, city, delivery address, and diet before
-    receiving restaurant recommendations, adding items, or placing orders.
-    Eval tokens created via /api/eval/token may omit address when graders test
-    MCP flows headlessly.
+    All users must supply name, city, delivery address, and diet before
+    receiving restaurant recommendations, adding items, placing orders, or
+    generating an MCP token.
     """
     missing: list[str] = []
     if not (user.name and user.name.strip()):
         missing.append("name")
     if not (user.city and user.city.strip()):
         missing.append("city")
-    if not getattr(user, "is_eval", False) and not (user.address and user.address.strip()):
+    if not (user.address and user.address.strip()):
         missing.append("address")
     if not (user.diet and user.diet.strip().lower() in VALID_DIETS):
         missing.append("diet")
