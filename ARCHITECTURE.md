@@ -2,7 +2,7 @@
 
 This document describes the **backend architecture** for Twiggy Genie's core `[NOW]` scope: the Commerce API, deterministic safety guardrails, lazy order simulator, and remote MCP server (`/mcp`).
 
-Frontend (`web/`), full LLM evals (`run_evals.py`), and optional extras are tracked separately. The ordering agent (`app/agent/`) uses **LangGraph** (`AsyncPostgresSaver` on Postgres), open-source **Mem0** (`pgvector` provider with persistent `history_db_path`), **Cloudflare AI Gateway** (`langchain-openai`), and calls the exact 8 tools over **`/mcp`**.
+Frontend (`web/`), full LLM evals (`run_evals.py`), and optional extras are tracked separately. The ordering agent (`app/agent/`) uses **LangGraph** (`AsyncPostgresSaver` on Postgres), open-source **Mem0** (`pgvector` provider with persistent Postgres history), **LiteLLM** (`langchain-litellm` with failover across Groq, OpenRouter, and Gemini), and calls the ordering tools over **`/mcp`**.
 
 ---
 
@@ -232,7 +232,7 @@ All tool outputs return structured typed schemas with prices in rupees (`*_inr`)
 
 ## 11. Agent & Memory Architecture (`app/agent/`)
 
-- **Model factory (`app/agent/llm.py`):** Single module configuring `ChatOpenAI` through Cloudflare AI Gateway's OpenAI-compatible endpoint (`https://gateway.ai.cloudflare.com/v1/{account_id}/{gateway_id}/compat`), with automatic direct **Gemini fallback** (`langchain-google-genai`, bound on both models via `.with_fallbacks(...)`) for LLM chat & memory extraction only. **Embeddings use Jina AI exclusively** (`jina-embeddings-v3`, `1024` dims via `https://api.jina.ai/v1`).
+- **Model factory (`app/agent/llm.py`):** Single module configuring `ChatLiteLLMRouter` (`langchain-litellm`) with ordered failover across configured providers (`GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` via `LLM_PROVIDER_ORDER`) for LLM chat & memory extraction. **Embeddings use Jina AI exclusively** (`jina-embeddings-v3`, `1024` dims via `https://api.jina.ai/v1`).
 - **MCP tool bridge (`app/agent/mcp_tools.py`):** Connects to `/mcp` over Streamable HTTP with the caller's exact `Authorization: Bearer <token>` header so every agent action passes through the live MCP surface and service-layer guardrails.
 - **Short-term memory:** LangGraph `AsyncPostgresSaver` (`langgraph-checkpoint-postgres` + `psycopg` pool with `prepare_threshold=0`), keyed by `thread_id`. Never uses in-memory checkpointers in production.
 - **Long-term memory (`app/agent/memory.py` + `mem0_pg_history.py`):** Open-source `mem0ai` with `vector_store.provider="pgvector"` keyed by `user_id`, Jina-only embeddings (`1024` dims), and **Supabase/Docker Postgres history** (`public.mem0_history` + `public.mem0_messages`, replacing SQLite completely so no local disk is required on Render). Wrapped behind swappable `recall(user_id, query)` and `remember(user_id, messages)` functions. Any memory read/write failure is logged and never breaks a chat reply.

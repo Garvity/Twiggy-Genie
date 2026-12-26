@@ -64,7 +64,7 @@ def format_sse(event: str, data: dict[str, Any]) -> str:
 
 
 def _extract_message_text(content: Any) -> str:
-    """Extract plain text from either a string (OpenAI/CF) or content block list (Gemini)."""
+    """Extract plain text from either a string or a content block list."""
     if isinstance(content, str):
         return content
     if isinstance(content, list):

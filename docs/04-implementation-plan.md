@@ -16,7 +16,7 @@ Do **not** move to the next phase until the current phase's check passes.
 ### Broken / mismatched right now (fix in Phase 1)
 1. `backend/app/main.py` imports `from app.core.database` (file is actually `app/core/db.py`).
 2. `backend/app/core/db.py` uses sync `psycopg_pool` (not in `pyproject.toml`) instead of async SQLAlchemy + `asyncpg` with `statement_cache_size=0`.
-3. `backend/app/core/config.py` requires Cloudinary and Cloudflare env vars unconditionally at startup, and uses `supabase_database_url` instead of `database_url` + `database_url_direct`.
+3. `backend/app/core/config.py` requires Cloudinary env vars unconditionally at startup, and uses `supabase_database_url` instead of `database_url` + `database_url_direct`.
 4. `backend/pyproject.toml` is missing required `[NOW]` dependencies: `mcp`, `pyjwt`, `firebase-admin`, `slowapi`, and dev deps (`pytest`, `pytest-asyncio`, `hypothesis`, `ruff`, `mypy`).
 5. `backend/app/core/firebase.py` currently points to a hardcoded placeholder `"path/to/serviceAccountKey.json"` — wire it to settings/env (`FIREBASE_CREDENTIALS_PATH` or `FIREBASE_SERVICE_ACCOUNT_JSON`) in Phase 1.
 
@@ -28,7 +28,7 @@ Do **not** move to the next phase until the current phase's check passes.
 **Goal:** App boots cleanly, connects to Postgres via async SQLAlchemy, initializes Firebase safely, and runs migrations.
 - **Remove (approved):** `backend/requirements.txt` (use `pyproject.toml` + `uv` only).
 - **Update:** `backend/pyproject.toml` (add `mcp`, `pyjwt`, `firebase-admin`, `slowapi`; dev group: `pytest`, `pytest-asyncio`, `hypothesis`, `ruff`, `mypy`).
-- **Update:** `backend/app/core/config.py` (switch to `database_url` + `database_url_direct`; make Cloudinary/Cloudflare/Firebase creds optional with safe defaults so unit tests & CI boot cleanly; add `jwt_ttl_seconds`, `confirm_ttl_seconds`, `high_value_paise`, `eval_enabled`, `enforce_open_hours=false`, `sim_speed`, `firebase_credentials_path`, etc.).
+- **Update:** `backend/app/core/config.py` (switch to `database_url` + `database_url_direct`; make Cloudinary/Firebase creds optional with safe defaults so unit tests & CI boot cleanly; add `jwt_ttl_seconds`, `confirm_ttl_seconds`, `high_value_paise`, `eval_enabled`, `enforce_open_hours=false`, `sim_speed`, `firebase_credentials_path`, etc.).
 - **Update:** `backend/app/core/db.py` (async engine with `statement_cache_size=0`, `async_sessionmaker`, `session_scope()`).
 - **Update:** `backend/app/core/firebase.py` (lazy-init Firebase Admin from `settings`, plus `verify_firebase_id_token()` helper; no hardcoded path).
 - **Update:** `backend/alembic/env.py` (read `database_url_direct`).
@@ -163,7 +163,7 @@ Do **not** move to the next phase until the current phase's check passes.
 10. Phase 10: Adversarial suite, Docker, CI & live deploy
 
 ### Completed Backend Phases + Agent Layer
-1. **Genie ordering agent** (`backend/app/agent/`): **LangGraph** + `AsyncPostgresSaver` (`thread_id`), open-source **Mem0 (`mem0ai`) + `pgvector`** (`user_id`, persistent `history_db_path`, swappable `recall()` / `remember()`), **Cloudflare AI Gateway only** (`langchain-openai`), calling the exact 8 tools over **`/mcp`**, `interrupt()` approval gate before `place_order`, `POST /api/chat` simple SSE JSON events, `pgvector/pgvector:pg17` Docker Compose, and `scripts/setup_agent_db.py` (enabling `vector` extension + Supabase RLS on every `public` table).
+1. **Genie ordering agent** (`backend/app/agent/`): **LangGraph** + `AsyncPostgresSaver` (`thread_id`), open-source **Mem0 (`mem0ai`) + `pgvector`** (`user_id`, persistent Postgres history), **LiteLLM** (`langchain-litellm` with failover across Groq, OpenRouter, and Gemini), calling the ordering tools over **`/mcp`**, `interrupt()` approval gate before `place_order`, `POST /api/chat` simple SSE JSON events, `pgvector/pgvector:pg17` Docker Compose, and `scripts/setup_agent_db.py` (enabling `vector` extension + Supabase RLS on every `public` table).
 2. **Full agent evals** (`backend/evals/run_evals.py`, `checkers.py`, `report.py` on 25+ intents from `data/intents.json`, results written to root `README.md`).
 3. **Frontend** (`web/` Next.js App Router app: auth, profile onboarding, Genie chat with tool trace + live cart, restaurant/menu pages, order tracking, MCP connect page).
 4. **Root `README.md` & `docs/walkthrough.md`** (setup, eval token instructions, eval numbers, 1 failure + fix, answers to the 3 walkthrough questions).
