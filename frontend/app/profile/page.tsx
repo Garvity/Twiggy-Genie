@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Check,
@@ -26,7 +27,8 @@ import { cn } from "@/lib/utils";
 type ProfileTab = "profile" | "diet";
 
 function ProfileForm({ initialProfile }: { initialProfile: ProfileOut }) {
-  const { refreshProfile } = useAuth();
+  const { token } = useAuth();
+  const queryClient = useQueryClient();
   const [tab, setTab] = useState<ProfileTab>("profile");
 
   const [name, setName] = useState(initialProfile.name || "");
@@ -50,13 +52,17 @@ function ProfileForm({ initialProfile }: { initialProfile: ProfileOut }) {
     setSavedBanner(null);
     setSaving(true);
     try {
-      await api.updateProfile({
+      const updated = await api.updateProfile({
         name: name.trim() || "Twiggy User",
         diet,
         allergens,
         default_budget_paise: rupeesToPaise(Math.max(0, Number(budgetRupees) || 0)),
       });
-      await refreshProfile();
+      // Update profile cache directly from PATCH response to avoid a redundant GET /api/profile.
+      queryClient.setQueryData<ProfileOut>(["profile", token], updated);
+      void queryClient.invalidateQueries({ queryKey: ["restaurants"] });
+      void queryClient.invalidateQueries({ queryKey: ["menu"] });
+      void queryClient.invalidateQueries({ queryKey: ["cart"] });
       setSavedBanner("Saved! Changes apply immediately across Genie, Browse, and /mcp.");
     } catch (err) {
       setError(isApiError(err) ? err.message : "Could not update profile.");

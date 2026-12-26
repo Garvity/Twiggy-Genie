@@ -248,9 +248,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshProfile = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: ["profile"] });
-    await queryClient.invalidateQueries({ queryKey: ["restaurants"] });
-    await queryClient.invalidateQueries({ queryKey: ["menu"] });
-    await queryClient.invalidateQueries({ queryKey: ["cart"] });
+    // Mark downstream safety-filtered caches stale without blocking the active screen.
+    void queryClient.invalidateQueries({ queryKey: ["restaurants"] });
+    void queryClient.invalidateQueries({ queryKey: ["menu"] });
+    void queryClient.invalidateQueries({ queryKey: ["cart"] });
   }, [queryClient]);
 
   const logout = useCallback(async () => {
