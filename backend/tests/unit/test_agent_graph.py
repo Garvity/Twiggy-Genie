@@ -681,3 +681,216 @@ async def test_food_context_injected_into_system_prompt() -> None:
     assert "Evening Snacks" in captured_prompts[0]
     assert "Light rain" in captured_prompts[0]
     assert "Bengaluru" in captured_prompts[0]
+
+
+async def test_clear_cart_interrupt_requires_matching_action_and_id() -> None:
+    cleared = 0
+
+    async def _fake_clear() -> str:
+        nonlocal cleared
+        cleared += 1
+        return json.dumps({"cart_id": None, "item_count": 0, "reset_reason": "CLEARED"})
+
+    class _ClearModel:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def bind_tools(self, _tools: list[Any]) -> _ClearModel:
+            return self
+
+        async def ainvoke(self, _messages: list[Any]) -> AIMessage:
+            self.calls += 1
+            if self.calls == 1:
+                return AIMessage(
+                    content="",
+                    tool_calls=[{"id": "call_clear_1", "name": "clear_cart", "args": {}}],
+                )
+            return AIMessage(content="Done.")
+
+    tool = StructuredTool.from_function(
+        coroutine=_fake_clear,
+        name="clear_cart",
+        description="Clear cart",
+    )
+    user = User(
+        id=uuid.uuid4(),
+        name="Garv",
+        address="4B, Indiranagar, Bengaluru",
+        city="Bengaluru",
+        diet="veg",
+        allergens=[],
+        default_budget_paise=50_000,
+    )
+    saver = InMemorySaver()
+    model = _ClearModel()
+
+    async def _noop_recall(_uid: str, _q: str) -> list[str]:
+        return []
+
+    async def _noop_remember(_uid: str, _msgs: list[dict[str, str]]) -> bool:
+        return True
+
+    turn1 = _parse_sse(
+        [
+            ev
+            async for ev in stream_chat_turn(
+                user=user,
+                bearer_token="tok",
+                thread_id="thread-clear-ok",
+                message="Clear my cart",
+                model=model,
+                tools=[tool],
+                checkpointer=saver,
+                recall_fn=_noop_recall,
+                remember_fn=_noop_remember,
+            )
+        ]
+    )
+    assert cleared == 0
+    preview_ev = next(
+        data for name, data in turn1 if name == "preview" and data.get("approval_required")
+    )
+    assert preview_ev["payload"]["type"] == "clear_cart_approval"
+    assert preview_ev["payload"]["action_id"] == "call_clear_1"
+
+    # Matching action + action_id clears the cart exactly once.
+    turn2 = _parse_sse(
+        [
+            ev
+            async for ev in stream_chat_turn(
+                user=user,
+                bearer_token="tok",
+                thread_id="thread-clear-ok",
+                approve=True,
+                pending_action="clear_cart",
+                action_id="call_clear_1",
+                model=model,
+                tools=[tool],
+                checkpointer=saver,
+                recall_fn=_noop_recall,
+                remember_fn=_noop_remember,
+            )
+        ]
+    )
+    assert cleared == 1
+    assert any(name == "tool_result" and data["name"] == "clear_cart" for name, data in turn2)
+
+
+async def test_clear_cart_never_triggered_by_unrelated_message_or_wrong_action() -> None:
+    cleared = 0
+
+    async def _fake_clear() -> str:
+        nonlocal cleared
+        cleared += 1
+        return json.dumps({"cart_id": None, "item_count": 0, "reset_reason": "CLEARED"})
+
+    class _ClearThenChatModel:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def bind_tools(self, _tools: list[Any]) -> _ClearThenChatModel:
+            return self
+
+        async def ainvoke(self, _messages: list[Any]) -> AIMessage:
+            self.calls += 1
+            if self.calls == 1:
+                return AIMessage(
+                    content="",
+                    tool_calls=[{"id": "call_clear_x", "name": "clear_cart", "args": {}}],
+                )
+            return AIMessage(content="Here are some masala dosa options!")
+
+    tool = StructuredTool.from_function(
+        coroutine=_fake_clear,
+        name="clear_cart",
+        description="Clear cart",
+    )
+    user = User(
+        id=uuid.uuid4(),
+        name="Garv",
+        address="4B, Indiranagar, Bengaluru",
+        city="Bengaluru",
+        diet="veg",
+        allergens=[],
+        default_budget_paise=50_000,
+    )
+
+    async def _noop_recall(_uid: str, _q: str) -> list[str]:
+        return []
+
+    async def _noop_remember(_uid: str, _msgs: list[dict[str, str]]) -> bool:
+        return True
+
+    # Case 1: unrelated subsequent message supersedes the pending interrupt.
+    saver1 = InMemorySaver()
+    model1 = _ClearThenChatModel()
+    _ = [
+        ev
+        async for ev in stream_chat_turn(
+            user=user,
+            bearer_token="tok",
+            thread_id="thread-clear-superseded",
+            message="Clear my cart",
+            model=model1,
+            tools=[tool],
+            checkpointer=saver1,
+            recall_fn=_noop_recall,
+            remember_fn=_noop_remember,
+        )
+    ]
+    _ = [
+        ev
+        async for ev in stream_chat_turn(
+            user=user,
+            bearer_token="tok",
+            thread_id="thread-clear-superseded",
+            message="Yes show me masala dosa",
+            model=model1,
+            tools=[tool],
+            checkpointer=saver1,
+            recall_fn=_noop_recall,
+            remember_fn=_noop_remember,
+        )
+    ]
+    assert cleared == 0
+
+    # Case 2: mismatched pending_action / action_id does NOT clear cart.
+    saver2 = InMemorySaver()
+    model2 = _ClearThenChatModel()
+    _ = [
+        ev
+        async for ev in stream_chat_turn(
+            user=user,
+            bearer_token="tok",
+            thread_id="thread-clear-mismatch",
+            message="Clear my cart",
+            model=model2,
+            tools=[tool],
+            checkpointer=saver2,
+            recall_fn=_noop_recall,
+            remember_fn=_noop_remember,
+        )
+    ]
+    res = _parse_sse(
+        [
+            ev
+            async for ev in stream_chat_turn(
+                user=user,
+                bearer_token="tok",
+                thread_id="thread-clear-mismatch",
+                approve=True,
+                pending_action="place_order",
+                action_id="wrong-id",
+                model=model2,
+                tools=[tool],
+                checkpointer=saver2,
+                recall_fn=_noop_recall,
+                remember_fn=_noop_remember,
+            )
+        ]
+    )
+    assert cleared == 0
+    assert any(
+        name == "tool_result" and data["result"].get("error", {}).get("code") == "USER_DECLINED"
+        for name, data in res
+    )
