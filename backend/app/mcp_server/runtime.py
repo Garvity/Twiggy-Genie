@@ -57,7 +57,11 @@ async def run_for_current_user[T](
     try:
         async with AsyncSessionLocal() as session:
             try:
-                user = await user_from_token(session, access.token)
+                user = await user_from_token(
+                    session,
+                    access.token,
+                    allowed_kinds=("user", "mcp"),
+                )
                 result = await action(session, user)
             except Exception:
                 await session.rollback()
