@@ -1736,7 +1736,7 @@ function GenieContent() {
                       <span>Transcribing your voice — you can review before sending.</span>
                     </>
                   ) : (
-                    <span className="truncate">{voiceInput.error}</span>
+                    <span className="break-words leading-snug">{voiceInput.error}</span>
                   )}
                 </div>
                 {voiceInput.isRecording ? (
@@ -1775,10 +1775,50 @@ function GenieContent() {
                 void handleSend();
               }}
               className={cn(
-                "flex items-center gap-2 rounded-full bg-surface-lowest border-2 paper-card p-1.5 pl-4 transition-colors",
+                "flex items-center gap-1.5 sm:gap-2 rounded-full bg-surface-lowest border-2 paper-card p-1.5 transition-colors",
                 voiceInput.isRecording ? "border-error" : "border-border-ink",
               )}
             >
+              <button
+                type="button"
+                onClick={() => {
+                  if (voiceInput.isRecording) {
+                    voiceInput.stopRecording();
+                  } else {
+                    void voiceInput.startRecording();
+                  }
+                }}
+                disabled={streaming || voiceInput.isProcessing}
+                aria-label={
+                  voiceInput.isRecording
+                    ? "Stop voice recording"
+                    : voiceInput.isProcessing
+                      ? "Processing voice recording"
+                      : "Start voice input"
+                }
+                aria-pressed={voiceInput.isRecording}
+                title={
+                  voiceInput.isRecording
+                    ? "Stop recording"
+                    : voiceInput.isProcessing
+                      ? "Transcribing..."
+                      : "Speak in English or Hinglish"
+                }
+                className={cn(
+                  "inline-flex items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full border transition-colors cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed",
+                  voiceInput.isRecording
+                    ? "bg-error text-white border-border-ink animate-pulse"
+                    : "bg-surface-low text-on-surface border-outline-variant hover:border-border-ink",
+                )}
+              >
+                {voiceInput.isProcessing ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                ) : voiceInput.isRecording ? (
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                ) : (
+                  <Mic className="w-[18px] h-[18px]" />
+                )}
+              </button>
               <input
                 ref={inputRef}
                 id="genie-chat-input"
@@ -1787,67 +1827,28 @@ function GenieContent() {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 disabled={streaming || voiceInput.isProcessing}
-                placeholder="Type or speak in English or Hinglish (e.g. 300 ke andar spicy kuch batao)..."
-                className="flex-1 bg-transparent text-[14px] focus:outline-none min-w-0 disabled:opacity-60"
+                aria-label="Message Genie"
+                placeholder="Type or speak in English or Hinglish..."
+                className="flex-1 bg-transparent text-[14px] px-1 focus:outline-none min-w-0 disabled:opacity-60"
               />
-              {!streaming && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (voiceInput.isRecording) {
-                      voiceInput.stopRecording();
-                    } else {
-                      void voiceInput.startRecording();
-                    }
-                  }}
-                  disabled={voiceInput.isProcessing}
-                  aria-label={
-                    voiceInput.isRecording
-                      ? "Stop voice recording"
-                      : voiceInput.isProcessing
-                        ? "Processing voice recording"
-                        : "Start voice input"
-                  }
-                  title={
-                    voiceInput.isRecording
-                      ? "Stop recording"
-                      : voiceInput.isProcessing
-                        ? "Transcribing..."
-                        : "Speak in English or Hinglish"
-                  }
-                  className={cn(
-                    "inline-flex items-center justify-center w-9 h-9 rounded-full border transition-colors cursor-pointer shrink-0 disabled:opacity-50",
-                    voiceInput.isRecording
-                      ? "bg-error text-white border-border-ink animate-pulse"
-                      : "bg-surface-low text-on-surface border-outline-variant hover:border-border-ink",
-                  )}
-                >
-                  {voiceInput.isProcessing ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-primary" />
-                  ) : voiceInput.isRecording ? (
-                    <Square className="w-3.5 h-3.5 fill-current" />
-                  ) : (
-                    <Mic className="w-4 h-4" />
-                  )}
-                </button>
-              )}
               {streaming ? (
                 <button
                   type="button"
                   onClick={() => abortRef.current?.abort()}
                   aria-label="Stop response"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-on-surface text-surface text-[13px] font-semibold cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-full bg-on-surface text-surface text-[13px] font-semibold cursor-pointer shrink-0"
                 >
                   <Square className="w-3.5 h-3.5 fill-current" />
-                  Stop
+                  <span className="hidden sm:inline">Stop</span>
                 </button>
               ) : (
                 <button
                   type="submit"
                   disabled={!input.trim() || voiceInput.isRecording || voiceInput.isProcessing}
-                  className="inline-flex items-center gap-1 px-4 py-2 rounded-full bg-primary text-on-primary border border-border-ink text-[13px] font-semibold disabled:opacity-50 cursor-pointer shrink-0"
+                  aria-label="Send message"
+                  className="inline-flex items-center gap-1 px-3 sm:px-4 py-2 rounded-full bg-primary text-on-primary border border-border-ink text-[13px] font-semibold disabled:opacity-50 cursor-pointer shrink-0"
                 >
-                  Ask
+                  <span className="hidden sm:inline">Ask</span>
                   <ArrowUp className="w-3.5 h-3.5" />
                 </button>
               )}

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
-import { pickRecorderMimeType } from "@/lib/speech";
+import { extensionFromMimeType, pickRecorderMimeType } from "@/lib/speech";
 import type { TranscribeResponse } from "@/lib/types";
 
 export type VoiceInputState = "idle" | "recording" | "processing" | "error";
@@ -95,6 +95,9 @@ export function useVoiceInput({ onTranscript, onBeforeRecord }: UseVoiceInputOpt
     const recorder = recorderRef.current;
     if (recorder && recorder.state !== "inactive") {
       try {
+        if (recorder.state === "recording" && typeof recorder.requestData === "function") {
+          recorder.requestData();
+        }
         recorder.stop();
       } catch {
         cleanupMedia();
@@ -201,7 +204,7 @@ export function useVoiceInput({ onTranscript, onBeforeRecord }: UseVoiceInputOpt
       const wasCancelled = cancelledRef.current;
       const recordedChunks = chunksRef.current;
       const effectiveMime = recorder.mimeType || chosen.mimeType || "audio/webm";
-      const extension = chosen.extension || "webm";
+      const extension = extensionFromMimeType(effectiveMime, chosen.extension || "webm");
       cleanupMedia();
 
       if (wasCancelled) {
