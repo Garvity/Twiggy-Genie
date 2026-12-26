@@ -1,8 +1,9 @@
-"""Authentication service: Firebase ID token exchange and eval-user provisioning."""
+"""Authentication service: Firebase ID token exchange and user-linked MCP tokens."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -10,12 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.core.firebase import verify_firebase_id_token
-from app.core.security import create_access_token
-from app.guardrails import ErrorCode, normalize_allergens, normalize_diet, status_for_code
+from app.core.security import create_access_token, decode_access_token
+from app.guardrails import ErrorCode, status_for_code
 from app.models import User
-from app.schemas.auth import EvalTokenRequest
-from app.schemas.common import rupees_to_paise
-from app.services.geo import city_centroid, normalize_city
+from app.services.profile_service import require_complete_profile
 
 FirebaseVerifier = Callable[[str], dict[str, Any]]
 
@@ -77,7 +76,6 @@ async def exchange_firebase_token(
             diet="veg",
             allergens=[],
             default_budget_paise=50_000,
-            is_eval=False,
         )
         session.add(user)
     elif name_raw and user.name == "Guest":
@@ -90,34 +88,17 @@ async def exchange_firebase_token(
     return token, user, is_new_user
 
 
-async def create_eval_user_and_token(
-    session: AsyncSession,
-    payload: EvalTokenRequest,
-) -> tuple[str, User]:
-    """Always create a fresh isolated eval user matching the brief's /api/eval/token contract."""
-    city = normalize_city(payload.city) or "Bengaluru"
-    coords = (
-        (payload.lat, payload.lng)
-        if payload.lat is not None and payload.lng is not None
-        else city_centroid(city)
-    )
-    user = User(
-        firebase_uid=None,
-        email=None,
-        password_hash=None,
-        name=(payload.name or "Eval User").strip()[:120] or "Eval User",
-        address=payload.address,
-        city=city,
-        lat=coords[0] if coords else None,
-        lng=coords[1] if coords else None,
-        diet=normalize_diet(payload.diet),
-        allergens=list(normalize_allergens(payload.allergens)),
-        default_budget_paise=rupees_to_paise(payload.budget),
-        is_eval=True,
-    )
-    session.add(user)
-    await session.commit()
-    await session.refresh(user)
-
-    token = create_access_token(user.id, kind="eval")
-    return token, user
+def create_user_mcp_token(user: User) -> tuple[str, datetime, int]:
+    """Mint a user-linked MCP token after verifying registration and profile completion."""
+    if not user.firebase_uid and not user.email:
+        raise AppError(
+            ErrorCode.FORBIDDEN,
+            "MCP tokens can only be generated for registered accounts.",
+            status_code=status_for_code(ErrorCode.FORBIDDEN),
+        )
+    require_complete_profile(user)
+    token = create_access_token(user.id, kind="mcp")
+    payload = decode_access_token(token)
+    expires_at = datetime.fromtimestamp(payload.exp, tz=UTC)
+    expires_in_seconds = max(0, payload.exp - payload.iat)
+    return token, expires_at, expires_in_seconds

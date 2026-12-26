@@ -32,9 +32,8 @@ class Settings(BaseSettings):
 
     # --- auth and limits ---
     jwt_ttl_seconds: int = 86400
-    eval_enabled: bool = True
-    eval_token_ttl_seconds: int = 3600
-    eval_rate_limit: str = "60/minute"
+    mcp_token_ttl_seconds: int = 86400
+    mcp_token_rate_limit: str = "20/minute"
     mcp_rate_limit: str = "120/minute"
 
     # --- firebase auth (optional at startup so unit tests & CI boot without secrets) ---

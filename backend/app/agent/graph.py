@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 from collections.abc import AsyncIterator, Sequence
@@ -72,6 +73,24 @@ def _extract_message_text(content: Any) -> str:
     return ""
 
 
+def _action_id_for_tool_call(call_id: str) -> str:
+    """Return a compact, deterministic action_id safe for request validation.
+
+    Providers like Gemini via LiteLLM can append long `__thought__` signatures (>250 chars)
+    to tool call IDs; hashing long IDs keeps action_id short while staying strictly scoped.
+    """
+    if len(call_id) <= 128:
+        return call_id
+    digest = hashlib.sha256(call_id.encode("utf-8")).hexdigest()
+    return f"act_{digest}"
+
+
+def _order_idempotency_key(user_id: str, request_id: str, call_id: str) -> str:
+    """Return a deterministic idempotency_key guaranteed to fit orders.idempotency_key (<=80)."""
+    digest = hashlib.sha256(f"{user_id}:{request_id}:{call_id}".encode()).hexdigest()[:56]
+    return f"chat_{digest}"
+
+
 def build_agent_graph(
     *,
     model: Any,
@@ -103,6 +122,7 @@ def build_agent_graph(
             name = str(tc["name"])
             args = dict(tc.get("args") or {})
             call_id = str(tc["id"])
+            expected_action_id = _action_id_for_tool_call(call_id)
 
             if name == "place_order":
                 # Hard code-level human-in-the-loop gate before any destructive order placement.
@@ -110,14 +130,14 @@ def build_agent_graph(
                     {
                         "type": "order_approval",
                         "tool": name,
-                        "action_id": call_id,
+                        "action_id": expected_action_id,
                         "args": args,
                         "message": "Confirm placing this order?",
                     }
                 )
                 if isinstance(decision, dict):
                     action_ok = decision.get("action") in (None, "place_order")
-                    id_ok = decision.get("action_id") in (None, call_id)
+                    id_ok = decision.get("action_id") in (None, expected_action_id)
                     approved = bool(decision.get("approved")) and action_ok and id_ok
                 else:
                     approved = str(decision).strip().lower() in (
@@ -146,7 +166,7 @@ def build_agent_graph(
                 if isinstance(decision, dict) and decision.get("ack_high_value") is not None:
                     args["ack_high_value"] = bool(decision["ack_high_value"])
                 if not args.get("idempotency_key") and user_id and request_id:
-                    args["idempotency_key"] = f"{user_id}:{request_id}:{call_id}"
+                    args["idempotency_key"] = _order_idempotency_key(user_id, request_id, call_id)
 
             if name == "clear_cart":
                 # Strictly scoped confirmation gate: unrelated messages or mismatched action_id
@@ -155,7 +175,7 @@ def build_agent_graph(
                     {
                         "type": "clear_cart_approval",
                         "tool": name,
-                        "action_id": call_id,
+                        "action_id": expected_action_id,
                         "args": args,
                         "message": "Clear all items from your cart?",
                     }
@@ -164,7 +184,7 @@ def build_agent_graph(
                     isinstance(decision, dict)
                     and decision.get("approved") is True
                     and decision.get("action") == "clear_cart"
-                    and decision.get("action_id") == call_id
+                    and decision.get("action_id") == expected_action_id
                 )
                 if not approved:
                     outputs.append(

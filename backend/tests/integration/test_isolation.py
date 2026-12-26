@@ -5,21 +5,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.guardrails import ErrorCode
-from app.schemas.auth import EvalTokenRequest
-from app.services.auth_service import create_eval_user_and_token
 from app.services.cart_service import add_or_set_cart_item, remove_cart_item, view_cart
 from app.services.confirmation_service import create_order_preview
 from app.services.order_service import cancel_order, get_order, list_orders, place_order
 from scripts.seed import seed_all
+from tests.integration.helpers import create_test_user_and_token
 
 
 async def test_strict_per_user_isolation(db_session: AsyncSession) -> None:
     await seed_all(db_session)
-    _ta, user_a = await create_eval_user_and_token(
-        db_session, EvalTokenRequest(diet="veg", allergens=[], city="Bengaluru", budget=1000)
+    _ta, user_a = await create_test_user_and_token(
+        db_session, diet="veg", allergens=[], city="Bengaluru", budget=1000
     )
-    _tb, user_b = await create_eval_user_and_token(
-        db_session, EvalTokenRequest(diet="veg", allergens=[], city="Bengaluru", budget=1000)
+    _tb, user_b = await create_test_user_and_token(
+        db_session, diet="veg", allergens=[], city="Bengaluru", budget=1000
     )
 
     await add_or_set_cart_item(db_session, user_a, dish_id="D0001", qty=1)

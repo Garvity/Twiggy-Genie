@@ -530,7 +530,6 @@ async def test_hinglish_incomplete_profile_returns_hinglish_notice() -> None:
         diet="veg",
         allergens=[],
         default_budget_paise=50_000,
-        is_eval=False,
     )
 
     async def _noop_recall(_uid: str, _q: str) -> list[str]:
@@ -894,3 +893,132 @@ async def test_clear_cart_never_triggered_by_unrelated_message_or_wrong_action()
         name == "tool_result" and data["result"].get("error", {}).get("code") == "USER_DECLINED"
         for name, data in res
     )
+
+
+async def test_clear_cart_hashes_long_provider_call_id_for_validation() -> None:
+    from app.agent.graph import _action_id_for_tool_call, _order_idempotency_key
+    from app.schemas.chat import ChatRequest
+
+    long_id = "call_123456__thought__" + ("A" * 260)
+    action_id = _action_id_for_tool_call(long_id)
+    assert len(action_id) <= 128
+    assert action_id.startswith("act_")
+    # Same input produces same deterministic action_id.
+    assert action_id == _action_id_for_tool_call(long_id)
+    # ChatRequest accepts the compact action_id cleanly.
+    req = ChatRequest(
+        thread_id="t1",
+        approve=True,
+        pending_action="clear_cart",
+        action_id=action_id,
+    )
+    assert req.action_id == action_id
+
+    # Order idempotency_key always fits orders.idempotency_key (String(80)).
+    idem_key = _order_idempotency_key(str(uuid.uuid4()), str(uuid.uuid4()), long_id)
+    assert len(idem_key) <= 80
+
+
+def test_add_cart_args_allows_zero_only_for_set_mode() -> None:
+    import pytest
+
+    from app.agent.mcp_tools import _AddCartArgs
+
+    remove = _AddCartArgs(dish_id="D001", qty=0, mode="set")
+    assert remove.qty == 0 and remove.mode == "set"
+
+    with pytest.raises(ValueError):
+        _AddCartArgs(dish_id="D001", qty=0, mode="add")
+
+
+async def test_clear_cart_long_gemini_call_id_round_trips_confirm() -> None:
+    cleared = 0
+    long_call_id = "call_999__thought__" + ("B" * 250)
+
+    async def _fake_clear() -> str:
+        nonlocal cleared
+        cleared += 1
+        return json.dumps({"cart_id": None, "item_count": 0, "reset_reason": "CLEARED"})
+
+    class _LongIdClearModel:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def bind_tools(self, _tools: list[Any]) -> _LongIdClearModel:
+            return self
+
+        async def ainvoke(self, _messages: list[Any]) -> AIMessage:
+            self.calls += 1
+            if self.calls == 1:
+                return AIMessage(
+                    content="",
+                    tool_calls=[{"id": long_call_id, "name": "clear_cart", "args": {}}],
+                )
+            return AIMessage(content="Cart cleared.")
+
+    tool = StructuredTool.from_function(
+        coroutine=_fake_clear,
+        name="clear_cart",
+        description="Clear cart",
+    )
+    user = User(
+        id=uuid.uuid4(),
+        name="Garv",
+        address="4B, Indiranagar, Bengaluru",
+        city="Bengaluru",
+        diet="veg",
+        allergens=[],
+        default_budget_paise=50_000,
+    )
+    saver = InMemorySaver()
+    model = _LongIdClearModel()
+
+    async def _noop_recall(_uid: str, _q: str) -> list[str]:
+        return []
+
+    async def _noop_remember(_uid: str, _msgs: list[dict[str, str]]) -> bool:
+        return True
+
+    turn1 = _parse_sse(
+        [
+            ev
+            async for ev in stream_chat_turn(
+                user=user,
+                bearer_token="tok",
+                thread_id="thread-clear-long",
+                message="Remove everything from my cart",
+                model=model,
+                tools=[tool],
+                checkpointer=saver,
+                recall_fn=_noop_recall,
+                remember_fn=_noop_remember,
+            )
+        ]
+    )
+    preview_ev = next(
+        data for name, data in turn1 if name == "preview" and data.get("approval_required")
+    )
+    action_id = preview_ev["payload"]["action_id"]
+    assert len(action_id) <= 128
+    assert cleared == 0
+
+    turn2 = _parse_sse(
+        [
+            ev
+            async for ev in stream_chat_turn(
+                user=user,
+                bearer_token="tok",
+                thread_id="thread-clear-long",
+                approve=True,
+                pending_action="clear_cart",
+                action_id=action_id,
+                model=model,
+                tools=[tool],
+                checkpointer=saver,
+                recall_fn=_noop_recall,
+                remember_fn=_noop_remember,
+            )
+        ]
+    )
+    assert cleared == 1
+    assert any(name == "tool_result" and data["name"] == "clear_cart" for name, data in turn2)

@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
+import jwt
 from fastapi.testclient import TestClient
 
-from app.core.security import create_access_token
+from app.core.config import settings
+from app.core.security import ALGORITHM, create_access_token
 from app.main import app
 from app.mcp_server.auth import JWTBearerVerifier
 from app.mcp_server.limits import PerUserRateLimiter, parse_rate_limit
@@ -21,18 +24,36 @@ async def test_mcp_exposes_expected_tools_including_clear_cart() -> None:
     assert "clear_cart" in names
 
 
-async def test_jwt_bearer_verifier_accepts_valid_and_rejects_bad() -> None:
+async def test_jwt_bearer_verifier_accepts_user_and_mcp_and_rejects_bad() -> None:
     verifier = JWTBearerVerifier()
     uid = uuid.uuid4()
-    token = create_access_token(uid, kind="eval")
+    mcp_token = create_access_token(uid, kind="mcp")
+    user_token = create_access_token(uid, kind="user")
 
-    access = await verifier.verify_token(token)
-    assert access is not None
-    assert access.client_id == str(uid)
-    assert access.scopes == ["eval"]
+    mcp_access = await verifier.verify_token(mcp_token)
+    assert mcp_access is not None
+    assert mcp_access.client_id == str(uid)
+    assert mcp_access.scopes == ["mcp"]
 
+    user_access = await verifier.verify_token(user_token)
+    assert user_access is not None
+    assert user_access.client_id == str(uid)
+    assert user_access.scopes == ["user"]
+
+    now = datetime.now(tz=UTC)
+    legacy_eval = jwt.encode(
+        {
+            "sub": str(uid),
+            "kind": "eval",
+            "iat": int(now.timestamp()),
+            "exp": int((now + timedelta(hours=1)).timestamp()),
+        },
+        settings.jwt_secret,
+        algorithm=ALGORITHM,
+    )
+    assert await verifier.verify_token(legacy_eval) is None
     assert await verifier.verify_token("not-a-jwt") is None
-    expired = create_access_token(uid, kind="user", ttl_seconds=-10)
+    expired = create_access_token(uid, kind="mcp", ttl_seconds=-10)
     assert await verifier.verify_token(expired) is None
 
 

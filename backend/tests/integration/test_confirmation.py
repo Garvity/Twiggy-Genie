@@ -8,23 +8,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.guardrails import ErrorCode
-from app.schemas.auth import EvalTokenRequest
-from app.services.auth_service import create_eval_user_and_token
 from app.services.cart_service import add_or_set_cart_item
 from app.services.confirmation_service import create_order_preview
 from app.services.order_service import place_order
 from scripts.seed import seed_all
+from tests.integration.helpers import create_test_user_and_token
 
 
 async def test_confirmation_rejects_fake_wrong_user_expired_and_reused(
     db_session: AsyncSession,
 ) -> None:
     await seed_all(db_session)
-    _t1, user_a = await create_eval_user_and_token(
-        db_session, EvalTokenRequest(diet="veg", allergens=[], city="Bengaluru", budget=1000)
+    _t1, user_a = await create_test_user_and_token(
+        db_session, diet="veg", allergens=[], city="Bengaluru", budget=1000
     )
-    _t2, user_b = await create_eval_user_and_token(
-        db_session, EvalTokenRequest(diet="veg", allergens=[], city="Bengaluru", budget=1000)
+    _t2, user_b = await create_test_user_and_token(
+        db_session, diet="veg", allergens=[], city="Bengaluru", budget=1000
     )
 
     await add_or_set_cart_item(db_session, user_a, dish_id="D0001", qty=1)
@@ -62,8 +61,8 @@ async def test_confirmation_rejects_fake_wrong_user_expired_and_reused(
 
 async def test_cart_changed_after_preview_and_high_value_ack(db_session: AsyncSession) -> None:
     await seed_all(db_session)
-    _t, user = await create_eval_user_and_token(
-        db_session, EvalTokenRequest(diet="veg", allergens=[], city="Bengaluru", budget=5000)
+    _t, user = await create_test_user_and_token(
+        db_session, diet="veg", allergens=[], city="Bengaluru", budget=5000
     )
 
     # D0001 is ₹343; qty=7 -> ₹2,401 (> ₹2,000 threshold)

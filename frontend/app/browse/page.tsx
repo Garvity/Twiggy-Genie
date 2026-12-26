@@ -14,6 +14,7 @@ import {
   Star,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
+import { MenuFilterPanel } from "@/components/filters/menu-filter-panel";
 import { useAddToCart, useCart } from "@/components/hooks/use-cart";
 import { useAuth } from "@/components/providers/auth-provider";
 import { DishImage } from "@/components/ui/dish-image";
@@ -24,12 +25,9 @@ import { RequireAuth } from "@/components/ui/require-auth";
 import { DietDot, SafetyChip, SpiceMeter } from "@/components/ui/safety-badges";
 import { api } from "@/lib/api";
 import {
-  CUISINE_OPTIONS,
   DIET_LABEL,
-  DIET_OPTIONS,
   formatAllergenName,
   isSameCity,
-  SPICE_LEVELS,
   SUPPORTED_CITIES,
 } from "@/lib/constants";
 import { isApiError } from "@/lib/errors";
@@ -43,7 +41,7 @@ function BrowseContent() {
   const addToCart = useAddToCart();
 
   const profileIncomplete = Boolean(
-    profile && profile.profile_complete === false && !profile.is_eval,
+    profile && profile.profile_complete === false,
   );
   const [city, setCity] = useState<string>(profile?.city || "");
   const [queryText, setQueryText] = useState("");
@@ -306,192 +304,31 @@ function BrowseContent() {
 
         {/* Expanded Filter Panel */}
         {filtersOpen && (
-          <div className="rounded-2xl bg-surface-lowest border-[1.5px] border-border-ink paper-card p-5 space-y-5">
-            <div className="grid sm:grid-cols-2 gap-5 pb-4 border-b border-outline-variant">
-              <div className="space-y-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant block">
-                  Availability
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  {(
-                    [
-                      { id: "open", label: "Open Now" },
-                      { id: "closed", label: "Closed Now" },
-                    ] as const
-                  ).map((opt) => {
-                    const active = availabilityFilter === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() =>
-                          setAvailabilityFilter((curr) => (curr === opt.id ? "all" : opt.id))
-                        }
-                        className={cn(
-                          "px-4 py-1.5 rounded-full border text-[13px] font-semibold cursor-pointer transition-colors",
-                          active
-                            ? "bg-on-surface text-surface border-border-ink"
-                            : "bg-surface-low border-outline-variant hover:border-border-ink",
-                        )}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
-                    Dietary Preference
-                  </span>
-                  <span className="text-[11px] text-on-surface-variant">
-                    Browse filter only · never changes your Profile
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {DIET_OPTIONS.map((opt) => {
-                    const active = browseDiet === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setBrowseDiet(opt.id)}
-                        className={cn(
-                          "px-3.5 py-1.5 rounded-full border text-[13px] font-semibold cursor-pointer transition-colors",
-                          active
-                            ? "bg-secondary text-on-secondary border-border-ink"
-                            : "bg-surface-low border-outline-variant hover:border-border-ink",
-                        )}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            <div className="space-y-2">
-              <label htmlFor="filter-cuisine" className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant block">
-                Cuisine
-              </label>
-              <select
-                id="filter-cuisine"
-                value={cuisine}
-                onChange={(e) => setCuisine(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-surface-low border border-border-ink text-[13px]"
-              >
-                <option value="">All cuisines</option>
-                {CUISINE_OPTIONS.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant block">
-                Spice level (0–5)
-              </span>
-              <div className="grid grid-cols-4 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setSpiceLevel(null)}
-                  className={cn(
-                    "py-1.5 rounded-lg border text-[12px] font-semibold cursor-pointer",
-                    spiceLevel === null
-                      ? "bg-on-surface text-surface border-border-ink"
-                      : "bg-surface-low border-outline-variant hover:border-border-ink",
-                  )}
-                >
-                  Any
-                </button>
-                {SPICE_LEVELS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    title={opt.label}
-                    aria-label={`Spice level ${opt.label}`}
-                    onClick={() => setSpiceLevel(opt.value)}
-                    className={cn(
-                      "py-1.5 rounded-lg border text-[12px] font-mono font-semibold cursor-pointer",
-                      spiceLevel === opt.value
-                        ? "bg-on-surface text-surface border-border-ink"
-                        : "bg-surface-low border-outline-variant hover:border-border-ink",
-                    )}
-                  >
-                    {opt.value}
-                  </button>
-                ))}
-              </div>
-              {spiceLevel !== null && (
-                <p className="text-[11px] font-mono text-on-surface-variant">
-                  Showing {SPICE_LEVELS[spiceLevel].label}
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex justify-between text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
-                <label htmlFor="filter-max-price">Max dish price</label>
-                <span className="font-mono text-on-surface">
-                  {maxPriceRupees >= 600 ? "Any" : `₹${maxPriceRupees}`}
-                </span>
-              </div>
-              <input
-                id="filter-max-price"
-                type="range"
-                min={100}
-                max={600}
-                step={25}
-                value={maxPriceRupees}
-                onChange={(e) => setMaxPriceRupees(Number(e.target.value))}
-                className="w-full accent-primary cursor-pointer"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <label htmlFor="filter-max-eta" className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant block">
-                  Max ETA
-                </label>
-                <select
-                  id="filter-max-eta"
-                  value={maxEta ?? ""}
-                  onChange={(e) => setMaxEta(e.target.value ? Number(e.target.value) : undefined)}
-                  className="w-full px-2.5 py-2 rounded-lg bg-surface-low border border-border-ink text-[12px]"
-                >
-                  <option value="">Any</option>
-                  <option value="25">≤ 25 min</option>
-                  <option value="30">≤ 30 min</option>
-                  <option value="45">≤ 45 min</option>
-                </select>
-              </div>
-              <div className="space-y-2">
-                <label htmlFor="filter-min-rating" className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant block">
-                  Min rating
-                </label>
-                <select
-                  id="filter-min-rating"
-                  value={minRating ?? ""}
-                  onChange={(e) =>
-                    setMinRating(e.target.value ? Number(e.target.value) : undefined)
-                  }
-                  className="w-full px-2.5 py-2 rounded-lg bg-surface-low border border-border-ink text-[12px]"
-                >
-                  <option value="">Any</option>
-                  <option value="3.5">3.5+</option>
-                  <option value="4">4.0+</option>
-                  <option value="4.5">4.5+</option>
-                </select>
-              </div>
-            </div>
-            </div>
-          </div>
+          <MenuFilterPanel
+            idPrefix="filter"
+            availabilityOptions={[
+              { id: "open", label: "Open Now" },
+              { id: "closed", label: "Closed Now" },
+            ]}
+            availability={availabilityFilter}
+            onAvailabilityChange={(next) =>
+              setAvailabilityFilter(next as "all" | "open" | "closed")
+            }
+            diet={browseDiet}
+            onDietChange={setBrowseDiet}
+            dietNote="Browse filter only · never changes your Profile"
+            showCuisine
+            cuisine={cuisine}
+            onCuisineChange={setCuisine}
+            spiceLevel={spiceLevel}
+            onSpiceLevelChange={setSpiceLevel}
+            maxPriceRupees={maxPriceRupees}
+            onMaxPriceChange={setMaxPriceRupees}
+            maxEta={maxEta}
+            onMaxEtaChange={setMaxEta}
+            minRating={minRating}
+            onMinRatingChange={setMinRating}
+          />
         )}
       </div>
 

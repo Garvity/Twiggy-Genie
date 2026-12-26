@@ -11,6 +11,10 @@ import {
   Sparkles,
   TicketCheck,
 } from "lucide-react";
+import {
+  LandingHeaderActions,
+  LandingHeroActions,
+} from "@/components/landing/landing-auth-controls";
 import { BrandMark } from "@/components/ui/brand-mark";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { SUPPORTED_CITIES } from "@/lib/constants";
@@ -118,18 +122,7 @@ export default function LandingPage() {
 
           <div className="flex items-center gap-2.5">
             <ThemeToggle />
-            <Link
-              href="/connect"
-              className="hidden sm:inline-flex items-center px-4 py-2 rounded-full bg-surface-lowest border border-border-ink paper-card-sm text-[13px] font-semibold hover:bg-surface-low transition-colors"
-            >
-              Connect assistant
-            </Link>
-            <Link
-              href="/genie"
-              className="inline-flex items-center px-4 py-2 rounded-full bg-primary text-on-primary border border-border-ink paper-card-sm text-[13px] font-semibold hover:opacity-95 transition-opacity"
-            >
-              Try Genie
-            </Link>
+            <LandingHeaderActions />
           </div>
         </div>
       </header>
@@ -155,21 +148,7 @@ export default function LandingPage() {
               dishes in 6 Indian cities.
             </p>
 
-            <div className="flex flex-wrap items-center gap-3">
-              <Link
-                href="/genie"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-primary text-on-primary border-2 border-border-ink paper-card paper-card-press text-[14px] font-semibold"
-              >
-                Try Genie
-                <ArrowRight className="w-4 h-4" />
-              </Link>
-              <Link
-                href="/connect"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-surface-lowest text-on-surface border-[1.5px] border-border-ink paper-card-sm hover:bg-surface-low text-[14px] font-semibold transition-colors"
-              >
-                Connect your assistant
-              </Link>
-            </div>
+            <LandingHeroActions />
 
             <div className="flex flex-wrap items-center gap-2 pt-1 text-[12px] text-on-surface-variant">
               <span className="px-2.5 py-1 rounded-md border border-border-ink bg-surface-lowest text-on-surface font-bold tracking-wide text-[11px]">
@@ -399,7 +378,7 @@ export default function LandingPage() {
                 </span>
               </div>
               <p className="text-[13px] text-on-surface-variant">
-                One-click Model Context Protocol setup with 8 audited ordering tools over Streamable HTTP.
+                One-click Model Context Protocol setup with 9 audited ordering tools over Streamable HTTP.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">

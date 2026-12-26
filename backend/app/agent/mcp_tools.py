@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 import httpx
 from langchain_core.tools import StructuredTool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.core.config import settings
 
@@ -87,9 +87,15 @@ class _MenuArgs(BaseModel):
 
 class _AddCartArgs(BaseModel):
     dish_id: str
-    qty: int = Field(default=1, ge=1)
+    qty: int = Field(default=1, ge=0)
     mode: Literal["add", "set"] = "add"
     replace_cart: bool = False
+
+    @model_validator(mode="after")
+    def _validate_qty_for_mode(self) -> _AddCartArgs:
+        if self.mode == "add" and self.qty < 1:
+            raise ValueError("qty must be >= 1 when mode='add'.")
+        return self
 
 
 class _EmptyArgs(BaseModel):
@@ -146,7 +152,8 @@ def build_mcp_tools(
             coroutine=_make_coro("add_to_cart"),
             name="add_to_cart",
             description=(
-                "Add (mode='add') or set exact quantity (mode='set') for a dish id in the cart."
+                "Add (mode='add') or set exact quantity (mode='set') for a dish id in the cart. "
+                "Use mode='set' with qty=0 to remove one specific dish without clearing the cart."
             ),
             args_schema=_AddCartArgs,
         ),
@@ -160,7 +167,10 @@ def build_mcp_tools(
             coroutine=_make_coro("clear_cart"),
             name="clear_cart",
             description=(
-                "Empty the user's active cart completely. Requires explicit user confirmation."
+                "Empty the ENTIRE active cart at once. ONLY use when the user explicitly asks "
+                "to clear/empty everything or start over — NEVER use to remove one or specific "
+                "items (use add_to_cart with mode='set', qty=0 for specific dishes). "
+                "Requires explicit user confirmation."
             ),
             args_schema=_EmptyArgs,
         ),

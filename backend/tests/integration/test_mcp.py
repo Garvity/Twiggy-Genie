@@ -13,9 +13,8 @@ from mcp.types import CallToolResult, TextContent
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.mcp_server.server import EXPECTED_TOOL_NAMES, mcp_server
-from app.schemas.auth import EvalTokenRequest
-from app.services.auth_service import create_eval_user_and_token
 from scripts.seed import seed_all
+from tests.integration.helpers import create_test_user_and_token
 
 
 async def _call(name: str, args: dict[str, Any]) -> CallToolResult:
@@ -26,9 +25,13 @@ async def _call(name: str, args: dict[str, Any]) -> CallToolResult:
 
 async def test_mcp_tools_end_to_end_order_flow(db_session: AsyncSession) -> None:
     await seed_all(db_session)
-    token, user = await create_eval_user_and_token(
+    token, user = await create_test_user_and_token(
         db_session,
-        EvalTokenRequest(diet="veg", allergens=["peanut"], city="Bengaluru", budget=500),
+        diet="veg",
+        allergens=["peanut"],
+        city="Bengaluru",
+        budget=500,
+        token_kind="mcp",
     )
 
     tools = await mcp_server.list_tools()
@@ -37,7 +40,7 @@ async def test_mcp_tools_end_to_end_order_flow(db_session: AsyncSession) -> None
     access = AccessToken(
         token=token,
         client_id=str(user.id),
-        scopes=["eval"],
+        scopes=["mcp"],
         subject=str(user.id),
     )
     ctx_token = auth_context_var.set(AuthenticatedUser(access))

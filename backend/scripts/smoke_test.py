@@ -1,12 +1,13 @@
-"""Live URL smoke test verifying health, /api/eval/token, and /mcp read tools.
+"""Live URL smoke test verifying health and /mcp read tools with an authenticated token.
 
 Usage (from backend/):
-    uv run python -m scripts.smoke_test --base-url https://your-host.onrender.com
+    uv run python -m scripts.smoke_test --base-url https://your-host.onrender.com --token <mcp-jwt>
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 import httpx
@@ -14,7 +15,7 @@ import httpx
 from evals.adversarial_test import EXPECTED_TOOLS, MCPHttpClient
 
 
-def run_smoke(base_url: str) -> int:
+def run_smoke(base_url: str, token: str) -> int:
     base = base_url.rstrip("/")
 
     hz = httpx.get(f"{base}/healthz", timeout=15.0)
@@ -25,16 +26,10 @@ def run_smoke(base_url: str) -> int:
     ah.raise_for_status()
     print(f"[OK] GET /api/health -> {ah.json()}")
 
-    tok_resp = httpx.post(
-        f"{base}/api/eval/token",
-        json={"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500},
-        timeout=15.0,
-    )
-    tok_resp.raise_for_status()
-    body = tok_resp.json()
-    assert set(body.keys()) == {"token"}, f"Unexpected eval token response keys: {body.keys()}"
-    token = body["token"]
-    print("[OK] POST /api/eval/token -> {'token': '...'}")
+    if not token:
+        raise SystemExit(
+            "Provide an authenticated MCP bearer token via --token or TWIGGY_MCP_TOKEN."
+        )
 
     client = MCPHttpClient(base, token=token)
     try:
@@ -61,8 +56,9 @@ def run_smoke(base_url: str) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Smoke test a running Twiggy Genie backend")
     parser.add_argument("--base-url", default="http://localhost:8000")
+    parser.add_argument("--token", default=os.getenv("TWIGGY_MCP_TOKEN", ""))
     args = parser.parse_args()
-    return run_smoke(args.base_url)
+    return run_smoke(args.base_url, args.token)
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import AsyncSessionLocal
 from app.core.errors import AppError
-from app.core.security import decode_access_token
+from app.core.security import TokenKind, decode_access_token
 from app.guardrails import ErrorCode, status_for_code
 from app.models import User
 
@@ -28,9 +28,20 @@ async def get_session() -> AsyncIterator[AsyncSession]:
             raise
 
 
-async def user_from_token(session: AsyncSession, token: str) -> User:
-    """Decode a backend JWT and load the corresponding User (shared with /mcp)."""
+async def user_from_token(
+    session: AsyncSession,
+    token: str,
+    *,
+    allowed_kinds: tuple[TokenKind, ...] = ("user",),
+) -> User:
+    """Decode a backend JWT, enforce token kind, and load the User (shared with /mcp)."""
     payload = decode_access_token(token)
+    if payload.kind not in allowed_kinds:
+        raise AppError(
+            ErrorCode.UNAUTHORIZED,
+            "Token type is not permitted for this endpoint.",
+            status_code=status_for_code(ErrorCode.UNAUTHORIZED),
+        )
     user = await session.get(User, payload.user_id)
     if user is None:
         raise AppError(

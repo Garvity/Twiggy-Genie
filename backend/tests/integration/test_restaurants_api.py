@@ -6,18 +6,16 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
-from app.schemas.auth import EvalTokenRequest
-from app.services.auth_service import create_eval_user_and_token
 from app.services.menu_service import get_restaurant_menu
 from app.services.restaurant_service import search_restaurants
 from scripts.seed import seed_all
+from tests.integration.helpers import create_test_user_and_token
 
 
 async def test_search_and_menu_against_db(db_session: AsyncSession) -> None:
     await seed_all(db_session)
-    _tok, user = await create_eval_user_and_token(
-        db_session,
-        EvalTokenRequest(diet="veg", allergens=["peanut"], city="Bengaluru", budget=400),
+    _tok, user = await create_test_user_and_token(
+        db_session, diet="veg", allergens=["peanut"], city="Bengaluru", budget=400
     )
 
     res = await search_restaurants(db_session, user, max_price_paise=35_000, limit=20)
