@@ -9,11 +9,11 @@ import {
   ReceiptText,
   ShoppingBag,
   Sparkles,
-  UserRound,
   UtensilsCrossed,
 } from "lucide-react";
 import { useAuth } from "@/components/providers/auth-provider";
 import { useCart } from "@/components/hooks/use-cart";
+import { ProfileMenu } from "@/components/layout/profile-menu";
 import { BrandMark } from "@/components/ui/brand-mark";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { formatPaise } from "@/lib/money";
@@ -23,7 +23,6 @@ const NAV_ITEMS = [
   { href: "/genie", label: "Genie", icon: Sparkles },
   { href: "/browse", label: "Browse", icon: UtensilsCrossed },
   { href: "/orders", label: "Orders", icon: ReceiptText },
-  { href: "/profile", label: "Profile", icon: UserRound },
 ] as const;
 
 function matchesPath(pathname: string, href: string) {
@@ -82,7 +81,7 @@ function MobileNavLinks({ pathname }: { pathname: string }) {
       aria-label="Mobile navigation"
       className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-border-ink bg-surface/98 backdrop-blur-sm"
     >
-      <div className="grid grid-cols-4 h-16">
+      <div className="grid grid-cols-3 h-16">
         {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
           const active = matchesPath(pathname, href);
           return (
@@ -137,21 +136,21 @@ export function AppShell({
       <header className="sticky top-0 z-30 border-b border-outline-variant bg-surface/95 backdrop-blur-sm">
         <div
           className={cn(
-            "mx-auto px-4 md:px-6 h-16 flex items-center justify-between gap-3",
+            "mx-auto px-3 sm:px-4 md:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-3",
             fullWidth ? "max-w-[1600px]" : "max-w-6xl",
           )}
         >
-          <BrandMark href="/" />
+          <BrandMark href="/" size="sm" className="sm:gap-2" />
 
           <Suspense fallback={<DesktopNavLinks pathname="" />}>
             <ActiveDesktopNav />
           </Suspense>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <Link
               href="/cart"
               aria-label={`View cart, ${itemCount} items`}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-lowest border border-border-ink paper-card-sm text-[13px] font-semibold hover:bg-surface-low transition-colors"
+              className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full bg-surface-lowest border border-border-ink paper-card-sm text-[13px] font-semibold hover:bg-surface-low transition-colors shrink-0"
             >
               <ShoppingBag className="w-4 h-4 text-primary" strokeWidth={2.2} />
               <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-primary text-on-primary text-[11px] font-bold font-mono tabular-nums">
@@ -164,22 +163,27 @@ export function AppShell({
               )}
             </Link>
 
-            <ThemeToggle />
+            <ThemeToggle className="p-0.5 sm:p-1" />
 
             {isAuthenticated ? (
-              <button
-                type="button"
-                onClick={handleLogout}
-                title="Sign out"
-                aria-label="Sign out"
-                className="hidden sm:inline-flex w-9 h-9 rounded-full bg-surface-lowest border border-border-ink paper-card-sm items-center justify-center text-on-surface hover:bg-surface-low transition-colors cursor-pointer"
-              >
-                <LogOut className="w-4 h-4" strokeWidth={2.1} />
-              </button>
+              <>
+                <Suspense fallback={null}>
+                  <ProfileMenu />
+                </Suspense>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  title="Sign out"
+                  aria-label="Sign out"
+                  className="inline-flex w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-surface-lowest border border-border-ink paper-card-sm items-center justify-center text-on-surface hover:bg-surface-low transition-colors cursor-pointer shrink-0"
+                >
+                  <LogOut className="w-4 h-4" strokeWidth={2.1} />
+                </button>
+              </>
             ) : (
               <Link
                 href="/auth"
-                className="hidden sm:inline-flex px-4 py-1.5 rounded-full bg-primary text-on-primary border border-border-ink paper-card-sm text-[13px] font-semibold hover:opacity-95"
+                className="inline-flex px-3 sm:px-4 py-1.5 rounded-full bg-primary text-on-primary border border-border-ink paper-card-sm text-[12px] sm:text-[13px] font-semibold hover:opacity-95 shrink-0"
               >
                 Sign in
               </Link>

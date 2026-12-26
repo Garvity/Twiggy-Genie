@@ -68,9 +68,9 @@ function CartContent() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-4 md:px-6 py-6 space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1">
+    <div className="max-w-6xl mx-auto px-3 sm:px-4 md:px-6 py-4 sm:py-6 pb-36 lg:pb-8 space-y-4 sm:space-y-6 overflow-x-clip">
+      <div className="flex flex-wrap items-end justify-between gap-3 sm:gap-4">
+        <div className="space-y-1 min-w-0">
           <Link
             href="/genie"
             className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-on-surface-variant hover:text-on-surface mb-1"
@@ -78,20 +78,22 @@ function CartContent() {
             <ArrowLeft className="w-4 h-4" />
             Back to Genie
           </Link>
-          <h1 className="font-headline font-bold text-[32px] leading-9">Your Cart</h1>
-          <p className="text-[14px] text-on-surface-variant">
+          <h1 className="font-headline font-bold text-[26px] sm:text-[32px] leading-8 sm:leading-9">
+            Your Cart
+          </h1>
+          <p className="text-[13px] sm:text-[14px] text-on-surface-variant">
             Single-kitchen cart · {cart?.item_count ?? 0} item
             {(cart?.item_count ?? 0) === 1 ? "" : "s"}
           </p>
         </div>
 
         {cart && cart.item_count > 0 && (
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => clearCart.mutate()}
               disabled={clearCart.isPending}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-surface-lowest border border-border-ink paper-card-sm text-[13px] font-semibold hover:bg-error-container hover:text-on-error-container cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-full bg-surface-lowest border border-border-ink paper-card-sm text-[12px] sm:text-[13px] font-semibold hover:bg-error-container hover:text-on-error-container cursor-pointer disabled:opacity-50"
             >
               <Trash2 className="w-3.5 h-3.5" />
               Clear cart
@@ -99,7 +101,7 @@ function CartContent() {
             {cart.restaurant_id && (
               <Link
                 href={`/restaurants/${cart.restaurant_id}`}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-surface-lowest border border-border-ink paper-card-sm text-[13px] font-semibold hover:bg-surface-low"
+                className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-1.5 sm:py-2 rounded-full bg-surface-lowest border border-border-ink paper-card-sm text-[12px] sm:text-[13px] font-semibold hover:bg-surface-low"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Add items
@@ -154,7 +156,7 @@ function CartContent() {
       ) : (
         <div className="grid lg:grid-cols-12 gap-6 items-start">
           {/* Left kitchen & items column */}
-          <div className="lg:col-span-8 space-y-4">
+          <div className="lg:col-span-8 min-w-0 space-y-4">
             <GroupOrderPanel hasCartItems={cart.items.length > 0} />
 
             <section className="rounded-2xl bg-surface-lowest border-[1.5px] border-border-ink paper-card overflow-hidden">
@@ -263,8 +265,8 @@ function CartContent() {
           </div>
 
           {/* Right summary column */}
-          <aside className="lg:col-span-4 space-y-4 lg:sticky lg:top-24">
-            <div className="rounded-2xl bg-surface-lowest border-[1.5px] border-border-ink paper-card p-4 flex items-start justify-between gap-3">
+          <aside className="lg:col-span-4 min-w-0 space-y-3 sm:space-y-4 lg:sticky lg:top-[4.5rem]">
+            <div className="rounded-2xl bg-surface-lowest border-[1.5px] border-border-ink paper-card p-3.5 sm:p-4 flex items-start justify-between gap-3">
               <div className="flex items-start gap-2.5 min-w-0">
                 <MapPin className="w-4 h-4 text-primary mt-0.5 shrink-0" />
                 <div className="min-w-0">
@@ -287,8 +289,8 @@ function CartContent() {
               </Link>
             </div>
 
-            <div className="rounded-2xl bg-surface-lowest border-2 border-border-ink paper-card p-5 space-y-4">
-              <h2 className="font-headline font-semibold text-[22px] leading-7">
+            <div className="rounded-2xl bg-surface-lowest border-2 border-border-ink paper-card p-4 sm:p-5 [@media(max-height:700px)]:p-4 space-y-3 sm:space-y-4 [@media(max-height:700px)]:space-y-2.5">
+              <h2 className="font-headline font-semibold text-[20px] sm:text-[22px] leading-7">
                 Bill summary
               </h2>
 
@@ -362,6 +364,31 @@ function CartContent() {
       )}
 
       <OrderPreviewModal open={previewOpen} onClose={() => setPreviewOpen(false)} />
+
+      {/* Sticky mobile/tablet checkout bar (sits cleanly above mobile bottom nav) */}
+      {cart && cart.items.length > 0 && (
+        <div className="lg:hidden fixed bottom-16 inset-x-0 z-20 border-t-2 border-border-ink bg-surface/98 backdrop-blur-sm px-3 sm:px-4 py-2.5">
+          <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                {cart.item_count} item{cart.item_count === 1 ? "" : "s"} · To pay
+              </p>
+              <p className="font-headline font-bold text-[20px] leading-6 tabular-nums">
+                {formatPaise(cart.total_paise)}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPreviewOpen(true)}
+              disabled={cart.restaurant_is_open === false}
+              className="inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2.5 rounded-full bg-primary text-on-primary border-2 border-border-ink paper-card-sm text-[13px] font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              Preview order
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
