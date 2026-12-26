@@ -16,7 +16,7 @@ class ChatRequest(BaseModel):
     approve: bool | None = None
     ack_high_value: bool | None = None
     pending_action: Literal["place_order", "clear_cart"] | None = None
-    action_id: str | None = Field(default=None, min_length=1, max_length=128)
+    action_id: str | None = Field(default=None, min_length=1, max_length=1024)
 
     @model_validator(mode="after")
     def _validate_message_or_approve(self) -> ChatRequest:
