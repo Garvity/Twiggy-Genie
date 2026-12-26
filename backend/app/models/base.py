@@ -47,6 +47,13 @@ class CartStatus(StrEnum):
     ABANDONED = "ABANDONED"
 
 
+class GroupOrderStatus(StrEnum):
+    OPEN = "OPEN"
+    ORDERED = "ORDERED"
+    REVOKED = "REVOKED"
+    EXPIRED = "EXPIRED"
+
+
 class OrderStatus(StrEnum):
     PLACED = "PLACED"
     ACCEPTED = "ACCEPTED"
