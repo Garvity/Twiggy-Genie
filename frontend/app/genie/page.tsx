@@ -903,6 +903,41 @@ function GenieContent() {
     }
   };
 
+  const safetySummaryCard = profile ? (
+    <div className="p-3 border-t border-outline-variant space-y-2 shrink-0">
+      <div className="rounded-xl bg-surface-lowest border border-border-ink p-3 space-y-1.5 text-[12px]">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+            Safety &amp; lock
+          </span>
+          <Link
+            href="/profile"
+            onClick={() => setMobileThreadsOpen(false)}
+            className="text-[11px] font-semibold text-primary hover:underline shrink-0"
+          >
+            Change
+          </Link>
+        </div>
+        <div className="flex justify-between gap-2">
+          <span className="text-on-surface-variant">Diet</span>
+          <span className="font-semibold">{DIET_LABEL[profile.diet]}</span>
+        </div>
+        <div className="flex justify-between gap-2">
+          <span className="text-on-surface-variant">Allergens</span>
+          <span className="font-semibold text-right truncate">
+            {profile.allergens.length
+              ? profile.allergens.map(formatAllergenName).join(", ")
+              : "None"}
+          </span>
+        </div>
+        <div className="flex justify-between gap-2">
+          <span className="text-on-surface-variant">City</span>
+          <span className="font-semibold truncate">{profile.city || "None"}</span>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   const cartPanel = (
     <div className="flex flex-col h-full">
       <div className="p-4 border-b border-outline-variant flex items-center justify-between gap-2">
@@ -948,7 +983,7 @@ function GenieContent() {
       </div>
 
       {/* Cart lines */}
-      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5">
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-2.5">
         {cart?.reset_reason === "STALE" && (
           <div className="rounded-xl bg-tertiary-container text-on-tertiary-container border border-border-ink p-2.5 text-[11px] font-semibold">
             Your earlier cart had expired. Start a fresh order anytime.
@@ -1062,7 +1097,7 @@ function GenieContent() {
       </div>
 
       {/* Cart footer */}
-      <div className="p-4 border-t border-outline-variant bg-surface-lowest space-y-3">
+      <div className="p-4 [@media(max-height:700px)]:p-3 border-t border-outline-variant bg-surface-lowest space-y-3 [@media(max-height:700px)]:space-y-2 shrink-0">
         <div className="flex items-center justify-between text-[13px] text-on-surface-variant">
           <span>Subtotal</span>
           <span className="font-mono tabular-nums">
@@ -1094,7 +1129,7 @@ function GenieContent() {
   );
 
   return (
-    <div className="flex h-[calc(100dvh-4rem)] max-w-[1600px] mx-auto overflow-hidden">
+    <div className="flex h-[calc(100dvh-3.5rem)] sm:h-[calc(100dvh-4rem)] max-w-[1600px] mx-auto overflow-hidden">
       {/* Left Thread Sidebar (desktop) */}
       {sidebarOpen && (
         <aside className="hidden md:flex w-64 shrink-0 flex-col border-r border-outline-variant bg-surface-low">
@@ -1118,7 +1153,7 @@ function GenieContent() {
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
+          <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-1.5">
             {threads.length === 0 ? (
               <p className="text-[12px] text-on-surface-variant px-2 py-4 text-center">
                 Your conversations are saved here per user.
@@ -1228,36 +1263,7 @@ function GenieContent() {
           </div>
 
           {/* Safety summary card */}
-          {profile && (
-            <div className="p-3 border-t border-outline-variant space-y-2">
-              <div className="rounded-xl bg-surface-lowest border border-border-ink p-3 space-y-1.5 text-[12px]">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
-                    Safety &amp; lock
-                  </span>
-                  <Link href="/profile" className="text-[11px] font-semibold text-primary hover:underline">
-                    Change
-                  </Link>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-on-surface-variant">Diet</span>
-                  <span className="font-semibold">{DIET_LABEL[profile.diet]}</span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-on-surface-variant">Allergens</span>
-                  <span className="font-semibold text-right truncate">
-                    {profile.allergens.length
-                      ? profile.allergens.map(formatAllergenName).join(", ")
-                      : "None"}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-on-surface-variant">City</span>
-                  <span className="font-semibold">{profile.city || "None"}</span>
-                </div>
-              </div>
-            </div>
-          )}
+          {safetySummaryCard}
         </aside>
       )}
 
@@ -1925,7 +1931,7 @@ function GenieContent() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
+            <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-1.5">
               {threads.length === 0 ? (
                 <p className="text-[12px] text-on-surface-variant px-2 py-4 text-center">
                   Your conversations are saved here per user.
@@ -2024,13 +2030,19 @@ function GenieContent() {
                 })
               )}
             </div>
+            {safetySummaryCard}
           </div>
         </div>
       )}
 
       {/* Mobile Cart Drawer */}
       {mobileCartOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden flex justify-end bg-black/50">
+        <div
+          className="fixed inset-0 z-40 lg:hidden flex justify-end bg-black/50"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobileCartOpen(false);
+          }}
+        >
           <div className="w-full max-w-xs h-full bg-surface-low border-l-2 border-border-ink">
             {cartPanel}
           </div>
