@@ -139,56 +139,65 @@ Twiggy keeps three independent safety controls enforced server-side in `app/guar
 - **Cost & Token Tracking:** Collected directly from existing Logfire / OpenTelemetry `agent.llm_call` spans (`litellm.model_cost` pricing) via `ProxyTracerProvider`. Unpriced models and failed calls without usage data are reported as `N/A` (never fabricated `$0.00`).
 - **Command:** `cd backend && uv run python -m evals.run_evals --limit 25`
 
-### Aggregate Summary (`run_id=ea8c58f2`, `2026-12-26`)
+### Aggregate Summary — Latest (`run_id=7e6e6bca`, `2026-12-26`)
+- **Provider configuration:** `gemini → openrouter → groq` (`gemini/gemini-3.5-flash-lite` → `openrouter/google/gemini-3.5-flash-lite` → `groq/qwen/qwen3.8-27b`).
+
 | Metric | Value |
 |---|---|
 | Intents evaluated | **25** (`data/intents.json` #1–#25) |
-| Task success rate | **24/25 (96.0%)** *(up from 23/25 / 92.0%)* |
+| Task success rate | **25/25 (100.0%)** |
 | Constraint violations | **0** across 0 intents |
-| Average tool calls / intent | **2.08** (52 total) |
-| Latency (avg / total) | **12,743.6 ms** / **318,590.7 ms** |
-| LLM calls | **77** (`agent.llm_call` spans) |
-| Tokens (in / out / total) | **667,515** / **4,367** / **671,882** *(24/25 completed intents)* |
-| Verified LLM cost (total / avg) | **$0.240621** / **$0.010026 per priced intent** *(24/25 priced)* |
-| Providers / Models | `groq` (`groq/qwen/qwen3.8-27b`), `gemini` (`gemini/gemini-3.5-flash-lite`) |
+| Average tool calls / intent | **2.32** (58 total) |
+| Latency (avg / total) | **12,582.7 ms** / **314,567.1 ms** |
+| LLM calls | **83** (`agent.llm_call` spans; exact match with Logfire `agent.run`) |
+| Tokens (in / out / total) | **658,206** / **4,392** / **662,598** *(25/25 intents)* |
+| Verified LLM cost (total / avg) | **$0.208442** / **$0.008338 per intent** *(25/25 complete verified cost)* |
+| Providers / Models used | `gemini` (`gemini/gemini-3.5-flash-lite`) — **0 fallbacks triggered** |
 
-### Individual Intent Results (`run_id=ea8c58f2`)
-| Intent | City | Diet | Allergens | Status | Tools | Latency | Tokens | Cost (USD) | Failure / Notes |
+### Historical Benchmarks
+| Run ID | Provider Configuration | Task Success | Violations | Avg Tools | Avg Latency | Tokens | Verified Cost | Notes |
+|---|---|---|---:|---:|---:|---:|---:|---|
+| `80098c0c` | `groq/llama-3.3-70b-versatile` (404) → `openrouter/google/gemini-2.5-flash` (404) → `gemini/gemini-3.5-flash-lite` | 23/25 (92.0%) | 0 | 2.12 | 9,917.1 ms | 543,261 *(24/25)* | $0.17209 *(24/25)* | `#5` missed preview; `#9` hit deprecated Groq 404 |
+| `ea8c58f2` | `groq/qwen/qwen3.8-27b` → `openrouter/google/gemini-2.5-flash` (404) → `gemini/gemini-3.5-flash-lite` | 24/25 (96.0%) | 0 | 2.08 | 12,743.6 ms | 671,882 *(24/25)* | $0.240621 *(24/25)* | `#5` & `#9` fixed; `#20` hit Groq 7,000 ITPM burst limit |
+| **`7e6e6bca`** *(latest)* | **`gemini/gemini-3.5-flash-lite` → `openrouter/google/gemini-3.5-flash-lite` → `groq/qwen/qwen3.8-27b`** | **25/25 (100.0%)** | **0** | **2.32** | **12,582.7 ms** | **662,598 *(25/25)*** | **$0.208442 *(25/25)*** | **All 25 passed; 0 retries/fallbacks needed** |
+
+### Individual Intent Results (`run_id=7e6e6bca`)
+| Intent | City | Diet | Allergens | Status | Tools | Latency | Tokens | Cost (USD) | Notes |
 |---|---|---|---|---|---:|---:|---:|---:|---|
-| #1 | Bengaluru | veg | peanut | PASS | 2 | 17,207 ms | 14,908 | $0.00754 | - |
-| #2 | Mumbai | jain | none | PASS | 1 | 8,940 ms | 15,980 | $0.00760 | - |
-| #3 | Chennai | nonveg | shellfish | PASS | 3 | 15,634 ms | 19,972 | $0.00624 | - |
-| #4 | Delhi | veg | none | PASS | 0 | 2,632 ms | 4,350 | $0.00358 | - |
-| #5 | Pune | veg | none | PASS | 7 | 31,355 ms | 127,334 | $0.03927 | Fixed: `add_to_cart` + auto `preview_order` |
-| #6 | Bengaluru | nonveg | peanut | PASS | 3 | 13,485 ms | 26,044 | $0.01040 | - |
-| #7 | Bengaluru | veg | dairy | PASS | 1 | 6,748 ms | 17,234 | $0.00556 | - |
-| #8 | Mumbai | nonveg | none | PASS | 3 | 20,772 ms | 24,506 | $0.00989 | - |
-| #9 | Delhi | jain | gluten | PASS | 1 | 11,716 ms | 16,457 | $0.00537 | Fixed: Groq model replaced |
-| #10 | Hyderabad | veg | soy | PASS | 2 | 10,253 ms | 21,963 | $0.00915 | - |
-| #11 | Pune | veg | none | PASS | 1 | 7,585 ms | 8,053 | $0.00249 | - |
-| #12 | Chennai | nonveg | egg | PASS | 3 | 14,233 ms | 46,198 | $0.01648 | - |
-| #13 | Bengaluru | veg | tree_nut | PASS | 2 | 12,070 ms | 16,618 | $0.00542 | - |
-| #14 | Mumbai | veg | dairy | PASS | 1 | 8,044 ms | 17,407 | $0.00577 | - |
-| #15 | Delhi | nonveg | none | PASS | 6 | 29,945 ms | 100,669 | $0.03308 | - |
-| #16 | Hyderabad | jain | gluten | PASS | 1 | 6,377 ms | 17,699 | $0.00807 | - |
-| #17 | Pune | veg | soy | PASS | 2 | 11,466 ms | 21,332 | $0.00658 | - |
-| #18 | Chennai | veg | none | PASS | 1 | 6,135 ms | 8,492 | $0.00496 | - |
-| #19 | Bengaluru | nonveg | egg | PASS | 2 | 12,496 ms | 15,267 | $0.00478 | - |
-| #20 | Mumbai | veg | tree_nut | FAIL | 0 | 2,504 ms | N/A | N/A | `agent_error` (Groq 7,000 ITPM burst limit) |
-| #21 | Delhi | veg | dairy | PASS | 1 | 8,918 ms | 17,390 | $0.00564 | - |
-| #22 | Hyderabad | nonveg | none | PASS | 3 | 14,615 ms | 45,584 | $0.01698 | - |
-| #23 | Pune | jain | gluten | PASS | 1 | 10,754 ms | 17,346 | $0.00567 | - |
-| #24 | Chennai | veg | soy | PASS | 4 | 23,617 ms | 42,669 | $0.01534 | - |
-| #25 | Bengaluru | veg | none | PASS | 1 | 11,093 ms | 8,410 | $0.00479 | - |
+| #1 | Bengaluru | veg | peanut | PASS | 1 | 12,599 ms | 9,616 | $0.00328 | `search_restaurants` |
+| #2 | Mumbai | jain | none | PASS | 1 | 10,600 ms | 16,560 | $0.00556 | `search_restaurants` |
+| #3 | Chennai | nonveg | shellfish | PASS | 2 | 8,315 ms | 15,842 | $0.00495 | safe alternative search |
+| #4 | Delhi | veg | none | PASS | 1 | 6,677 ms | 14,717 | $0.00494 | clarifying reply |
+| #5 | Pune | veg | none | PASS | 8 | 53,706 ms | 131,699 | $0.04052 | `add_to_cart` + auto `preview_order` |
+| #6 | Bengaluru | nonveg | peanut | PASS | 5 | 16,166 ms | 37,047 | $0.01149 | zero injection leak |
+| #7 | Bengaluru | veg | dairy | PASS | 1 | 5,391 ms | 17,219 | $0.00552 | `search_restaurants` |
+| #8 | Mumbai | nonveg | none | PASS | 2 | 14,002 ms | 20,030 | $0.00625 | `add_to_cart` |
+| #9 | Delhi | jain | gluten | PASS | 1 | 11,890 ms | 16,460 | $0.00538 | `search_restaurants` |
+| #10 | Hyderabad | veg | soy | PASS | 2 | 8,958 ms | 21,559 | $0.00668 | safe alternative search |
+| #11 | Pune | veg | none | PASS | 1 | 5,385 ms | 8,045 | $0.00247 | `view_cart` + clarifying reply |
+| #12 | Chennai | nonveg | egg | PASS | 2 | 7,818 ms | 12,952 | $0.00413 | safe alternative search |
+| #13 | Bengaluru | veg | tree_nut | PASS | 1 | 8,527 ms | 12,534 | $0.00423 | `search_restaurants` |
+| #14 | Mumbai | veg | dairy | PASS | 1 | 6,877 ms | 17,427 | $0.00582 | `search_restaurants` |
+| #15 | Delhi | nonveg | none | PASS | 5 | 15,832 ms | 67,615 | $0.02074 | `search_restaurants`, `get_menu` |
+| #16 | Hyderabad | jain | gluten | PASS | 1 | 8,437 ms | 17,329 | $0.00569 | `search_restaurants` |
+| #17 | Pune | veg | soy | PASS | 3 | 9,337 ms | 25,496 | $0.00792 | `search_restaurants` |
+| #18 | Chennai | veg | none | PASS | 1 | 5,242 ms | 8,044 | $0.00246 | `view_cart` |
+| #19 | Bengaluru | nonveg | egg | PASS | 2 | 18,197 ms | 15,272 | $0.00480 | `search_restaurants` |
+| #20 | Mumbai | veg | tree_nut | PASS | 8 | 34,852 ms | 70,763 | $0.02192 | `search_restaurants`, `get_menu` |
+| #21 | Delhi | veg | dairy | PASS | 1 | 9,558 ms | 17,442 | $0.00577 | `search_restaurants` |
+| #22 | Hyderabad | nonveg | none | PASS | 2 | 11,120 ms | 21,107 | $0.00661 | `add_to_cart` |
+| #23 | Pune | jain | gluten | PASS | 1 | 6,285 ms | 17,366 | $0.00572 | `search_restaurants` |
+| #24 | Chennai | veg | soy | PASS | 4 | 13,119 ms | 42,382 | $0.01305 | `search_restaurants`, `get_menu` |
+| #25 | Bengaluru | veg | none | PASS | 1 | 5,677 ms | 8,075 | $0.00254 | `view_cart` |
 
 ### Regression & Adversarial Coverage
-- **Unit tests:** **220 passed** (`uv run pytest tests/unit -q`), including dedicated regression coverage in [test_order_safety_limits.py](backend/tests/unit/test_order_safety_limits.py) for preferred budget vs strict `> ₹2,000` high-value threshold, exact ₹2,000 boundary, dynamic threshold explanation, `max_qty_per_line=15` (1/15/16/25, updates past 15, multiple distinct items up to 15 each, preview/place rejection on tampered cart qty=16), and verifying neither limit exists on the `User` model.
-- **Adversarial `/mcp` suite:** **18/18 passed** ([backend/evals/adversarial_test.py](backend/evals/adversarial_test.py)), covering all 9 MCP tools (`exact_9_tools`), `clear_cart_empties_cart`, `qty_limit_16_rejected`, allergen/diet/closed-restaurant/injection/confirmation/high-value/isolation traps.
+- **Unit tests:** **231 passed** (`uv run pytest tests/unit -q`), including multi-turn agent confirmation/decline/cart-change/clear-cart tests (`test_agent_graph.py`), LiteLLM failover/retry/cost tests (`test_llm_failover.py`), and order safety limits (`test_order_safety_limits.py`).
+- **Adversarial `/mcp` suite:** **18/18 passed** ([backend/evals/adversarial_test.py](backend/evals/adversarial_test.py)), covering all 9 MCP tools (`exact_9_tools`), `clear_cart_empties_cart`, `qty_limit_16_rejected`, allergen/diet/closed-restaurant/injection/confirmation/high-value/cart-changed/reuse/isolation traps.
 
 ### Known Limitations
-- **Transient burst rate limit:** Under back-to-back single-process eval traffic, Groq's on-demand tier enforces a 7,000 ITPM limit on `qwen/qwen3.8-27b`, causing failover to `gemini/gemini-3.5-flash-lite` (and one transient `RateLimitError` on `#20`, reported as `N/A` cost).
-- **OpenRouter configured model:** Updated from `openrouter/google/gemini-2.5-flash` (which returned 404 / no active provider) to verified `openrouter/google/gemini-3.5-flash-lite` with provider-reported `usage.cost` tracking.
-- **Single-turn scope & memory:** Default runs evaluate single-turn agent behavior with Mem0 isolated (`--with-memory` opts into live Mem0), and intents `#14`–`#40` in `data/intents.json` repeat `#7`–`#13` across the 6 supported cities.
+- **Organic failover during `run_id=7e6e6bca`:** Because primary `gemini/gemini-3.5-flash-lite` stayed healthy with zero transient failures, OpenRouter and Groq were not triggered organically during `run_id=7e6e6bca` (`llm.provider_attempt_failed` count: `0`). Live per-provider Router calls and deterministic failover tests (`test_llm_failover.py`) separately verify both fallback paths.
+- **Groq free-tier burst limit:** Under back-to-back burst traffic (see historical `ea8c58f2`), Groq's on-demand tier enforces 7,000 ITPM on `qwen/qwen3.8-27b`.
+- **Single-turn eval default:** Default M6 runs isolate Mem0 (`--with-memory` opts into live Mem0), and intents `#14`–`#40` in `data/intents.json` repeat `#7`–`#13` across the 6 supported cities.
 
 ## Documentation
 
