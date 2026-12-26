@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import uuid
-from typing import Annotated
+from collections.abc import AsyncIterator
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Request, Response, UploadFile, status
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.graph import stream_chat_turn
+from app.agent.graph import format_sse, stream_chat_turn
 from app.api.deps import bearer_scheme, get_current_user, get_session
 from app.core.config import settings
+from app.core.db import AsyncSessionLocal
 from app.core.limiter import limiter
 from app.models import User
 from app.schemas.chat import (
@@ -20,11 +24,20 @@ from app.schemas.chat import (
     ChatFeedbackOut,
     ChatFeedbackRequest,
     ChatRequest,
+    ChatSuggestionsOut,
+    ChatSuggestionsRequest,
     TranscribeResponse,
     TtsRequest,
 )
+from app.services.chat_idempotency_service import (
+    claim_chat_request,
+    compute_request_fingerprint,
+    finalize_chat_request,
+    is_successful_mutating_tool_event,
+)
 from app.services.context_service import build_food_context
 from app.services.feedback_service import record_chat_feedback
+from app.services.suggestions_service import generate_suggestions
 from app.services.voice_service import synthesize_speech, transcribe_audio
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -49,28 +62,178 @@ async def submit_chat_feedback(
     return await record_chat_feedback(session, current_user, payload)
 
 
+@router.post("/suggestions", response_model=ChatSuggestionsOut)
+async def create_chat_suggestions(
+    payload: ChatSuggestionsRequest,
+    _current_user: Annotated[User, Depends(get_current_user)],
+) -> ChatSuggestionsOut:
+    """Return 2-4 contextual follow-up chips, falling back to cart-state suggestions."""
+    return await generate_suggestions(
+        messages=payload.messages,
+        has_cart_items=payload.has_cart_items,
+        restaurant_name=payload.restaurant_name,
+        response_language=payload.response_language,
+    )
+
+
+def _parse_sse_chunk(chunk: str) -> tuple[str, dict[str, Any]] | None:
+    event_name = ""
+    data_raw = ""
+    for line in chunk.strip().splitlines():
+        if line.startswith("event:"):
+            event_name = line[6:].strip()
+        elif line.startswith("data:"):
+            data_raw = line[5:].strip()
+    if not event_name or not data_raw:
+        return None
+    try:
+        parsed = json.loads(data_raw)
+    except json.JSONDecodeError:
+        return None
+    return (event_name, parsed if isinstance(parsed, dict) else {"value": parsed})
+
+
+async def _persist_idempotency_result(
+    *,
+    user_id: uuid.UUID,
+    request_id: str,
+    status_val: Literal["COMPLETED", "FAILED"],
+    events: list[dict[str, Any]],
+    mutated: bool,
+    error_message: str | None,
+) -> None:
+    async with AsyncSessionLocal() as db:
+        await finalize_chat_request(
+            db,
+            user_id=user_id,
+            request_id=request_id,
+            status=status_val,
+            events=events,
+            mutated=mutated,
+            error_message=error_message,
+        )
+
+
 @router.post("")
 async def chat_stream(
     payload: ChatRequest,
     current_user: Annotated[User, Depends(get_current_user)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    session: Annotated[AsyncSession, Depends(get_session)],
 ) -> StreamingResponse:
     """Run one turn of the LangGraph agent and stream SSE JSON events.
 
-    Events: text, tool_call, tool_result, preview, done, error.
+    Supports idempotent retries when `request_id` is supplied: completed turns replay
+    their stored SSE events without re-executing tools; partial failures after mutating
+    tools replay recorded progress without repeating side effects.
     """
     bearer_token = credentials.credentials if credentials else ""
     thread_id = payload.thread_id or f"{current_user.id}:{uuid.uuid4()}"
+    message = payload.message.strip() if payload.message else None
+    request_id = payload.request_id.strip() if payload.request_id else None
 
-    return StreamingResponse(
-        stream_chat_turn(
-            user=current_user,
-            bearer_token=bearer_token,
+    if request_id:
+        fingerprint = compute_request_fingerprint(
             thread_id=thread_id,
-            message=payload.message.strip() if payload.message else None,
+            message=message,
             approve=payload.approve,
             ack_high_value=payload.ack_high_value,
-        ),
+            pending_action=payload.pending_action,
+            action_id=payload.action_id,
+        )
+        claim = await claim_chat_request(
+            session,
+            user_id=current_user.id,
+            request_id=request_id,
+            thread_id=thread_id,
+            fingerprint=fingerprint,
+        )
+        if claim.outcome == "replay_completed":
+            async def _replay() -> AsyncIterator[str]:
+                for ev in claim.events:
+                    yield format_sse(str(ev["event"]), dict(ev.get("data") or {}))
+
+            return StreamingResponse(
+                _replay(),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
+        if claim.outcome == "replay_partial":
+            async def _replay_partial() -> AsyncIterator[str]:
+                for ev in claim.events:
+                    yield format_sse(str(ev["event"]), dict(ev.get("data") or {}))
+                yield format_sse(
+                    "error",
+                    {
+                        "code": "PARTIAL_EXECUTION",
+                        "message": (
+                            claim.error_message
+                            or "An action in this turn already succeeded before an error occurred. "
+                            "Please check your cart or orders before trying again."
+                        ),
+                    },
+                )
+
+            return StreamingResponse(
+                _replay_partial(),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
+
+    async def _stream_and_record() -> AsyncIterator[str]:
+        recorded: list[dict[str, Any]] = []
+        mutated = False
+        saw_done = False
+        saw_error = False
+        error_message: str | None = None
+
+        try:
+            async for chunk in stream_chat_turn(
+                user=current_user,
+                bearer_token=bearer_token,
+                thread_id=thread_id,
+                message=message,
+                request_id=request_id,
+                approve=payload.approve,
+                ack_high_value=payload.ack_high_value,
+                pending_action=payload.pending_action,
+                action_id=payload.action_id,
+            ):
+                parsed = _parse_sse_chunk(chunk)
+                if parsed is not None:
+                    ev_name, ev_data = parsed
+                    if ev_name == "error":
+                        saw_error = True
+                        error_message = str(ev_data.get("message") or "Agent error.")
+                    else:
+                        recorded.append({"event": ev_name, "data": ev_data})
+                        if is_successful_mutating_tool_event(ev_name, ev_data):
+                            mutated = True
+                        if ev_name == "done":
+                            saw_done = True
+                yield chunk
+        except Exception as exc:
+            saw_error = True
+            error_message = str(exc)
+            raise
+        finally:
+            if request_id:
+                final_status: Literal["COMPLETED", "FAILED"] = (
+                    "COMPLETED" if (saw_done and not saw_error) else "FAILED"
+                )
+                await asyncio.shield(
+                    _persist_idempotency_result(
+                        user_id=current_user.id,
+                        request_id=request_id,
+                        status_val=final_status,
+                        events=recorded,
+                        mutated=mutated,
+                        error_message=error_message,
+                    )
+                )
+
+    return StreamingResponse(
+        _stream_and_record(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
