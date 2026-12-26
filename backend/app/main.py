@@ -6,7 +6,17 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import auth, cart, chat, health, menu, orders, profile, restaurants
+from app.api.routes import (
+    auth,
+    cart,
+    chat,
+    group_orders,
+    health,
+    menu,
+    orders,
+    profile,
+    restaurants,
+)
 from app.api.routes import eval as eval_routes
 from app.core.config import settings
 from app.core.db import dispose_db
@@ -51,6 +61,7 @@ def create_app() -> FastAPI:
     application.include_router(restaurants.router)
     application.include_router(menu.router)
     application.include_router(cart.router)
+    application.include_router(group_orders.router)
     application.include_router(orders.router)
     application.include_router(chat.router)
 

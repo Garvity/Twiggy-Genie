@@ -262,6 +262,12 @@ async def view_cart(
         if locked is not None and is_cart_stale(locked, now=now):
             locked.status = CartStatus.ABANDONED.value
             locked.cart_reset_reason = "STALE"
+            from app.models import GroupOrderStatus
+            from app.services.group_order_service import sync_owner_cart_mutation
+
+            await sync_owner_cart_mutation(
+                session, locked, user.id, close_status=GroupOrderStatus.EXPIRED, now=now
+            )
             await session.commit()
             return CartOut(
                 reset_reason="STALE",
@@ -359,6 +365,12 @@ async def add_or_set_cart_item(
     if cart is not None and is_cart_stale(cart, now=current_time):
         cart.status = CartStatus.ABANDONED.value
         cart.cart_reset_reason = "STALE"
+        from app.models import GroupOrderStatus
+        from app.services.group_order_service import sync_owner_cart_mutation
+
+        await sync_owner_cart_mutation(
+            session, cart, user.id, close_status=GroupOrderStatus.EXPIRED, now=current_time
+        )
         await session.flush()
         cart = None
         reset_reason = "STALE"
@@ -387,6 +399,12 @@ async def add_or_set_cart_item(
             )
         cart.status = CartStatus.ABANDONED.value
         cart.cart_reset_reason = "REPLACED"
+        from app.models import GroupOrderStatus
+        from app.services.group_order_service import sync_owner_cart_mutation
+
+        await sync_owner_cart_mutation(
+            session, cart, user.id, close_status=GroupOrderStatus.REVOKED, now=current_time
+        )
         await session.flush()
         await cache_delete(_cart_origin_key(user.id, cart.id))
         cart = None
@@ -395,6 +413,12 @@ async def add_or_set_cart_item(
         # Honor explicit replacement even for same-restaurant adds (e.g. from a new chat).
         cart.status = CartStatus.ABANDONED.value
         cart.cart_reset_reason = "REPLACED"
+        from app.models import GroupOrderStatus
+        from app.services.group_order_service import sync_owner_cart_mutation
+
+        await sync_owner_cart_mutation(
+            session, cart, user.id, close_status=GroupOrderStatus.REVOKED, now=current_time
+        )
         await session.flush()
         await cache_delete(_cart_origin_key(user.id, cart.id))
         cart = None
@@ -480,6 +504,16 @@ async def add_or_set_cart_item(
     else:
         existing_item.qty = new_line_qty
 
+    from app.services.group_order_service import sync_owner_cart_mutation
+
+    await sync_owner_cart_mutation(
+        session,
+        cart,
+        user.id,
+        dish_id=dish.id,
+        new_total_qty=new_line_qty,
+        now=current_time,
+    )
     cart.updated_at = current_time
     await session.commit()
     await session.refresh(cart, attribute_names=["items"])
@@ -533,10 +567,19 @@ async def remove_cart_item(
 
     cart.items.remove(target)
     await session.delete(target)
+    from app.models import GroupOrderStatus
+    from app.services.group_order_service import sync_owner_cart_mutation
+
     if not cart.items:
         cart.status = CartStatus.ABANDONED.value
         cart.cart_reset_reason = "CLEARED"
+        await sync_owner_cart_mutation(
+            session, cart, user.id, close_status=GroupOrderStatus.REVOKED, now=now
+        )
     else:
+        await sync_owner_cart_mutation(
+            session, cart, user.id, dish_id=normalized_id, new_total_qty=0, now=now
+        )
         cart.updated_at = _ensure_aware(now or datetime.now(tz=UTC))
 
     await session.commit()
@@ -553,6 +596,12 @@ async def clear_cart(session: AsyncSession, user: User) -> CartOut:
     if cart is not None:
         cart.status = CartStatus.ABANDONED.value
         cart.cart_reset_reason = "CLEARED"
+        from app.models import GroupOrderStatus
+        from app.services.group_order_service import sync_owner_cart_mutation
+
+        await sync_owner_cart_mutation(
+            session, cart, user.id, close_status=GroupOrderStatus.REVOKED
+        )
         await session.commit()
         await cache_delete(_cart_origin_key(user.id, cart.id))
         return CartOut(reset_reason="CLEARED")

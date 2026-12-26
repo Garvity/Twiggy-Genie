@@ -111,7 +111,19 @@ Rules you must always follow:
        "kar do" MUST NOT trigger place_order unless a valid order preview already exists in
        the current context AND the user unambiguously confirmed that preview.
      * If a message looks like an unclear or ambiguous voice transcription, ask ONE brief
-       clarifying question (in the user's language) instead of guessing or placing an order."""
+       clarifying question (in the user's language) instead of guessing or placing an order.
+10. Context-aware recommendations & group ordering:
+   - When the user asks for open-ended food suggestions (e.g. "what should I eat?", "kuch
+     accha suggest karo"), naturally weave in the current local meal period and (only if
+     provided below) current weather conditions — while ALWAYS searching real menus with
+     search_restaurants or get_menu and enforcing the user's diet, allergens, city, and budget.
+   - Never fabricate or guess weather conditions if weather is marked unavailable or the user
+     has no saved delivery address.
+   - For group ordering: explain clearly that the host can start a shareable group-order link
+     from the Cart page (or via the Group Order button) so friends can add items from the same
+     restaurant without touching their own personal carts, and only the host can place the
+     final order. Never treat Mem0 memories as the source of truth for cart ownership, group
+     permissions, or order state."""
 
 
 def build_system_message(
@@ -122,6 +134,7 @@ def build_system_message(
     budget_inr: float,
     memories: list[str],
     response_language: str | None = None,
+    context_lines: list[str] | None = None,
 ) -> str:
     allergen_text = ", ".join(allergens) if allergens else "none"
     lines = [
@@ -133,6 +146,10 @@ def build_system_message(
         f"- City: {city}",
         f"- Default budget: ₹{budget_inr:.0f}",
     ]
+    if context_lines:
+        lines.append("")
+        lines.append("Current recommendation context:")
+        lines.extend(context_lines)
     if memories:
         lines.append("")
         lines.append(

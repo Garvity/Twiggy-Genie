@@ -58,3 +58,28 @@ class TtsRequest(BaseModel):
 
     text: str = Field(min_length=1, max_length=2500)
     language_hint: VoiceLanguageHint | None = None
+
+
+class WeatherContextOut(BaseModel):
+    """Non-secret weather snapshot derived from the user's saved delivery address."""
+
+    temp_c: float
+    feelslike_c: float
+    condition_text: str
+    precip_mm: float = 0.0
+    humidity: int = 0
+    category: Literal["rainy", "hot", "cold", "humid", "pleasant"]
+    location_name: str
+    food_hint: str
+
+
+class ChatContextOut(BaseModel):
+    """Current local meal period and optional weather context for Genie Chat."""
+
+    local_time: str
+    timezone: str
+    meal_period: Literal["breakfast", "lunch", "evening_snacks", "dinner", "late_night"]
+    meal_label: str
+    meal_hint: str
+    weather: WeatherContextOut | None = None
+    weather_reason: Literal["no_saved_address", "not_configured", "unavailable"] | None = None

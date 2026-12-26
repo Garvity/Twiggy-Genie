@@ -247,6 +247,12 @@ async def place_order(
 
     session.add(order)
     cart.status = CartStatus.ORDERED.value
+    from app.models import GroupOrderStatus
+    from app.services.group_order_service import sync_owner_cart_mutation
+
+    await sync_owner_cart_mutation(
+        session, cart, user.id, close_status=GroupOrderStatus.ORDERED, now=current_time
+    )
     await session.commit()
     await session.refresh(order, attribute_names=["items", "events"])
 

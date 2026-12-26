@@ -29,6 +29,7 @@ from app.guardrails import (
 )
 from app.models import User
 from app.schemas.common import paise_to_rupees
+from app.services.context_service import build_food_context
 from app.services.profile_service import missing_profile_fields, profile_incomplete_message
 
 logger = logging.getLogger(__name__)
@@ -198,6 +199,7 @@ async def stream_chat_turn(
     checkpointer: Any | None = None,
     recall_fn: Any = mem0_recall,
     remember_fn: Any = mem0_remember,
+    context_fn: Any = build_food_context,
 ) -> AsyncIterator[str]:
     """Run one LangGraph turn and emit simple SSE JSON events."""
     response_language = detect_response_language(message) if message else None
@@ -239,6 +241,15 @@ async def stream_chat_turn(
             logger.exception("memory recall timed out or failed for user_id=%s", user.id)
             memories = []
 
+    context_lines: list[str] = []
+    if approve is None:
+        try:
+            food_context = await asyncio.wait_for(context_fn(user), timeout=5.0)
+            context_lines = food_context.summary_lines()
+        except Exception:
+            logger.warning("food context lookup failed for user_id=%s", user.id)
+            context_lines = []
+
     system_prompt = build_system_message(
         diet=user.diet,
         allergens=list(user.allergens or []),
@@ -246,6 +257,7 @@ async def stream_chat_turn(
         budget_inr=paise_to_rupees(user.default_budget_paise),
         memories=memories,
         response_language=response_language,
+        context_lines=context_lines,
     )
 
     mcp_tools = list(tools) if tools is not None else build_mcp_tools(bearer_token)

@@ -613,3 +613,71 @@ async def test_language_switch_injects_per_turn_directive() -> None:
     assert "Respond strictly in natural English." in captured_prompts[0]
     assert "Respond in natural, casual Roman-script Hinglish" in captured_prompts[1]
     assert "Respond strictly in natural English." in captured_prompts[2]
+
+
+async def test_food_context_injected_into_system_prompt() -> None:
+    from app.services.context_service import FoodContext, WeatherSnapshot
+
+    captured_prompts: list[str] = []
+
+    class _CaptureModel:
+        def bind_tools(self, _tools: list[Any]) -> _CaptureModel:
+            return self
+
+        async def ainvoke(self, messages: list[Any]) -> AIMessage:
+            captured_prompts.append(str(messages[0].content))
+            return AIMessage(content="Hot chai and samosas are great for this rain!")
+
+    async def _fake_context(_user: Any) -> FoodContext:
+        return FoodContext(
+            local_time="5:15 PM",
+            timezone="Asia/Kolkata",
+            meal_period="evening_snacks",
+            meal_label="Evening Snacks",
+            meal_hint="Suggest lighter bites and drinks.",
+            weather=WeatherSnapshot(
+                temp_c=22.0,
+                feelslike_c=22.5,
+                condition_text="Light rain",
+                precip_mm=3.0,
+                humidity=88,
+                category="rainy",
+                location_name="Bengaluru",
+                food_hint="Warm comforting dishes and hot drinks.",
+            ),
+        )
+
+    user = User(
+        id=uuid.uuid4(),
+        name="Garv",
+        address="4B, Indiranagar, Bengaluru",
+        city="Bengaluru",
+        diet="veg",
+        allergens=[],
+        default_budget_paise=50_000,
+    )
+
+    async def _noop_recall(_uid: str, _q: str) -> list[str]:
+        return []
+
+    async def _noop_remember(_uid: str, _msgs: list[dict[str, str]]) -> bool:
+        return True
+
+    _ = [
+        ev
+        async for ev in stream_chat_turn(
+            user=user,
+            bearer_token="tok",
+            thread_id="thread-context",
+            message="What should I eat right now?",
+            model=_CaptureModel(),
+            tools=[],
+            checkpointer=InMemorySaver(),
+            recall_fn=_noop_recall,
+            remember_fn=_noop_remember,
+            context_fn=_fake_context,
+        )
+    ]
+    assert "Evening Snacks" in captured_prompts[0]
+    assert "Light rain" in captured_prompts[0]
+    assert "Bengaluru" in captured_prompts[0]

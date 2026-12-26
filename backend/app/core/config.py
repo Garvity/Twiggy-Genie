@@ -93,6 +93,15 @@ class Settings(BaseSettings):
     voice_tts_gemini_model: str = "gemini-2.5-flash-preview-tts"
     voice_tts_gemini_voice: str = "Kore"
 
+    # --- Group ordering ---
+    group_order_ttl_minutes: int = 120
+
+    # --- WeatherAPI.com context (backend-only key; never exposed to frontend) ---
+    weather_api_key: str = ""
+    weather_api_base_url: str = "https://api.weatherapi.com/v1"
+    weather_cache_ttl_seconds: int = 900
+    weather_timeout_seconds: float = 5.0
+
     @property
     def direct_database_url(self) -> str:
         """Direct/session DB URL for Alembic migrations; falls back to database_url."""

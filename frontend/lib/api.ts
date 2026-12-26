@@ -6,11 +6,14 @@ import type {
   CancelOrderOut,
   CartAddRequest,
   CartOut,
+  ChatContextOut,
   ChatFeedbackOut,
   ChatFeedbackRequest,
   DishLookupItem,
   EvalTokenRequest,
   EvalTokenResponse,
+  GroupOrderItemRequest,
+  GroupOrderOut,
   MenuOut,
   OrderOut,
   OrderPreviewOut,
@@ -171,6 +174,58 @@ export const api = {
   selectAddress(addressId: string) {
     return requestJson<AddressOut>(
       `/api/profile/addresses/${encodeURIComponent(addressId)}/select`,
+      { method: "POST" },
+    );
+  },
+
+  getChatContext() {
+    return requestJson<ChatContextOut>("/api/chat/context");
+  },
+
+  startGroupOrder() {
+    return requestJson<GroupOrderOut>("/api/group-orders", {
+      method: "POST",
+    });
+  },
+
+  getActiveGroupOrder() {
+    return requestJson<GroupOrderOut | null>("/api/group-orders/active");
+  },
+
+  getGroupOrder(shareToken: string) {
+    return requestJson<GroupOrderOut>(
+      `/api/group-orders/${encodeURIComponent(shareToken)}`,
+    );
+  },
+
+  joinGroupOrder(shareToken: string) {
+    return requestJson<GroupOrderOut>(
+      `/api/group-orders/${encodeURIComponent(shareToken)}/join`,
+      { method: "POST" },
+    );
+  },
+
+  upsertGroupOrderItem(shareToken: string, payload: GroupOrderItemRequest) {
+    return requestJson<GroupOrderOut>(
+      `/api/group-orders/${encodeURIComponent(shareToken)}/items`,
+      {
+        method: "POST",
+        body: payload,
+      },
+    );
+  },
+
+  removeGroupOrderItem(shareToken: string, dishId: string, memberUserId?: string) {
+    const qs = memberUserId ? `?member_user_id=${encodeURIComponent(memberUserId)}` : "";
+    return requestJson<GroupOrderOut>(
+      `/api/group-orders/${encodeURIComponent(shareToken)}/items/${encodeURIComponent(dishId)}${qs}`,
+      { method: "DELETE" },
+    );
+  },
+
+  revokeGroupOrder(shareToken: string) {
+    return requestJson<GroupOrderOut>(
+      `/api/group-orders/${encodeURIComponent(shareToken)}/revoke`,
       { method: "POST" },
     );
   },

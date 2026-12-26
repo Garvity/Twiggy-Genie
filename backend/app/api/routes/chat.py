@@ -16,16 +16,27 @@ from app.core.config import settings
 from app.core.limiter import limiter
 from app.models import User
 from app.schemas.chat import (
+    ChatContextOut,
     ChatFeedbackOut,
     ChatFeedbackRequest,
     ChatRequest,
     TranscribeResponse,
     TtsRequest,
 )
+from app.services.context_service import build_food_context
 from app.services.feedback_service import record_chat_feedback
 from app.services.voice_service import synthesize_speech, transcribe_audio
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
+
+
+@router.get("/context", response_model=ChatContextOut)
+async def read_chat_context(
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> ChatContextOut:
+    """Return current local meal period and optional cached weather summary (no secrets)."""
+    ctx = await build_food_context(current_user)
+    return ctx.to_out()
 
 
 @router.post("/feedback", response_model=ChatFeedbackOut, status_code=status.HTTP_201_CREATED)
