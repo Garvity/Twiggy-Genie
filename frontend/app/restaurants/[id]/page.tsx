@@ -10,9 +10,14 @@ import {
   Minus,
   Plus,
   ShieldCheck,
+  SlidersHorizontal,
   Star,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
+import {
+  filterRestaurantDishes,
+  MenuFilterPanel,
+} from "@/components/filters/menu-filter-panel";
 import { useAddToCart, useCart, useRemoveFromCart } from "@/components/hooks/use-cart";
 import { useAuth } from "@/components/providers/auth-provider";
 import { DishImage } from "@/components/ui/dish-image";
@@ -24,7 +29,7 @@ import { api } from "@/lib/api";
 import { DIET_LABEL, formatAllergenName, isSameCity } from "@/lib/constants";
 import { isApiError } from "@/lib/errors";
 import { formatPaise } from "@/lib/money";
-import type { DishOut } from "@/lib/types";
+import type { DietLiteral, DishOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 function RestaurantMenuContent() {
@@ -35,19 +40,64 @@ function RestaurantMenuContent() {
   const addToCart = useAddToCart();
   const removeFromCart = useRemoveFromCart();
 
-  const [includeUnavailable, setIncludeUnavailable] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [availabilityFilter, setAvailabilityFilter] = useState<
+    "all" | "available" | "unavailable"
+  >("available");
+  const [spiceLevel, setSpiceLevel] = useState<number | null>(null);
+  const [menuDiet, setMenuDiet] = useState<DietLiteral>(profile?.diet ?? "veg");
+  const [maxPriceRupees, setMaxPriceRupees] = useState<number>(600);
+  const [maxEta, setMaxEta] = useState<number | undefined>(undefined);
+  const [minRating, setMinRating] = useState<number | undefined>(undefined);
   const [alert, setAlert] = useState<{ code?: string; message: string } | null>(null);
   const [pendingReplace, setPendingReplace] = useState<DishOut | null>(null);
+
+  const includeUnavailable = availabilityFilter !== "available";
 
   const safetyKey = profile
     ? `${profile.id}:${profile.diet}:${[...profile.allergens].sort().join(",")}`
     : "";
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, isFetching, error } = useQuery({
     queryKey: ["menu", restaurantId, includeUnavailable, safetyKey],
     queryFn: () => api.getRestaurantMenu(restaurantId, includeUnavailable),
     enabled: Boolean(restaurantId && profile),
+    placeholderData: (prev, prevQuery) =>
+      prevQuery?.queryKey[1] === restaurantId &&
+      prevQuery?.queryKey[3] === safetyKey
+        ? prev
+        : undefined,
   });
+
+  const filteredDishes = useMemo(() => {
+    if (!data) return [];
+    return filterRestaurantDishes(data.dishes, data.restaurant.eta_minutes, {
+      availability: availabilityFilter,
+      diet: menuDiet,
+      spiceLevel,
+      maxPriceRupees,
+      maxEta,
+      minRating,
+    });
+  }, [data, availabilityFilter, menuDiet, spiceLevel, maxPriceRupees, maxEta, minRating]);
+
+  const dietDiffersFromProfile = Boolean(profile && menuDiet !== profile.diet);
+  const activeFilterCount =
+    (availabilityFilter !== "available" ? 1 : 0) +
+    (dietDiffersFromProfile ? 1 : 0) +
+    (spiceLevel !== null ? 1 : 0) +
+    (maxPriceRupees < 600 ? 1 : 0) +
+    (maxEta ? 1 : 0) +
+    (minRating ? 1 : 0);
+
+  const resetFilters = () => {
+    setAvailabilityFilter("available");
+    setMenuDiet(profile?.diet ?? "veg");
+    setSpiceLevel(null);
+    setMaxPriceRupees(600);
+    setMaxEta(undefined);
+    setMinRating(undefined);
+  };
 
   const cartQtyByDish = useMemo(() => {
     const map = new Map<string, number>();
@@ -192,7 +242,7 @@ function RestaurantMenuContent() {
             </span>
           )}
           <span className="text-[12px] font-mono text-on-surface-variant">
-            {dishes.length} safe dish{dishes.length === 1 ? "" : "es"}
+            {filteredDishes.length} dish{filteredDishes.length === 1 ? "" : "es"} shown
             {hidden_for_safety > 0 && ` · ${hidden_for_safety} hidden for safety`}
           </span>
         </div>
@@ -224,44 +274,111 @@ function RestaurantMenuContent() {
         />
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setIncludeUnavailable(false)}
-            className={cn(
-              "px-4 py-1.5 rounded-full border text-[13px] font-semibold cursor-pointer",
-              !includeUnavailable
-                ? "bg-on-surface text-surface border-border-ink"
-                : "bg-surface-lowest border-outline-variant hover:border-border-ink",
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setFiltersOpen((prev) => !prev)}
+              aria-expanded={filtersOpen}
+              className={cn(
+                "inline-flex items-center gap-2 px-4 py-1.5 rounded-full border-[1.5px] paper-card-sm text-[13px] font-semibold cursor-pointer transition-colors",
+                filtersOpen || activeFilterCount > 0
+                  ? "bg-primary-container text-on-primary-container border-primary"
+                  : "bg-surface-lowest text-on-surface border-border-ink hover:bg-surface-low",
+              )}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              Filters
+              {activeFilterCount > 0 ? (
+                <span className="px-1.5 py-0.5 rounded-full bg-primary text-on-primary text-[10px] font-mono">
+                  {activeFilterCount}
+                </span>
+              ) : (
+                <span className="text-on-surface-variant font-normal">· Available</span>
+              )}
+            </button>
+
+            {dietDiffersFromProfile && profile && (
+              <span className="px-3 py-1 rounded-full bg-tertiary-container text-on-tertiary-container border border-border-ink text-[12px] font-semibold">
+                Filter: {DIET_LABEL[menuDiet]} · Profile default: {DIET_LABEL[profile.diet]}
+              </span>
             )}
-          >
-            Available now
-          </button>
-          <button
-            type="button"
-            onClick={() => setIncludeUnavailable(true)}
-            className={cn(
-              "px-4 py-1.5 rounded-full border text-[13px] font-semibold cursor-pointer",
-              includeUnavailable
-                ? "bg-on-surface text-surface border-border-ink"
-                : "bg-surface-lowest border-outline-variant hover:border-border-ink",
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {activeFilterCount > 0 && (
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="text-[12px] font-semibold text-primary hover:underline cursor-pointer"
+              >
+                Clear filters
+              </button>
             )}
-          >
-            Include unavailable
-          </button>
+            {hidden_for_safety > 0 && (
+              <span className="text-[12px] font-semibold text-secondary">
+                {hidden_for_safety} dish{hidden_for_safety === 1 ? "" : "es"} filtered out by your diet/allergen lock
+              </span>
+            )}
+          </div>
         </div>
 
-        {hidden_for_safety > 0 && (
-          <span className="text-[12px] font-semibold text-secondary">
-            {hidden_for_safety} dish{hidden_for_safety === 1 ? "" : "es"} filtered out by your diet/allergen lock
-          </span>
+        {filtersOpen && (
+          <MenuFilterPanel
+            idPrefix="menu-filter"
+            availabilityOptions={[
+              { id: "available", label: "Available" },
+              { id: "unavailable", label: "Currently unavailable" },
+            ]}
+            availability={availabilityFilter}
+            onAvailabilityChange={(next) =>
+              setAvailabilityFilter(next as "all" | "available" | "unavailable")
+            }
+            diet={menuDiet}
+            onDietChange={setMenuDiet}
+            dietNote="Temporary menu filter only · never changes your Profile"
+            spiceLevel={spiceLevel}
+            onSpiceLevelChange={setSpiceLevel}
+            maxPriceRupees={maxPriceRupees}
+            onMaxPriceChange={setMaxPriceRupees}
+            maxEta={maxEta}
+            onMaxEtaChange={setMaxEta}
+            minRating={minRating}
+            onMinRatingChange={setMinRating}
+          />
         )}
       </div>
 
       {/* Dish cards */}
-      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {dishes.map((dish) => {
+      {filteredDishes.length === 0 ? (
+        <div className="rounded-2xl bg-surface-lowest border-[1.5px] border-border-ink p-8 text-center space-y-2">
+          <p className="font-headline text-[20px] font-semibold">
+            {dishes.length === 0
+              ? "No dishes match this availability"
+              : "No dishes match your filters"}
+          </p>
+          <p className="text-[13px] text-on-surface-variant">
+            Try clearing a temporary filter to see more dishes from {restaurant.name}.
+          </p>
+          {activeFilterCount > 0 && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="mt-1 px-4 py-1.5 rounded-full bg-surface-low border border-border-ink text-[12px] font-semibold hover:bg-surface-container cursor-pointer"
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
+      ) : (
+      <div
+        className={cn(
+          "grid sm:grid-cols-2 lg:grid-cols-3 gap-4 transition-opacity",
+          isFetching && "opacity-60",
+        )}
+      >
+        {filteredDishes.map((dish) => {
           const qty = cartQtyByDish.get(dish.id) ?? 0;
           return (
             <article
@@ -361,6 +478,7 @@ function RestaurantMenuContent() {
           );
         })}
       </div>
+      )}
 
       {/* Floating cart bar when user has items */}
       {cart && cart.item_count > 0 && (
