@@ -956,6 +956,7 @@ function GenieContent() {
     approve: boolean,
     ackHighValue: boolean,
   ) => {
+    if (submittingApprovalId || streaming || entry.status !== "pending") return;
     setSubmittingApprovalId(entry.id);
     await runChatStream({
       threadId: entry.threadId,
