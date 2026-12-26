@@ -19,7 +19,6 @@ dependencies = [
     "openai>=3.74.1",
     "pgvector==0.5.1",
     "psycopg[binary,pool]==3.3.10",
-    "psycopg2-binary>=2.9.13",
     "pydantic-settings>=2.16.4",
     "pyjwt>=2.10.0",
     "python-dotenv>=1.2.4",

@@ -18,8 +18,6 @@ services:
         sync: false
       - key: WEB_ORIGIN
         sync: false
-      - key: EVAL_ENABLED
-        value: "true"
       - key: ENFORCE_OPEN_HOURS
         value: "false"
       - key: SIM_SPEED
