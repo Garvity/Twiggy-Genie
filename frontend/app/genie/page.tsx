@@ -290,6 +290,9 @@ function GenieContent() {
   const [highValueChecks, setHighValueChecks] = useState<Record<string, boolean>>({});
   const [editingThreadId, setEditingThreadId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editingMessageText, setEditingMessageText] = useState("");
+  const [submittingEditId, setSubmittingEditId] = useState<string | null>(null);
   const [feedbackTarget, setFeedbackTarget] = useState<{
     messageId: string;
     rating: 1 | -1;
@@ -971,6 +974,8 @@ function GenieContent() {
     abortRef.current?.abort();
     voiceOutput.stop();
     voiceInput.cancelRecording();
+    setEditingMessageId(null);
+    setEditingMessageText("");
     setMobileThreadsOpen(false);
     setActiveThreadId(makeThreadId(profile.id));
   };
@@ -981,6 +986,8 @@ function GenieContent() {
     abortRef.current?.abort();
     voiceOutput.stop();
     voiceInput.cancelRecording();
+    setEditingMessageId(null);
+    setEditingMessageText("");
     setActiveThreadId(id);
   };
 
@@ -990,6 +997,8 @@ function GenieContent() {
       abortRef.current?.abort();
       voiceOutput.stop();
       voiceInput.cancelRecording();
+      setEditingMessageId(null);
+      setEditingMessageText("");
     }
     if (editingThreadId === id) {
       setEditingThreadId(null);
@@ -1029,6 +1038,70 @@ function GenieContent() {
   const handleCancelRename = () => {
     setEditingThreadId(null);
     setEditingTitle("");
+  };
+
+  const handleStartEditMessage = (entry: Extract<ChatEntry, { kind: "user" }>) => {
+    if (streaming || submittingEditId) return;
+    setEditingMessageId(entry.id);
+    setEditingMessageText(entry.text);
+  };
+
+  const handleCancelEditMessage = () => {
+    if (submittingEditId) return;
+    setEditingMessageId(null);
+    setEditingMessageText("");
+  };
+
+  const handleCommitEditMessage = async (
+    entry: Extract<ChatEntry, { kind: "user" }>,
+  ) => {
+    if (streaming || submittingEditId || !profile) return;
+    const trimmed = editingMessageText.trim();
+    if (!trimmed) return;
+    if (trimmed === entry.text) {
+      setEditingMessageId(null);
+      setEditingMessageText("");
+      return;
+    }
+
+    const threadId = activeThreadId || makeThreadId(profile.id);
+    const requestId = makeRequestId();
+    if (voiceInput.isRecording) voiceInput.cancelRecording();
+    voiceInput.clearError();
+    voiceOutput.stop();
+    setSubmittingEditId(entry.id);
+    setSuggestionsByThread((prev) => ({ ...prev, [threadId]: [] }));
+
+    updateThreadEntries(threadId, (entries) =>
+      entries.map((item) => {
+        if (item.kind === "approval" && item.status === "pending") {
+          return { ...item, status: "declined" as const };
+        }
+        if (item.id === entry.id && item.kind === "user") {
+          return {
+            ...item,
+            text: trimmed,
+            requestId,
+            failed: false,
+            errorMessage: undefined,
+          };
+        }
+        return item;
+      }),
+    );
+
+    setEditingMessageId(null);
+    setEditingMessageText("");
+    try {
+      await runChatStream({
+        threadId,
+        message: trimmed,
+        requestId,
+        userEntryId: entry.id,
+      });
+    } finally {
+      setSubmittingEditId((curr) => (curr === entry.id ? null : curr));
+    }
   };
 
   const handleOpenFeedback = (messageId: string, rating: 1 | -1) => {
@@ -1578,12 +1651,92 @@ function GenieContent() {
             <div className="max-w-3xl mx-auto space-y-4">
               {activeEntries.map((entry, entryIndex) => {
                 if (entry.kind === "user") {
+                  const isEditingMessage = editingMessageId === entry.id;
+                  const isSubmittingThisEdit = submittingEditId === entry.id;
+                  const textareaRows = Math.min(
+                    6,
+                    Math.max(2, editingMessageText.split("\n").length),
+                  );
+
                   return (
-                    <div key={entry.id} className="flex flex-col items-end gap-1">
-                      <div className="max-w-[82%] rounded-2xl rounded-tr-sm bg-primary text-on-primary border-[1.5px] border-border-ink paper-card-sm px-4 py-2.5 text-[14px] leading-5 font-medium whitespace-pre-wrap">
-                        {entry.text}
-                      </div>
-                      {entry.failed && (
+                    <div
+                      key={entry.id}
+                      className="group flex flex-col items-end gap-1"
+                    >
+                      {isEditingMessage ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void handleCommitEditMessage(entry);
+                          }}
+                          className="w-full max-w-[92%] sm:max-w-[82%] flex items-end gap-1.5"
+                        >
+                          <textarea
+                            value={editingMessageText}
+                            onChange={(e) => setEditingMessageText(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") {
+                                handleCancelEditMessage();
+                              } else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                                e.preventDefault();
+                                void handleCommitEditMessage(entry);
+                              }
+                            }}
+                            rows={textareaRows}
+                            maxLength={4000}
+                            autoFocus
+                            disabled={isSubmittingThisEdit || streaming}
+                            aria-label="Edit your message"
+                            className="flex-1 min-w-0 rounded-2xl rounded-tr-sm bg-surface-lowest text-on-surface border-2 border-border-ink paper-card-sm px-3.5 py-2 text-[14px] leading-5 resize-y focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-60"
+                          />
+                          <div className="flex flex-col sm:flex-row items-center gap-1 shrink-0 pb-0.5">
+                            <button
+                              type="submit"
+                              disabled={
+                                isSubmittingThisEdit ||
+                                streaming ||
+                                !editingMessageText.trim()
+                              }
+                              aria-label="Apply edited message"
+                              title="Apply & resend"
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-secondary text-on-secondary border border-border-ink hover:opacity-90 cursor-pointer disabled:opacity-50"
+                            >
+                              {isSubmittingThisEdit ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Check className="w-4 h-4" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleCancelEditMessage}
+                              disabled={isSubmittingThisEdit}
+                              aria-label="Discard edited message"
+                              title="Discard changes"
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-surface-lowest text-on-surface border border-border-ink hover:bg-surface-low cursor-pointer disabled:opacity-50"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <div className="flex items-center justify-end gap-1.5 max-w-[92%] sm:max-w-[85%]">
+                          <button
+                            type="button"
+                            disabled={streaming || submittingEditId !== null}
+                            onClick={() => handleStartEditMessage(entry)}
+                            aria-label="Edit message"
+                            title="Edit message"
+                            className="inline-flex items-center justify-center w-7 h-7 rounded-full border border-transparent text-on-surface-variant hover:border-outline-variant hover:bg-surface-low hover:text-primary transition-opacity cursor-pointer shrink-0 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 disabled:opacity-30 disabled:cursor-not-allowed"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <div className="min-w-0 rounded-2xl rounded-tr-sm bg-primary text-on-primary border-[1.5px] border-border-ink paper-card-sm px-4 py-2.5 text-[14px] leading-5 font-medium whitespace-pre-wrap break-words">
+                            {entry.text}
+                          </div>
+                        </div>
+                      )}
+                      {entry.failed && !isEditingMessage && (
                         <button
                           type="button"
                           disabled={streaming}
