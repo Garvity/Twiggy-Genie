@@ -137,7 +137,6 @@ async def create_address(
         _sync_user_default(user, address)
 
     await session.commit()
-    await session.refresh(address)
     return to_address_out(address)
 
 
@@ -148,8 +147,19 @@ async def update_address(
     payload: AddressUpdate,
 ) -> AddressOut:
     await _lock_user_row(session, user.id)
-    address = await _get_owned_address(session, user.id, address_id)
     fields = payload.model_fields_set
+    existing: list[UserAddress] | None = None
+    if "is_default" in fields and payload.is_default is True:
+        existing = await _fetch_user_addresses(session, user.id)
+        address = next((row for row in existing if row.id == address_id), None)
+        if address is None:
+            raise AppError(
+                code="ADDRESS_NOT_FOUND",
+                message="Saved address not found.",
+                status_code=404,
+            )
+    else:
+        address = await _get_owned_address(session, user.id, address_id)
 
     if "label" in fields and payload.label is not None:
         address.label = payload.label
@@ -188,8 +198,7 @@ async def update_address(
         if "lng" in fields:
             address.lng = payload.lng
 
-    if "is_default" in fields and payload.is_default is True:
-        existing = await _fetch_user_addresses(session, user.id)
+    if existing is not None:
         for row in existing:
             row.is_default = row.id == address.id
         address.is_default = True
@@ -198,7 +207,6 @@ async def update_address(
         _sync_user_default(user, address)
 
     await session.commit()
-    await session.refresh(address)
     return to_address_out(address)
 
 
@@ -208,15 +216,20 @@ async def select_address(
     address_id: uuid.UUID,
 ) -> AddressOut:
     await _lock_user_row(session, user.id)
-    target = await _get_owned_address(session, user.id, address_id)
     existing = await _fetch_user_addresses(session, user.id)
+    target = next((row for row in existing if row.id == address_id), None)
+    if target is None:
+        raise AppError(
+            code="ADDRESS_NOT_FOUND",
+            message="Saved address not found.",
+            status_code=404,
+        )
     for row in existing:
         row.is_default = row.id == target.id
     target.is_default = True
     _sync_user_default(user, target)
 
     await session.commit()
-    await session.refresh(target)
     return to_address_out(target)
 
 
