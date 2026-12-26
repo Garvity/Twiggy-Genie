@@ -31,6 +31,7 @@ from app.guardrails.injection import (
 from app.guardrails.topic import (
     HINGLISH_OFF_TOPIC_REFUSAL,
     OFF_TOPIC_REFUSAL,
+    detect_response_language,
     get_off_topic_refusal,
     is_off_topic_request,
     looks_like_hinglish,
@@ -96,6 +97,7 @@ __all__ = [
     "normalize_diet",
     "HINGLISH_OFF_TOPIC_REFUSAL",
     "OFF_TOPIC_REFUSAL",
+    "detect_response_language",
     "get_off_topic_refusal",
     "is_off_topic_request",
     "looks_like_hinglish",

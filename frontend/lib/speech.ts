@@ -30,6 +30,17 @@ export function pickRecorderMimeType(): { mimeType: string; extension: string } 
   return { mimeType: "", extension: "webm" };
 }
 
+export function extensionFromMimeType(mimeType: string, fallback = "webm"): string {
+  const base = mimeType.split(";", 1)[0].trim().toLowerCase();
+  if (base.includes("mp4") || base.includes("m4a") || base.includes("aac")) return "mp4";
+  if (base.includes("ogg")) return "ogg";
+  if (base.includes("wav")) return "wav";
+  if (base.includes("mpeg") || base.includes("mp3")) return "mp3";
+  if (base.includes("flac")) return "flac";
+  if (base.includes("webm")) return "webm";
+  return fallback;
+}
+
 export function detectTextLanguageHint(text: string): VoiceLanguageHint {
   if (!HINGLISH_HINT_RE.test(text)) return "en";
   if (/\b(order|cart|preview|restaurant|delivery|add|remove|spicy|mild|minutes|available|options)\b/i.test(text)) {
