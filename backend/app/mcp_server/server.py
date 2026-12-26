@@ -1,4 +1,4 @@
-"""Remote MCPServer (Streamable HTTP, stateless) exposing exactly 8 Twiggy Genie tools."""
+"""Remote MCPServer (Streamable HTTP, stateless) exposing Twiggy Genie ordering tools."""
 
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ EXPECTED_TOOL_NAMES: frozenset[str] = frozenset(
         "get_menu",
         "add_to_cart",
         "view_cart",
+        "clear_cart",
         "preview_order",
         "place_order",
         "track_order",
@@ -37,7 +38,7 @@ EXPECTED_TOOL_NAMES: frozenset[str] = frozenset(
 
 
 def create_mcp_server() -> MCPServer:
-    """Build and configure the MCPServer instance with the exact 8 required tools."""
+    """Build and configure the MCPServer instance with all Twiggy Genie tools."""
     base_url = settings.public_base_url.rstrip("/")
     server = MCPServer(
         name="Twiggy Genie",

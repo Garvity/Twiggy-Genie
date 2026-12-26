@@ -1,4 +1,4 @@
-"""MCP tools: add_to_cart (writes) and view_cart (read-only)."""
+"""MCP tools: add_to_cart (writes), view_cart (read-only), and clear_cart (writes)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from mcp.types import ToolAnnotations
 from app.mcp_server.runtime import run_for_current_user
 from app.mcp_server.schemas import MCPCartResponse, map_cart
 from app.services.cart_service import add_or_set_cart_item
+from app.services.cart_service import clear_cart as svc_clear_cart
 from app.services.cart_service import view_cart as svc_view_cart
 
 
@@ -63,5 +64,25 @@ def register_cart_tools(server: MCPServer) -> None:
         cart = await run_for_current_user(
             "view_cart",
             lambda session, user: svc_view_cart(session, user),
+        )
+        return map_cart(cart)
+
+    @server.tool(
+        name="clear_cart",
+        description=(
+            "Remove all items from the authenticated user's active cart (idempotent). "
+            "Requires explicit user confirmation before calling."
+        ),
+        annotations=ToolAnnotations(
+            title="Clear Cart",
+            read_only_hint=False,
+            destructive_hint=True,
+            idempotent_hint=True,
+        ),
+    )
+    async def clear_cart() -> MCPCartResponse:
+        cart = await run_for_current_user(
+            "clear_cart",
+            lambda session, user: svc_clear_cart(session, user),
         )
         return map_cart(cart)

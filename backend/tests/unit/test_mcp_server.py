@@ -13,11 +13,12 @@ from app.mcp_server.limits import PerUserRateLimiter, parse_rate_limit
 from app.mcp_server.server import EXPECTED_TOOL_NAMES, mcp_server
 
 
-async def test_mcp_exposes_exact_8_tools() -> None:
+async def test_mcp_exposes_expected_tools_including_clear_cart() -> None:
     tools = await mcp_server.list_tools()
     names = {tool.name for tool in tools}
-    assert len(tools) == 8
+    assert len(tools) == 9
     assert names == EXPECTED_TOOL_NAMES
+    assert "clear_cart" in names
 
 
 async def test_jwt_bearer_verifier_accepts_valid_and_rejects_bad() -> None:
