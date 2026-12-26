@@ -254,6 +254,103 @@ export interface TranscribeResponse {
   language_hint: VoiceLanguageHint;
 }
 
+export interface WeatherContextOut {
+  temp_c: number;
+  feelslike_c: number;
+  condition_text: string;
+  precip_mm: number;
+  humidity: number;
+  category: "rainy" | "hot" | "cold" | "humid" | "pleasant";
+  location_name: string;
+  food_hint: string;
+}
+
+export interface ChatContextOut {
+  local_time: string;
+  timezone: string;
+  meal_period: "breakfast" | "lunch" | "evening_snacks" | "dinner" | "late_night";
+  meal_label: string;
+  meal_hint: string;
+  weather: WeatherContextOut | null;
+  weather_reason: "no_saved_address" | "not_configured" | "unavailable" | null;
+}
+
+export interface GroupOrderItemRequest {
+  dish_id: string;
+  qty?: number;
+  mode?: "add" | "set";
+  member_user_id?: string;
+}
+
+export interface GroupOrderMemberOut {
+  user_id: string;
+  display_name: string;
+  role: "owner" | "participant";
+  joined_at: string;
+  item_count: number;
+  subtotal_paise: number;
+  is_you: boolean;
+}
+
+export interface GroupOrderContributionOut {
+  user_id: string;
+  display_name: string;
+  role: "owner" | "participant";
+  dish_id: string;
+  name: string;
+  diet_class: string;
+  jain_friendly: boolean;
+  allergens: string[];
+  unit_price_paise: number;
+  qty: number;
+  line_total_paise: number;
+  prep_minutes: number;
+  available: boolean;
+  image_url: string | null;
+  can_edit: boolean;
+  is_you: boolean;
+}
+
+export interface GroupOrderDishOut {
+  id: string;
+  restaurant_id: string;
+  name: string;
+  diet_class: string;
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  price_paise: number;
+  prep_minutes: number;
+  rating: number;
+  available: boolean;
+  image_url: string | null;
+}
+
+export interface GroupOrderOut {
+  id: string;
+  status: "OPEN" | "ORDERED" | "REVOKED" | "EXPIRED";
+  restaurant_id: string;
+  restaurant_name: string;
+  restaurant_city: string;
+  restaurant_is_open: boolean;
+  restaurant_image_url: string | null;
+  owner_name: string;
+  share_token: string | null;
+  share_path: string | null;
+  expires_at: string;
+  revoked_at: string | null;
+  is_owner: boolean;
+  is_member: boolean;
+  can_checkout: boolean;
+  member_count: number;
+  item_count: number;
+  subtotal_paise: number;
+  total_paise: number;
+  members: GroupOrderMemberOut[];
+  contributions: GroupOrderContributionOut[];
+  menu: GroupOrderDishOut[];
+}
+
 export interface ChatDishCardItem {
   id: string;
   restaurant_id: string;
