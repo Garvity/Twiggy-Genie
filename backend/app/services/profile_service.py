@@ -139,5 +139,4 @@ async def update_profile(
         user.default_budget_paise = payload.default_budget_paise
 
     await session.commit()
-    await session.refresh(user)
     return user

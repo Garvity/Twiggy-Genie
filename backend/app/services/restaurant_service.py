@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections import defaultdict
+from datetime import time
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -240,6 +242,104 @@ def filter_and_rank_restaurants(
     )
 
 
+def _serialize_restaurant_row(r: Restaurant) -> dict:
+    return {
+        "id": r.id,
+        "name": r.name,
+        "city": r.city,
+        "cuisine": r.cuisine,
+        "lat": r.lat,
+        "lng": r.lng,
+        "rating": r.rating,
+        "open_hours": r.open_hours,
+        "open_time": r.open_time.isoformat() if r.open_time else None,
+        "close_time": r.close_time.isoformat() if r.close_time else None,
+        "is_open": r.is_open,
+        "price_band": r.price_band,
+        "image_url": r.image_url,
+        "image_credit": r.image_credit,
+        "description_raw": "",
+        "description_clean": "",
+        "injection_flagged": False,
+    }
+
+
+def _serialize_dish_row(d: Dish) -> dict:
+    return {
+        "id": d.id,
+        "restaurant_id": d.restaurant_id,
+        "name": d.name,
+        "base_name": d.base_name,
+        "variant": d.variant,
+        "diet_class": d.diet_class,
+        "jain_friendly": d.jain_friendly,
+        "spice_level": d.spice_level,
+        "allergens": list(d.allergens or []),
+        "price_paise": d.price_paise,
+        "prep_minutes": d.prep_minutes,
+        "rating": d.rating,
+        "available": d.available,
+        "image_url": d.image_url,
+        "image_credit": d.image_credit,
+    }
+
+
+async def _load_city_catalog(
+    session: AsyncSession,
+    effective_city: str | None,
+) -> tuple[list[Restaurant], dict[str, list[Dish]]]:
+    """Load raw city (or all-cities) catalog from Redis cache, falling back to Postgres.
+
+    Never caches user-specific safety verdicts — filtering always runs live per user.
+    """
+    city_key = effective_city.lower() if effective_city else "all"
+    cache_key = f"twiggy:catalog:{city_key}"
+    cached = await cache_get_json(cache_key)
+    if (
+        isinstance(cached, dict)
+        and isinstance(cached.get("restaurants"), list)
+        and isinstance(cached.get("dishes"), list)
+    ):
+        restaurants: list[Restaurant] = []
+        for raw in cached["restaurants"]:
+            rest_data = dict(raw)
+            for t_field in ("open_time", "close_time"):
+                raw_t = rest_data.get(t_field)
+                if isinstance(raw_t, str):
+                    rest_data[t_field] = time.fromisoformat(raw_t)
+            restaurants.append(Restaurant(**rest_data))
+        dishes_by_restaurant: dict[str, list[Dish]] = defaultdict(list)
+        for item in cached["dishes"]:
+            dish = Dish(**item)
+            dishes_by_restaurant[dish.restaurant_id].append(dish)
+        return restaurants, dishes_by_restaurant
+
+    stmt = select(Restaurant)
+    if effective_city:
+        stmt = stmt.where(func.lower(Restaurant.city) == effective_city.lower())
+
+    restaurants = list((await session.scalars(stmt)).all())
+    if not restaurants:
+        return [], {}
+
+    restaurant_ids = [r.id for r in restaurants]
+    dish_rows = list(
+        (await session.scalars(select(Dish).where(Dish.restaurant_id.in_(restaurant_ids)))).all()
+    )
+    dishes_by_restaurant = defaultdict(list)
+    for d in dish_rows:
+        dishes_by_restaurant[d.restaurant_id].append(d)
+
+    await cache_set_json(
+        cache_key,
+        {
+            "restaurants": [_serialize_restaurant_row(r) for r in restaurants],
+            "dishes": [_serialize_dish_row(d) for d in dish_rows],
+        },
+    )
+    return restaurants, dishes_by_restaurant
+
+
 async def search_restaurants(
     session: AsyncSession,
     user: User,
@@ -259,9 +359,8 @@ async def search_restaurants(
     diet_filter: str | None = None,
     limit: int = 20,
 ) -> RestaurantSearchResponse:
-    """Query candidate restaurants and dishes from Postgres, then filter safely."""
+    """Load city catalog (Redis-cached), then apply all safety & search filters live."""
     require_complete_profile(user)
-    stmt = select(Restaurant)
 
     effective_city: str | None
     if city is not None and city.strip().lower() == "all":
@@ -269,24 +368,17 @@ async def search_restaurants(
     else:
         effective_city = normalize_city(city if city is not None else user.city)
 
-    if effective_city:
-        stmt = stmt.where(func.lower(Restaurant.city) == effective_city.lower())
-    if cuisine and cuisine.strip():
-        stmt = stmt.where(func.lower(Restaurant.cuisine) == cuisine.strip().lower())
-    if min_rating is not None:
-        stmt = stmt.where(Restaurant.rating >= min_rating)
-
-    restaurants = list((await session.scalars(stmt)).all())
+    restaurants, dishes_by_restaurant = await _load_city_catalog(session, effective_city)
     if not restaurants:
         return RestaurantSearchResponse(city=effective_city, total=0, results=[])
 
-    restaurant_ids = [r.id for r in restaurants]
-    dish_rows = list(
-        (await session.scalars(select(Dish).where(Dish.restaurant_id.in_(restaurant_ids)))).all()
-    )
-    dishes_by_restaurant: dict[str, list[Dish]] = defaultdict(list)
-    for d in dish_rows:
-        dishes_by_restaurant[d.restaurant_id].append(d)
+    if cuisine and cuisine.strip():
+        cuisine_lower = cuisine.strip().lower()
+        restaurants = [r for r in restaurants if r.cuisine.lower() == cuisine_lower]
+    if min_rating is not None:
+        restaurants = [r for r in restaurants if r.rating >= min_rating]
+    if not restaurants:
+        return RestaurantSearchResponse(city=effective_city, total=0, results=[])
 
     return filter_and_rank_restaurants(
         restaurants,
@@ -331,8 +423,10 @@ async def lookup_dishes(
 
     found: dict[str, DishLookupItem] = {}
     misses: list[str] = []
-    for dish_id in unique_ids:
-        cached = await cache_get_json(f"twiggy:dish_meta:{dish_id}")
+    cached_values = await asyncio.gather(
+        *(cache_get_json(f"twiggy:dish_meta:{dish_id}") for dish_id in unique_ids)
+    )
+    for dish_id, cached in zip(unique_ids, cached_values, strict=True):
         if isinstance(cached, dict) and "id" in cached:
             found[dish_id] = DishLookupItem.model_validate(cached)
         else:
@@ -346,6 +440,7 @@ async def lookup_dishes(
                 .where(Dish.id.in_(misses))
             )
         ).all()
+        writes = []
         for dish, rest in rows:
             item = DishLookupItem(
                 id=dish.id,
@@ -357,6 +452,8 @@ async def lookup_dishes(
                 available=dish.available,
             )
             found[dish.id] = item
-            await cache_set_json(f"twiggy:dish_meta:{dish.id}", item.model_dump())
+            writes.append(cache_set_json(f"twiggy:dish_meta:{dish.id}", item.model_dump()))
+        if writes:
+            await asyncio.gather(*writes)
 
     return [found[did] for did in unique_ids if did in found]

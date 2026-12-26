@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.config import settings
 from app.models import ORDER_FLOW, Order, OrderEvent, OrderStatus
@@ -81,34 +82,44 @@ def status_rank(status: str) -> int:
         return -1
 
 
-async def advance_order_if_needed(
+async def advance_orders_batch(
     session: AsyncSession,
-    order: Order,
+    orders: list[Order],
     *,
     now: datetime | None = None,
     sim_speed: float | None = None,
-) -> bool:
-    """Persist any newly reached lifecycle transitions idempotently. Returns True if updated."""
-    if order.status in TERMINAL_STATUSES:
-        return False
+) -> int:
+    """Persist reached transitions for multiple orders in one bulk insert and commit."""
+    if not orders:
+        return 0
 
     current_time = _ensure_utc(now or datetime.now(tz=UTC))
     speed = settings.sim_speed if sim_speed is None else sim_speed
-    transitions = reached_transitions(order.placed_at, current_time, sim_speed=speed)
-    if not transitions:
-        return False
 
-    target_status = transitions[-1][0]
-    current_rank = status_rank(order.status)
-    target_rank = status_rank(target_status.value)
-    if target_rank <= current_rank:
-        return False
+    event_rows: list[dict[str, object]] = []
+    pending_updates: list[tuple[Order, str, list[OrderEvent]]] = []
 
-    event_rows = [
-        {"order_id": order.id, "status": stage.value, "at": ts}
-        for stage, ts in transitions
-        if status_rank(stage.value) > current_rank
-    ]
+    for order in orders:
+        if order.status in TERMINAL_STATUSES:
+            continue
+        transitions = reached_transitions(order.placed_at, current_time, sim_speed=speed)
+        if not transitions:
+            continue
+        target_status = transitions[-1][0]
+        current_rank = status_rank(order.status)
+        if status_rank(target_status.value) <= current_rank:
+            continue
+
+        new_events: list[OrderEvent] = []
+        for stage, ts in transitions:
+            if status_rank(stage.value) > current_rank:
+                event_rows.append({"order_id": order.id, "status": stage.value, "at": ts})
+                new_events.append(OrderEvent(order_id=order.id, status=stage.value, at=ts))
+        pending_updates.append((order, target_status.value, new_events))
+
+    if not pending_updates:
+        return 0
+
     if event_rows:
         stmt = (
             pg_insert(OrderEvent)
@@ -117,7 +128,29 @@ async def advance_order_if_needed(
         )
         await session.execute(stmt)
 
-    order.status = target_status.value
+    for order, next_status, new_events in pending_updates:
+        order.status = next_status
+        existing_events = list(order.events)
+        existing_statuses = {ev.status for ev in existing_events}
+        for ev in new_events:
+            if ev.status not in existing_statuses:
+                existing_events.append(ev)
+                existing_statuses.add(ev.status)
+        existing_events.sort(key=lambda ev: _ensure_utc(ev.at))
+        # Update loaded relationship in memory without queueing duplicate INSERTs.
+        set_committed_value(order, "events", existing_events)
+
     await session.commit()
-    await session.refresh(order, attribute_names=["events"])
-    return True
+    return len(pending_updates)
+
+
+async def advance_order_if_needed(
+    session: AsyncSession,
+    order: Order,
+    *,
+    now: datetime | None = None,
+    sim_speed: float | None = None,
+) -> bool:
+    """Persist any newly reached lifecycle transitions idempotently. Returns True if updated."""
+    updated = await advance_orders_batch(session, [order], now=now, sim_speed=sim_speed)
+    return updated > 0

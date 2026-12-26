@@ -16,7 +16,7 @@ import { AddressModal } from "@/components/profile/address-modal";
 import { useAuth } from "@/components/providers/auth-provider";
 import { api } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
-import type { AddressCreate, AddressOut } from "@/lib/types";
+import type { AddressCreate, AddressOut, ProfileOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 interface SavedAddressesSectionProps {
@@ -47,6 +47,37 @@ export function SavedAddressesSection({
     enabled: Boolean(token),
   });
 
+  const syncDefaultProfileCache = (active: AddressOut | null) => {
+    queryClient.setQueryData<ProfileOut | undefined>(["profile", token], (prev) => {
+      if (!prev) return prev;
+      if (!active) {
+        const missing = new Set(prev.missing_profile_fields ?? []);
+        missing.add("address");
+        return {
+          ...prev,
+          address: null,
+          profile_complete: false,
+          missing_profile_fields: [...missing],
+        };
+      }
+      const nextMissing = (prev.missing_profile_fields ?? []).filter(
+        (field) => field !== "address" && field !== "city",
+      );
+      return {
+        ...prev,
+        address: active.display_address,
+        city: active.city,
+        lat: active.lat ?? prev.lat,
+        lng: active.lng ?? prev.lng,
+        profile_complete: nextMissing.length === 0,
+        missing_profile_fields: nextMissing,
+      };
+    });
+    void queryClient.invalidateQueries({ queryKey: ["restaurants"] });
+    void queryClient.invalidateQueries({ queryKey: ["menu"] });
+    void queryClient.invalidateQueries({ queryKey: ["cart"] });
+  };
+
   const saveMutation = useMutation({
     mutationFn: async (payload: AddressCreate) => {
       if (editing) {
@@ -54,14 +85,23 @@ export function SavedAddressesSection({
       }
       return api.createAddress(payload);
     },
-    onSuccess: async (saved) => {
+    onSuccess: (saved) => {
       setActionError(null);
       setModalOpen(false);
       setEditing(null);
-      await queryClient.invalidateQueries({ queryKey: ["addresses"] });
-      await refreshProfile();
-      if (saved.is_default && onActiveAddressChanged) {
-        onActiveAddressChanged(saved);
+      queryClient.setQueryData<AddressOut[]>(["addresses", token], (prev) => {
+        const current = prev ?? [];
+        const exists = current.some((item) => item.id === saved.id);
+        const updated = exists
+          ? current.map((item) => (item.id === saved.id ? saved : item))
+          : [...current, saved];
+        return saved.is_default
+          ? updated.map((item) => ({ ...item, is_default: item.id === saved.id }))
+          : updated;
+      });
+      if (saved.is_default) {
+        syncDefaultProfileCache(saved);
+        onActiveAddressChanged?.(saved);
       }
     },
     onError: (err) => {
@@ -71,10 +111,15 @@ export function SavedAddressesSection({
 
   const selectMutation = useMutation({
     mutationFn: (id: string) => api.selectAddress(id),
-    onSuccess: async (selected) => {
+    onSuccess: (selected) => {
       setActionError(null);
-      await queryClient.invalidateQueries({ queryKey: ["addresses"] });
-      await refreshProfile();
+      queryClient.setQueryData<AddressOut[]>(["addresses", token], (prev) =>
+        (prev ?? []).map((item) => ({
+          ...item,
+          is_default: item.id === selected.id,
+        })),
+      );
+      syncDefaultProfileCache(selected);
       onActiveAddressChanged?.(selected);
     },
     onError: (err) => {
@@ -86,19 +131,28 @@ export function SavedAddressesSection({
     mutationFn: (id: string) => api.deleteAddress(id),
     onSuccess: async (_data, deletedId) => {
       setActionError(null);
-      queryClient.setQueryData<AddressOut[]>(["addresses", token], (prev) =>
-        prev ? prev.filter((item) => item.id !== deletedId) : prev,
-      );
-      void queryClient.invalidateQueries({ queryKey: ["addresses"] });
-      try {
-        await refreshProfile();
-        const refreshed = await api.listAddresses();
-        queryClient.setQueryData(["addresses", token], refreshed);
-        onActiveAddressChanged?.(
-          refreshed.find((a) => a.is_default) ?? refreshed[0] ?? null,
-        );
-      } catch {
-        // Deletion succeeded; background sync can retry on next load/refetch.
+      const prev = queryClient.getQueryData<AddressOut[]>(["addresses", token]) ?? [];
+      const deletedItem = prev.find((item) => item.id === deletedId);
+      const remaining = prev.filter((item) => item.id !== deletedId);
+
+      queryClient.setQueryData<AddressOut[]>(["addresses", token], remaining);
+
+      if (deletedItem?.is_default) {
+        if (remaining.length > 0) {
+          // Single refetch only when backend promoted a replacement default address.
+          try {
+            const refreshed = await api.listAddresses();
+            queryClient.setQueryData(["addresses", token], refreshed);
+            const nextActive = refreshed.find((a) => a.is_default) ?? refreshed[0] ?? null;
+            syncDefaultProfileCache(nextActive);
+            onActiveAddressChanged?.(nextActive);
+          } catch {
+            void refreshProfile();
+          }
+        } else {
+          syncDefaultProfileCache(null);
+          onActiveAddressChanged?.(null);
+        }
       }
     },
     onError: (err) => {

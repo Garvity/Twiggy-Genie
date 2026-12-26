@@ -374,7 +374,7 @@ export default function ConnectPage() {
               <div
                 role="tablist"
                 aria-label="Client setup guides"
-                className="inline-flex p-1 rounded-full bg-surface-low border border-border-ink gap-1"
+                className="inline-flex flex-wrap max-w-full p-1 rounded-2xl sm:rounded-full bg-surface-low border border-border-ink gap-1"
               >
                 {CLIENTS.map((client) => (
                   <button

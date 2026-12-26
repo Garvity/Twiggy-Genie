@@ -128,6 +128,30 @@ class _StubSession:
             return self.restaurants.get(pk)
         return None
 
+    async def execute(self, stmt: object) -> _StubScalars:
+        # Handle joined select(Dish, Restaurant) queries for both == and IN clauses.
+        sql = str(stmt)
+        if "JOIN restaurants" in sql:
+            criteria = getattr(stmt, "_where_criteria", ())
+            target_ids: list[str] = []
+            for crit in criteria:
+                right_val = getattr(getattr(crit, "right", None), "value", None)
+                if isinstance(right_val, str):
+                    target_ids.append(right_val)
+                elif isinstance(right_val, (list, tuple)):
+                    target_ids.extend(str(v) for v in right_val)
+            if not target_ids:
+                target_ids = list(self.dishes.keys())
+            pairs = []
+            for did in target_ids:
+                dish = self.dishes.get(did)
+                if dish is not None:
+                    rest = self.restaurants.get(dish.restaurant_id)
+                    if rest is not None:
+                        pairs.append((dish, rest))
+            return _StubScalars(pairs)
+        return _StubScalars([])
+
     async def scalars(self, stmt: object) -> _StubScalars:
         sql = str(stmt)
         if "FROM dishes" in sql or "dishes." in sql:
