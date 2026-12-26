@@ -15,6 +15,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
+import { GroupOrderPanel } from "@/components/cart/group-order-panel";
 import { OrderPreviewModal } from "@/components/orders/order-preview-modal";
 import {
   useAddToCart,
@@ -154,6 +155,8 @@ function CartContent() {
         <div className="grid lg:grid-cols-12 gap-6 items-start">
           {/* Left kitchen & items column */}
           <div className="lg:col-span-8 space-y-4">
+            <GroupOrderPanel hasCartItems={cart.items.length > 0} />
+
             <section className="rounded-2xl bg-surface-lowest border-[1.5px] border-border-ink paper-card overflow-hidden">
               <div className="px-5 py-4 border-b border-outline-variant bg-surface-low flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2.5">
