@@ -28,13 +28,14 @@ uv run mypy app scripts evals tests
 uv run pytest -v
 ```
 
-## Live Smoke Test & Adversarial `/mcp` Suite
+## Live Smoke Test, Adversarial `/mcp` Suite & M6 Evals
 
 With the server running on `http://localhost:8000`:
 
 ```bash
-uv run python -m scripts.smoke_test --base-url http://localhost:8000
+uv run python -m scripts.smoke_test --base-url http://localhost:8000 --token <mcp_jwt>
 uv run python -m evals.adversarial_test --base-url http://localhost:8000
+uv run python -m evals.run_evals --limit 25
 ```
 
 ## Docker Build (from repo root)
@@ -43,4 +44,4 @@ uv run python -m evals.adversarial_test --base-url http://localhost:8000
 docker build -f backend/Dockerfile -t twiggy-genie-api .
 ```
 
-See [docs/MCP_TOOLS.md](docs/MCP_TOOLS.md) for the exact 8 MCP tools and client configuration (MCP Inspector, Claude Desktop, Cursor).
+See [docs/MCP_TOOLS.md](docs/MCP_TOOLS.md) for the 9 MCP tools and client configuration (MCP Inspector, Claude Desktop, Cursor).
