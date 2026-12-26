@@ -230,7 +230,7 @@ function OrdersContent() {
                       <Clock className="w-3.5 h-3.5" />
                     )}
                     {isTerminal
-                      ? "Guardrail-verified order"
+                      ? "Safety verified"
                       : `ETA ${order.eta_minutes} min · live updates`}
                   </span>
 

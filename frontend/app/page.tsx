@@ -102,24 +102,6 @@ export default function LandingPage() {
         <div className="max-w-6xl mx-auto px-5 py-3 flex items-center justify-between gap-4">
           <BrandMark href="/" />
 
-          <nav
-            aria-label="Primary navigation"
-            className="hidden lg:flex items-center gap-6 text-[14px] font-semibold text-on-surface-variant"
-          >
-            <a href="#how-it-works" className="hover:text-on-surface transition-colors">
-              How it works
-            </a>
-            <a href="#guardrails" className="hover:text-on-surface transition-colors">
-              Guardrails
-            </a>
-            <Link href="/browse" className="hover:text-on-surface transition-colors">
-              Browse
-            </Link>
-            <a href="#assistants" className="hover:text-on-surface transition-colors">
-              MCP &amp; Assistants
-            </a>
-          </nav>
-
           <div className="flex items-center gap-2.5">
             <ThemeToggle />
             <LandingHeaderActions />
@@ -133,7 +115,7 @@ export default function LandingPage() {
           <div className="lg:col-span-6 min-w-0 space-y-6">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-container text-on-secondary-container border border-secondary text-[11px] font-bold tracking-wider uppercase">
               <ShieldCheck className="w-3.5 h-3.5" strokeWidth={2.5} />
-              Code-enforced food safety
+              Food safety guaranteed
             </span>
 
             <h1 className="font-headline font-bold text-[40px] leading-[46px] sm:text-[52px] sm:leading-[58px] tracking-[-0.02em] text-on-surface">

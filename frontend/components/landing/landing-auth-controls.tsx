@@ -46,23 +46,17 @@ export function LandingHeaderActions() {
 
   return (
     <>
-      <Link
+      {/* <Link
         href="/connect"
         className="hidden sm:inline-flex items-center px-4 py-2 rounded-full bg-surface-lowest border border-border-ink paper-card-sm text-[13px] font-semibold hover:bg-surface-low transition-colors"
       >
         Connect assistant
-      </Link>
+      </Link> */}
       <Link
         href="/auth"
-        className="inline-flex items-center px-4 py-2 rounded-full bg-surface-lowest border border-border-ink paper-card-sm text-[13px] font-semibold hover:bg-surface-low transition-colors"
-      >
-        Login
-      </Link>
-      <Link
-        href="/genie"
         className="inline-flex items-center px-4 py-2 rounded-full bg-primary text-on-primary border border-border-ink paper-card-sm text-[13px] font-semibold hover:opacity-95 transition-opacity"
       >
-        Try Genie
+        Log in / Sign up
       </Link>
     </>
   );
@@ -109,7 +103,7 @@ export function LandingHeroActions() {
   return (
     <div className="flex flex-wrap items-center gap-3">
       <Link
-        href="/genie"
+        href="/auth"
         className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-primary text-on-primary border-2 border-border-ink paper-card paper-card-press text-[14px] font-semibold"
       >
         Try Genie
