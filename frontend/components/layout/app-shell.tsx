@@ -25,6 +25,9 @@ const NAV_ITEMS = [
   { href: "/orders", label: "Orders", icon: ReceiptText },
 ] as const;
 
+const MCP_NAV_ITEM = { href: "/connect", label: "MCP", icon: Plug } as const;
+const MOBILE_NAV_ITEMS = [...NAV_ITEMS, MCP_NAV_ITEM] as const;
+
 function matchesPath(pathname: string, href: string) {
   return (
     pathname === href ||
@@ -55,16 +58,16 @@ function DesktopNavLinks({ pathname }: { pathname: string }) {
         );
       })}
       <Link
-        href="/connect"
+        href={MCP_NAV_ITEM.href}
         className={cn(
           "inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[13px] font-semibold transition-colors",
-          matchesPath(pathname, "/connect")
+          matchesPath(pathname, MCP_NAV_ITEM.href)
             ? "bg-secondary-container text-on-secondary-container border border-border-ink paper-card-sm"
             : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container",
         )}
       >
-        <Plug className="w-3.5 h-3.5" strokeWidth={2.2} />
-        MCP
+        <MCP_NAV_ITEM.icon className="w-3.5 h-3.5" strokeWidth={2.2} />
+        {MCP_NAV_ITEM.label}
       </Link>
     </nav>
   );
@@ -81,16 +84,21 @@ function MobileNavLinks({ pathname }: { pathname: string }) {
       aria-label="Mobile navigation"
       className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-border-ink bg-surface/98 backdrop-blur-sm"
     >
-      <div className="grid grid-cols-3 h-16">
-        {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+      <div className="grid grid-cols-4 h-16">
+        {MOBILE_NAV_ITEMS.map(({ href, label, icon: Icon }) => {
           const active = matchesPath(pathname, href);
           return (
             <Link
               key={href}
               href={href}
+              aria-current={active ? "page" : undefined}
               className={cn(
                 "flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors",
-                active ? "text-primary" : "text-on-surface-variant",
+                active
+                  ? href === MCP_NAV_ITEM.href
+                    ? "text-secondary"
+                    : "text-primary"
+                  : "text-on-surface-variant",
               )}
             >
               <Icon className="w-5 h-5" strokeWidth={active ? 2.4 : 1.9} />
