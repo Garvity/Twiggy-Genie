@@ -844,6 +844,47 @@ def extract_model_name(response: Any, fallback: str = "unknown") -> str:
     return fallback
 
 
+def extract_provider_cost(response: Any) -> ModelCostBreakdown | None:
+    """Extract exact provider-reported USD cost (e.g. OpenRouter `usage.cost`) if present."""
+    usage_candidates: list[Any] = []
+    raw_usage = getattr(response, "usage", None)
+    if raw_usage is not None:
+        usage_candidates.append(raw_usage)
+    resp_meta = getattr(response, "response_metadata", None)
+    if isinstance(resp_meta, dict):
+        for key in ("token_usage", "usage"):
+            val = resp_meta.get(key)
+            if val is not None:
+                usage_candidates.append(val)
+
+    for usage in usage_candidates:
+        if isinstance(usage, dict):
+            total = usage.get("cost")
+            details = usage.get("cost_details")
+        else:
+            total = getattr(usage, "cost", None)
+            details = getattr(usage, "cost_details", None)
+        if not isinstance(total, (int, float)):
+            continue
+        in_cost: float | None = None
+        out_cost: float | None = None
+        if isinstance(details, dict):
+            raw_in = details.get("upstream_inference_prompt_cost")
+            raw_out = details.get("upstream_inference_completions_cost")
+            if isinstance(raw_in, (int, float)):
+                in_cost = float(raw_in)
+            if isinstance(raw_out, (int, float)):
+                out_cost = float(raw_out)
+        return ModelCostBreakdown(
+            cost_available=True,
+            input_cost_usd=in_cost,
+            output_cost_usd=out_cost,
+            total_cost_usd=float(total),
+            pricing_source="provider_reported_usage.cost",
+        )
+    return None
+
+
 def record_llm_usage(
     *,
     span: Any | None,
@@ -857,11 +898,14 @@ def record_llm_usage(
     total_tokens: int | None = None,
     user_id: str | None = None,
     error_type: str | None = None,
+    provider_cost: ModelCostBreakdown | None = None,
 ) -> ModelCostBreakdown:
     """Attach safe LLM metadata, tokens, latency, and verified cost to span & metrics."""
     resolved_provider = (provider or infer_provider_from_model(model)).strip().lower()
     cost = ModelCostBreakdown(cost_available=False)
-    if input_tokens is not None and output_tokens is not None:
+    if provider_cost is not None and provider_cost.cost_available:
+        cost = provider_cost
+    elif input_tokens is not None and output_tokens is not None:
         cost = lookup_model_cost(
             model,
             input_tokens=input_tokens,

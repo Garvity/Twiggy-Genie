@@ -117,7 +117,7 @@ def test_extract_model_name_and_provider_inference() -> None:
     assert extract_model_name(resp) == "gemini/gemini-3.5-flash-lite"
     assert infer_provider_from_model("gemini/gemini-3.5-flash-lite") == "gemini"
     assert infer_provider_from_model("groq/qwen/qwen3.8-27b") == "groq"
-    assert infer_provider_from_model("openrouter/google/gemini-2.5-flash") == "openrouter"
+    assert infer_provider_from_model("openrouter/google/gemini-3.5-flash-lite") == "openrouter"
     assert infer_provider_from_model("whisper-large-v3-turbo") == "groq"
     assert infer_provider_from_model("jina-embeddings-v3") == "jina"
 

@@ -28,13 +28,13 @@ def _make_settings(**overrides: object) -> Settings:
         "DATABASE_URL": "postgresql+asyncpg://twiggy:pw@localhost:5433/twiggy_test",
         "DATABASE_URL_DIRECT": "",
         "JWT_SECRET": "test-secret",
-        "LLM_PROVIDER_ORDER": "groq,openrouter,gemini",
-        "GROQ_API_KEY": "groq-key",
-        "GROQ_MODEL": "groq/qwen/qwen3.8-27b",
-        "OPENROUTER_API_KEY": "or-key",
-        "OPENROUTER_MODEL": "openrouter/google/gemini-2.5-flash",
+        "LLM_PROVIDER_ORDER": "gemini,openrouter,groq",
         "GEMINI_API_KEY": "gem-key",
         "GEMINI_MODEL": "gemini-3.5-flash-lite",
+        "OPENROUTER_API_KEY": "or-key",
+        "OPENROUTER_MODEL": "openrouter/google/gemini-3.5-flash-lite",
+        "GROQ_API_KEY": "groq-key",
+        "GROQ_MODEL": "groq/qwen/qwen3.8-27b",
         "JINA_EMBEDDINGS_API_KEY": "jina-key",
         "JINA_EMBED_MODEL": "jina-embeddings-v3",
         "JINA_EMBED_BASE_URL": "https://api.jina.ai/v1",
@@ -67,15 +67,16 @@ def test_model_factory_builds_litellm_router_with_fallbacks() -> None:
     model = get_chat_model(cfg=cfg)
     assert litellm.drop_params is True
     assert isinstance(model, ChatLiteLLMRouter)
-    assert model.model_name == "twiggy-groq"
+    assert model.model_name == "twiggy-gemini"
     assert len(model.router.registry().all()) == 3
     assert model.router.settings().fallbacks == [
-        {"twiggy-groq": ["twiggy-openrouter", "twiggy-gemini"]}
+        {"twiggy-gemini": ["twiggy-openrouter", "twiggy-groq"]},
+        {"twiggy-openrouter": ["twiggy-groq"]},
     ]
 
     llm_cfg = get_mem0_llm_config(cfg=cfg)
     assert llm_cfg["provider"] == "litellm"
-    assert llm_cfg["config"]["model"] == "groq/qwen/qwen3.8-27b"
+    assert llm_cfg["config"]["model"] == "gemini/gemini-3.5-flash-lite"
 
     embed_cfg = get_mem0_embedder_config(cfg=cfg)
     assert embed_cfg["provider"] == "openai"

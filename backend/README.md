@@ -32,7 +32,13 @@ uv run pytest -v
 
 - **High-value confirmation (`HIGH_VALUE_PAISE=200000`):** Centrally configured application limit (strictly `> ₹2,000`; not user-editable). Independent of each user's soft preferred budget warning.
 - **Max quantity per item (`MAX_QTY_PER_LINE=15`):** Centrally configured per-item cap (`1–15` allowed; `> 15` rejected with `QTY_LIMIT_EXCEEDED`, never truncated or split).
-- **Primary Groq model (`GROQ_MODEL=groq/qwen/qwen3.8-27b`):** Replaces deprecated `llama-3.3-70b-versatile`.
+- **LLM provider priority (`LLM_PROVIDER_ORDER=gemini,openrouter,groq`):**
+  1. `GEMINI_API_KEY` → `gemini/gemini-3.5-flash-lite` (primary)
+  2. `OPENROUTER_API_KEY` → `openrouter/google/gemini-3.5-flash-lite` (first fallback)
+  3. `GROQ_API_KEY` → `groq/qwen/qwen3.8-27b` (second fallback)
+- **Retry & cooldown:** `LLM_TRANSIENT_RETRIES=1` (retries `429`/timeout/`5xx` once; never retries `400`/`401`/`404`/content-policy), `LLM_COOLDOWN_SECONDS=30`, cascading `Router` fallbacks bounded by `max_fallbacks`.
+- **Independent provider verification (from `backend/`):**
+  `uv run pytest tests/unit/test_llm_failover.py tests/unit/test_agent_config.py -q`
 
 ## Live Smoke Test, Adversarial `/mcp` Suite & M6 Evals
 

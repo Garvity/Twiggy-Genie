@@ -42,7 +42,14 @@ Health checks:
 - Database readiness: `http://localhost:8000/api/health`
 - MCP endpoint: `http://localhost:8000/mcp`
 
-> **LLM provider order:** LiteLLM routes chat and Mem0 extraction in the order listed in `LLM_PROVIDER_ORDER` (default: `groq,openrouter,gemini`), automatically skipping providers without an API key and failing over to the next configured provider. Embeddings always use Jina AI (`JINA_EMBEDDINGS_API_KEY`).
+> **LLM provider priority & automatic failover:** LiteLLM `Router` routes chat and Mem0 extraction in `LLM_PROVIDER_ORDER` sequence (default: **`gemini,openrouter,groq`**):
+> 1. **Google Gemini AI Studio** (`gemini/gemini-3.5-flash-lite`, `GEMINI_API_KEY`) — primary
+> 2. **OpenRouter** (`openrouter/google/gemini-3.5-flash-lite`, `OPENROUTER_API_KEY`) — first fallback *(replaces unavailable `google/gemini-2.5-flash`)*
+> 3. **Groq** (`groq/qwen/qwen3.8-27b`, `GROQ_API_KEY`) — second fallback
+>
+> Missing API keys skip only that provider. Transient errors (`429`, timeouts, `5xx`) perform bounded retries (`LLM_TRANSIENT_RETRIES=1`) before cascading through fallbacks (`max_fallbacks=len(providers)-1`, `cooldown_time=LLM_COOLDOWN_SECONDS=30`). Invalid requests (`400`), auth failures (`401`), content-policy blocks, and missing models (`404`) are never retried. Embeddings always use Jina AI (`JINA_EMBEDDINGS_API_KEY`).
+>
+> **Observability & cost:** Logfire records selected provider/model, fallback/retry failure events (`llm.provider_attempt_failed`, metadata-only), latency, and tokens. Costs use provider-reported `usage.cost` (e.g. OpenRouter) first, then LiteLLM's verified `model_cost` map (Gemini & Groq), or `N/A` when unavailable (never `$0.00`).
 
 ---
 
@@ -128,7 +135,7 @@ Twiggy keeps three independent safety controls enforced server-side in `app/guar
 - **Runner:** [backend/evals/run_evals.py](backend/evals/run_evals.py) + ground-truth checkers in [backend/evals/checkers.py](backend/evals/checkers.py).
 - **Dataset:** First **25** intents loaded directly from [data/intents.json](data/intents.json) (40 total).
 - **Execution:** Real `stream_chat_turn` LangGraph agent calling the live Streamable HTTP `/mcp` server with isolated per-intent registered users (`kind="user"` JWTs; no `/api/eval/token`, no mocked tools). Each intent is verified against actual persisted Postgres cart/order rows (`Cart`, `Dish`, `Restaurant`, `Order`) and tool execution traces.
-- **LLM Routing:** `LLM_PROVIDER_ORDER=groq,openrouter,gemini` with primary Groq model **`groq/qwen/qwen3.8-27b`** (replacing deprecated `llama-3.3-70b-versatile`) and failover to `gemini/gemini-3.5-flash-lite`.
+- **LLM Routing:** `LLM_PROVIDER_ORDER=gemini,openrouter,groq` (Gemini primary → OpenRouter first fallback → Groq second fallback). *Note: the `run_id=ea8c58f2` benchmark below was executed before changing priority from `groq,openrouter,gemini` to `gemini,openrouter,groq` and updating OpenRouter to `openrouter/google/gemini-3.5-flash-lite`.*
 - **Cost & Token Tracking:** Collected directly from existing Logfire / OpenTelemetry `agent.llm_call` spans (`litellm.model_cost` pricing) via `ProxyTracerProvider`. Unpriced models and failed calls without usage data are reported as `N/A` (never fabricated `$0.00`).
 - **Command:** `cd backend && uv run python -m evals.run_evals --limit 25`
 
@@ -180,7 +187,7 @@ Twiggy keeps three independent safety controls enforced server-side in `app/guar
 
 ### Known Limitations
 - **Transient burst rate limit:** Under back-to-back single-process eval traffic, Groq's on-demand tier enforces a 7,000 ITPM limit on `qwen/qwen3.8-27b`, causing failover to `gemini/gemini-3.5-flash-lite` (and one transient `RateLimitError` on `#20`, reported as `N/A` cost).
-- **OpenRouter configured model:** `openrouter/google/gemini-2.5-flash` is currently unmapped in LiteLLM's cost map and returns 404 in local `.env` (left unchanged as requested).
+- **OpenRouter configured model:** Updated from `openrouter/google/gemini-2.5-flash` (which returned 404 / no active provider) to verified `openrouter/google/gemini-3.5-flash-lite` with provider-reported `usage.cost` tracking.
 - **Single-turn scope & memory:** Default runs evaluate single-turn agent behavior with Mem0 isolated (`--with-memory` opts into live Mem0), and intents `#14`–`#40` in `data/intents.json` repeat `#7`–`#13` across the 6 supported cities.
 
 ## Documentation

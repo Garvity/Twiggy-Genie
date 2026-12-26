@@ -163,7 +163,7 @@ def test_mem0_fallback_llm_fails_over_to_working_provider() -> None:
     assert result == '{"facts": ["User name is Garv"]}'
     assert attempted == [
         "groq/qwen/qwen3.8-27b",
-        "openrouter/google/gemini-2.5-flash",
+        "openrouter/google/gemini-3.5-flash-lite",
         "gemini/gemini-3.5-flash-lite",
     ]
     # Next call tries the proven working model first.

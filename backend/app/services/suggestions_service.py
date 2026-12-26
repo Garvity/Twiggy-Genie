@@ -14,6 +14,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from app.agent.llm import get_chat_model
 from app.core.telemetry import (
     extract_model_name,
+    extract_provider_cost,
     extract_token_usage,
     record_llm_usage,
     start_span,
@@ -196,6 +197,7 @@ async def generate_suggestions(
                 input_tokens=in_tok,
                 output_tokens=out_tok,
                 total_tokens=tot_tok,
+                provider_cost=extract_provider_cost(response),
             )
             raw_text = _extract_text(getattr(response, "content", ""))
             chips = _parse_suggestions_json(raw_text)

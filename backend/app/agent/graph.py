@@ -26,6 +26,7 @@ from app.agent.prompts import build_system_message
 from app.core.config import settings
 from app.core.telemetry import (
     extract_model_name,
+    extract_provider_cost,
     extract_token_usage,
     record_llm_usage,
     start_span,
@@ -161,6 +162,7 @@ def build_agent_graph(
                 output_tokens=out_tok,
                 total_tokens=tot_tok,
                 user_id=user_id,
+                provider_cost=extract_provider_cost(response),
             )
             if in_tok is not None:
                 stats["input_tokens"] = int(stats.get("input_tokens", 0)) + in_tok

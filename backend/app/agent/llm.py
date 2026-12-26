@@ -1,7 +1,8 @@
-"""Single LiteLLM model factory supporting Groq, OpenRouter, and Gemini.
+"""Single LiteLLM model factory supporting Gemini, OpenRouter, and Groq.
 
-Chat uses LiteLLM's Router via `ChatLiteLLMRouter` with ordered failover across
-whichever providers have API keys configured (`LLM_PROVIDER_ORDER`).
+Chat uses LiteLLM's Router via `ChatLiteLLMRouter` with bounded retry/backoff policy,
+cascading failover across configured providers (`LLM_PROVIDER_ORDER`:
+default `gemini,openrouter,groq`), and Logfire-compatible fallback logging.
 Mem0 extraction uses Mem0's native `"litellm"` provider.
 Embeddings remain strictly Jina AI (`jina-embeddings-v3`).
 """
@@ -10,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -19,9 +21,12 @@ from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool
 from langchain_litellm import ChatLiteLLMRouter
 from litellm import Router
+from litellm.integrations.custom_logger import CustomLogger
+from litellm.types.router import AllowedFailsPolicy, RetryPolicy
 
 from app.core.config import Settings, settings
 from app.core.errors import AppError
+from app.core.telemetry import infer_provider_from_model, record_llm_usage, start_span
 from app.guardrails import ErrorCode
 
 # Drop unsupported per-model params (e.g., `temperature` on newer Gemini models)
@@ -29,6 +34,119 @@ from app.guardrails import ErrorCode
 litellm.drop_params = True
 
 logger = logging.getLogger(__name__)
+
+_callback_lock = threading.Lock()
+_callback_registered = False
+
+
+class _FallbackTelemetryLogger(CustomLogger):
+    """Record metadata-only provider failure / retry attempts in Logfire (no keys or prompts)."""
+
+    def _record_failure(self, kwargs: dict[str, Any], start_time: Any, end_time: Any) -> None:
+        model = str(kwargs.get("model") or "unknown")
+        exc = kwargs.get("exception")
+        error_type = type(exc).__name__ if exc is not None else "UnknownError"
+        duration_ms = 0.0
+        if start_time is not None and end_time is not None:
+            try:
+                duration_ms = max(0.0, (end_time - start_time).total_seconds() * 1000.0)
+            except Exception:
+                duration_ms = 0.0
+        provider = infer_provider_from_model(model)
+        logger.warning(
+            "LLM provider attempt failed provider=%s model=%s error=%s duration_ms=%.1f",
+            provider,
+            model,
+            error_type,
+            duration_ms,
+        )
+        with start_span(
+            "llm.provider_attempt_failed",
+            **{
+                "gen_ai.system": provider,
+                "gen_ai.request.model": model,
+                "error.type": error_type,
+                "twiggy.llm.duration_ms": round(duration_ms, 2),
+            },
+        ) as span:
+            record_llm_usage(
+                span=span,
+                model=model,
+                provider=provider,
+                purpose="router_attempt",
+                duration_ms=duration_ms,
+                status="error",
+                error_type=error_type,
+            )
+
+    def log_failure_event(
+        self,
+        kwargs: dict[str, Any],
+        _response_obj: Any,
+        start_time: Any,
+        end_time: Any,
+    ) -> None:
+        self._record_failure(kwargs, start_time, end_time)
+
+    async def async_log_failure_event(
+        self,
+        kwargs: dict[str, Any],
+        _response_obj: Any,
+        start_time: Any,
+        end_time: Any,
+    ) -> None:
+        self._record_failure(kwargs, start_time, end_time)
+
+
+def register_litellm_callbacks() -> None:
+    """Register metadata-only fallback logger once on LiteLLM."""
+    global _callback_registered
+    with _callback_lock:
+        if _callback_registered:
+            return
+        if not any(isinstance(cb, _FallbackTelemetryLogger) for cb in litellm.callbacks):
+            litellm.callbacks.append(_FallbackTelemetryLogger())
+        _callback_registered = True
+
+
+def build_retry_policy(*, cfg: Settings = settings) -> RetryPolicy:
+    """Return bounded retry policy: retry transient errors once; never retry 400/401/404."""
+    transient = max(0, int(cfg.llm_transient_retries))
+    return RetryPolicy(
+        RateLimitErrorRetries=transient,
+        TimeoutErrorRetries=transient,
+        InternalServerErrorRetries=transient,
+        ServiceUnavailableErrorRetries=transient,
+        BadRequestErrorRetries=0,
+        AuthenticationErrorRetries=0,
+        ContentPolicyViolationErrorRetries=0,
+        NotFoundErrorRetries=0,
+        DefaultRetries=0,
+    )
+
+
+def build_allowed_fails_policy() -> AllowedFailsPolicy:
+    """Cool down failing providers fast without cooling down healthy ones on client 400s."""
+    return AllowedFailsPolicy(
+        BadRequestErrorAllowedFails=1000,
+        ContentPolicyViolationErrorAllowedFails=1000,
+        AuthenticationErrorAllowedFails=1,
+        RateLimitErrorAllowedFails=1,
+        TimeoutErrorAllowedFails=1,
+        InternalServerErrorAllowedFails=1,
+        ServiceUnavailableErrorAllowedFails=1,
+        NotFoundErrorAllowedFails=1,
+    )
+
+
+def build_fallback_chain(providers: Sequence[LiteLLMProviderSpec]) -> list[dict[str, list[str]]]:
+    """Build cascading fallbacks: [p0 -> (p1, p2), p1 -> (p2), ...]."""
+    chain: list[dict[str, list[str]]] = []
+    for idx in range(len(providers) - 1):
+        current = providers[idx].alias
+        remaining = [spec.alias for spec in providers[idx + 1 :]]
+        chain.append({current: remaining})
+    return chain
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,15 +168,15 @@ def _ensure_prefix(model: str, prefix: str) -> str:
 def get_configured_providers(*, cfg: Settings = settings) -> list[LiteLLMProviderSpec]:
     """Return enabled LiteLLM providers ordered by `cfg.llm_provider_order`."""
     candidates: dict[str, LiteLLMProviderSpec | None] = {
-        "groq": (
+        "gemini": (
             LiteLLMProviderSpec(
-                name="groq",
-                alias="twiggy-groq",
-                model=_ensure_prefix(cfg.groq_model, "groq"),
-                api_key=cfg.groq_api_key.strip(),
-                env_var="GROQ_API_KEY",
+                name="gemini",
+                alias="twiggy-gemini",
+                model=_ensure_prefix(cfg.gemini_model, "gemini"),
+                api_key=cfg.gemini_api_key.strip(),
+                env_var="GEMINI_API_KEY",
             )
-            if cfg.groq_api_key.strip()
+            if cfg.gemini_api_key.strip()
             else None
         ),
         "openrouter": (
@@ -72,15 +190,15 @@ def get_configured_providers(*, cfg: Settings = settings) -> list[LiteLLMProvide
             if cfg.openrouter_api_key.strip()
             else None
         ),
-        "gemini": (
+        "groq": (
             LiteLLMProviderSpec(
-                name="gemini",
-                alias="twiggy-gemini",
-                model=_ensure_prefix(cfg.gemini_model, "gemini"),
-                api_key=cfg.gemini_api_key.strip(),
-                env_var="GEMINI_API_KEY",
+                name="groq",
+                alias="twiggy-groq",
+                model=_ensure_prefix(cfg.groq_model, "groq"),
+                api_key=cfg.groq_api_key.strip(),
+                env_var="GROQ_API_KEY",
             )
-            if cfg.gemini_api_key.strip()
+            if cfg.groq_api_key.strip()
             else None
         ),
     }
@@ -111,7 +229,8 @@ def build_litellm_router(
     timeout: float | None = None,
     cfg: Settings = settings,
 ) -> Router:
-    """Build a LiteLLM Router with ordered fallbacks across configured providers."""
+    """Build a LiteLLM Router with bounded retry policy and cascading fallbacks."""
+    register_litellm_callbacks()
     model_list: list[dict[str, Any]] = [
         {
             "model_name": spec.alias,
@@ -123,20 +242,19 @@ def build_litellm_router(
         for spec in providers
     ]
 
-    fallbacks: list[dict[str, list[str]]] = []
-    if len(providers) > 1:
-        primary_alias = providers[0].alias
-        fallback_aliases = [spec.alias for spec in providers[1:]]
-        fallbacks.append({primary_alias: fallback_aliases})
+    fallbacks = build_fallback_chain(providers)
 
     return Router(
         model_list=model_list,
         fallbacks=fallbacks,
         default_litellm_params={"drop_params": True},
         num_retries=0,
+        max_fallbacks=max(0, len(providers) - 1),
+        retry_policy=build_retry_policy(cfg=cfg),
+        allowed_fails_policy=build_allowed_fails_policy(),
         timeout=cfg.llm_timeout_seconds if timeout is None else timeout,
         allowed_fails=1,
-        cooldown_time=30,
+        cooldown_time=cfg.llm_cooldown_seconds,
         set_verbose=False,
     )
 
@@ -153,8 +271,8 @@ def get_chat_model(
 ) -> Runnable[Any, Any]:
     """Return a LiteLLM Router chat model with ordered provider failover.
 
-    Providers are drawn from `GROQ_API_KEY`, `OPENROUTER_API_KEY`, and `GEMINI_API_KEY`
-    in `LLM_PROVIDER_ORDER` sequence.
+    Providers are drawn from `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, and `GROQ_API_KEY`
+    in `LLM_PROVIDER_ORDER` sequence (default: gemini -> openrouter -> groq).
     """
     providers = get_configured_providers(cfg=cfg)
     if not providers:
@@ -162,7 +280,7 @@ def get_chat_model(
             ErrorCode.INTERNAL_ERROR.value,
             (
                 "No LLM provider configured. Set at least one of "
-                "GROQ_API_KEY, OPENROUTER_API_KEY, or GEMINI_API_KEY."
+                "GEMINI_API_KEY, OPENROUTER_API_KEY, or GROQ_API_KEY."
             ),
             status_code=503,
         )
@@ -199,7 +317,7 @@ def get_mem0_llm_config(*, cfg: Settings = settings) -> dict[str, Any]:
             ErrorCode.INTERNAL_ERROR.value,
             (
                 "No LLM provider configured for Mem0. Set at least one of "
-                "GROQ_API_KEY, OPENROUTER_API_KEY, or GEMINI_API_KEY."
+                "GEMINI_API_KEY, OPENROUTER_API_KEY, or GROQ_API_KEY."
             ),
             status_code=503,
         )

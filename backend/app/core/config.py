@@ -56,13 +56,15 @@ class Settings(BaseSettings):
     cloudinary_api_key: str = ""
     cloudinary_api_secret: str = ""
 
-    # --- LiteLLM multi-provider chat & memory extraction (Groq, OpenRouter, Gemini) ---
-    llm_provider_order: str = "groq,openrouter,gemini"
+    # --- LiteLLM multi-provider chat & memory extraction (Gemini, OpenRouter, Groq) ---
+    llm_provider_order: str = "gemini,openrouter,groq"
     llm_timeout_seconds: float = 20.0
+    llm_transient_retries: int = 1
+    llm_cooldown_seconds: int = 30
     groq_api_key: str = ""
     groq_model: str = "groq/qwen/qwen3.8-27b"
     openrouter_api_key: str = ""
-    openrouter_model: str = "openrouter/google/gemini-2.5-flash"
+    openrouter_model: str = "openrouter/google/gemini-3.5-flash-lite"
     gemini_api_key: str = ""
     gemini_model: str = "gemini/gemini-3.5-flash-lite"
     ai_max_tokens: int = 2048
