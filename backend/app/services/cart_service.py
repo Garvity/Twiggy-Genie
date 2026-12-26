@@ -143,9 +143,16 @@ def build_cart_out(
 
     high_value = requires_high_value_ack(total_paise, settings.high_value_paise)
     if high_value:
+        total_txt = (
+            f"₹{total_paise // 100:,}"
+            if total_paise % 100 == 0
+            else f"₹{total_paise / 100:,.2f}"
+        )
+        threshold_txt = f"₹{settings.high_value_paise // 100:,}"
         warnings.append(
-            f"Order exceeds ₹{settings.high_value_paise // 100:,}. "
-            "Explicit high-value acknowledgement is required before placing."
+            f"Your order total is {total_txt}, which exceeds the {threshold_txt} "
+            "confirmation threshold. Please review the order preview and explicitly "
+            "confirm before placing your order."
         )
 
     deduped_warnings = list(dict.fromkeys(warnings))

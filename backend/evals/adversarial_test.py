@@ -409,7 +409,15 @@ def run_suite(base_url: str) -> list[CheckResult]:
                 f"code={_err_code(data_iso_cancel)}",
             )
 
-        # 8. clear_cart tool empties active cart cleanly
+        # 8. Max quantity per item (15 allowed, 16 rejected) + clear_cart
+        err_q16, data_q16 = c_other.call_tool(
+            "add_to_cart", {"dish_id": "D0001", "qty": 16, "mode": "set"}
+        )
+        record(
+            "qty_limit_16_rejected",
+            err_q16 and _err_code(data_q16) == "QTY_LIMIT_EXCEEDED",
+            f"code={_err_code(data_q16)}",
+        )
         err_add_tmp, _ = c_other.call_tool("add_to_cart", {"dish_id": "D0001", "qty": 1})
         if not err_add_tmp:
             err_clr, cleared = c_other.call_tool("clear_cart", {})

@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     confirm_ttl_seconds: int = 300
     cart_stale_hours: int = 24
     high_value_paise: int = 200_000
-    max_qty_per_line: int = 20
+    max_qty_per_line: int = 15
     max_qty_per_cart: int = 50
     enforce_open_hours: bool = False
     travel_min_per_km: int = 3
@@ -60,7 +60,7 @@ class Settings(BaseSettings):
     llm_provider_order: str = "groq,openrouter,gemini"
     llm_timeout_seconds: float = 20.0
     groq_api_key: str = ""
-    groq_model: str = "groq/llama-3.3-70b-versatile"
+    groq_model: str = "groq/qwen/qwen3.8-27b"
     openrouter_api_key: str = ""
     openrouter_model: str = "openrouter/google/gemini-2.5-flash"
     gemini_api_key: str = ""

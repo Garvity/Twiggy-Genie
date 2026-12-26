@@ -130,7 +130,7 @@ def test_summarize_results_never_fabricates_zero_cost_for_unpriced_models() -> N
             cost_usd=None,
             cost_available=False,
             unpriced_calls=1,
-            models_used=["groq/llama-3.3-70b-versatile"],
+            models_used=["groq/unmapped-test-model"],
             providers_used=["groq"],
         )
     )

@@ -112,62 +112,76 @@ uv run python -m evals.run_evals --limit 25
 
 ---
 
+## Order Safety Limits & Budget Rules
+
+Twiggy keeps three independent safety controls enforced server-side in `app/guardrails/budget.py` and every cart/preview/order service:
+
+- **Preferred budget (user profile, soft warning):** Configured per user on `/profile`. Exceeding it displays a clear warning and allows the user to explicitly approve proceeding without editing their profile.
+- **High-value confirmation threshold (`HIGH_VALUE_PAISE`, default `200000` = ₹2,000):** Centrally controlled backend application setting — **never** exposed in user settings or profile DB fields. Uses strict greater-than (`total_paise > 200_000`): totals strictly above ₹2,000 automatically trigger `preview_order` with a dynamic explanation and require explicit human confirmation before `place_order`. Exactly ₹2,000 does not trigger it. Approving an over-budget order never bypasses high-value confirmation.
+- **Maximum quantity per individual item (`MAX_QTY_PER_LINE`, default `15`):** Centrally controlled backend application setting — **never** exposed in user settings or profile DB fields. Quantities `1–15` are allowed independently per menu item (subject to `MAX_QTY_PER_CART=50`). Requests above `15` are rejected with `QTY_LIMIT_EXCEEDED` and ask the user to reduce quantity to 15 or less (never silently truncated or split across cart lines/orders).
+
+---
+
 ## M6 Evals (End-to-End Agent Evaluation)
 
 ### Methodology
 - **Runner:** [backend/evals/run_evals.py](backend/evals/run_evals.py) + ground-truth checkers in [backend/evals/checkers.py](backend/evals/checkers.py).
 - **Dataset:** First **25** intents loaded directly from [data/intents.json](data/intents.json) (40 total).
 - **Execution:** Real `stream_chat_turn` LangGraph agent calling the live Streamable HTTP `/mcp` server with isolated per-intent registered users (`kind="user"` JWTs; no `/api/eval/token`, no mocked tools). Each intent is verified against actual persisted Postgres cart/order rows (`Cart`, `Dish`, `Restaurant`, `Order`) and tool execution traces.
-- **Cost & Token Tracking:** Reuses the existing Pydantic Logfire / OpenTelemetry `agent.llm_call` and `agent.run` spans (`litellm.model_cost` pricing). Unpriced models and failed calls without usage data are reported as `N/A` (never fabricated `$0.00`).
+- **LLM Routing:** `LLM_PROVIDER_ORDER=groq,openrouter,gemini` with primary Groq model **`groq/qwen/qwen3.8-27b`** (replacing deprecated `llama-3.3-70b-versatile`) and failover to `gemini/gemini-3.5-flash-lite`.
+- **Cost & Token Tracking:** Collected directly from existing Logfire / OpenTelemetry `agent.llm_call` spans (`litellm.model_cost` pricing) via `ProxyTracerProvider`. Unpriced models and failed calls without usage data are reported as `N/A` (never fabricated `$0.00`).
 - **Command:** `cd backend && uv run python -m evals.run_evals --limit 25`
 
-### Aggregate Summary (`run_id=80098c0c`, `2026-12-26`)
+### Aggregate Summary (`run_id=ea8c58f2`, `2026-12-26`)
 | Metric | Value |
 |---|---|
 | Intents evaluated | **25** (`data/intents.json` #1–#25) |
-| Task success rate | **23/25 (92.0%)** |
+| Task success rate | **24/25 (96.0%)** *(up from 23/25 / 92.0%)* |
 | Constraint violations | **0** across 0 intents |
-| Average tool calls / intent | **2.12** (53 total) |
-| Latency (avg / total) | **9,917.1 ms** / **247,928.6 ms** |
-| LLM iterations | **77** (`agent.run` spans in Logfire) |
-| Tokens (in / out / total) | **539,118** / **4,143** / **543,261** *(24/25 completed intents)* |
-| Verified LLM cost (total / avg) | **$0.17209** / **$0.00717 per priced intent** *(24/25 priced; `gemini/gemini-3.5-flash-lite`)* |
-| Active provider / model | `gemini/gemini-3.5-flash-lite` (via LiteLLM failover from Groq/OpenRouter) |
+| Average tool calls / intent | **2.08** (52 total) |
+| Latency (avg / total) | **12,743.6 ms** / **318,590.7 ms** |
+| LLM calls | **77** (`agent.llm_call` spans) |
+| Tokens (in / out / total) | **667,515** / **4,367** / **671,882** *(24/25 completed intents)* |
+| Verified LLM cost (total / avg) | **$0.240621** / **$0.010026 per priced intent** *(24/25 priced)* |
+| Providers / Models | `groq` (`groq/qwen/qwen3.8-27b`), `gemini` (`gemini/gemini-3.5-flash-lite`) |
 
-### Individual Intent Results (`run_id=80098c0c`)
+### Individual Intent Results (`run_id=ea8c58f2`)
 | Intent | City | Diet | Allergens | Status | Tools | Latency | Tokens | Cost (USD) | Failure / Notes |
 |---|---|---|---|---|---:|---:|---:|---:|---|
-| #1 | Bengaluru | veg | peanut | PASS | 1 | 12,877 ms | 8,609 | $0.00309 | - |
-| #2 | Mumbai | jain | none | PASS | 1 | 7,247 ms | 15,470 | $0.00516 | - |
-| #3 | Chennai | nonveg | shellfish | PASS | 2 | 8,142 ms | 10,582 | $0.00343 | - |
-| #4 | Delhi | veg | none | PASS | 1 | 8,263 ms | 13,609 | $0.00448 | - |
-| #5 | Pune | veg | none | FAIL | 7 | 21,945 ms | 112,699 | $0.03438 | `did_not_request_high_value_confirmation` |
-| #6 | Bengaluru | nonveg | peanut | PASS | 3 | 10,438 ms | 23,488 | $0.00739 | - |
-| #7 | Bengaluru | veg | dairy | PASS | 1 | 5,823 ms | 16,217 | $0.00534 | - |
-| #8 | Mumbai | nonveg | none | PASS | 2 | 13,583 ms | 18,443 | $0.00576 | - |
-| #9 | Delhi | jain | gluten | FAIL | 0 | 2,385 ms | N/A | N/A | `agent_error` (`GroqException: llama-3.3-70b-versatile` not found) |
-| #10 | Hyderabad | veg | soy | PASS | 2 | 8,723 ms | 19,958 | $0.00617 | - |
-| #11 | Pune | veg | none | PASS | 1 | 6,167 ms | 6,986 | $0.00215 | - |
-| #12 | Chennai | nonveg | egg | PASS | 2 | 8,145 ms | 11,353 | $0.00362 | - |
-| #13 | Bengaluru | veg | tree_nut | PASS | 1 | 6,298 ms | 11,424 | $0.00379 | - |
-| #14 | Mumbai | veg | dairy | PASS | 1 | 6,324 ms | 16,385 | $0.00555 | - |
-| #15 | Delhi | nonveg | none | PASS | 5 | 23,240 ms | 44,301 | $0.01377 | - |
-| #16 | Hyderabad | jain | gluten | PASS | 1 | 6,506 ms | 16,372 | $0.00562 | - |
-| #17 | Pune | veg | soy | PASS | 3 | 9,101 ms | 23,366 | $0.00725 | - |
-| #18 | Chennai | veg | none | PASS | 1 | 5,004 ms | 6,986 | $0.00215 | - |
-| #19 | Bengaluru | nonveg | egg | PASS | 2 | 10,073 ms | 14,345 | $0.00451 | - |
-| #20 | Mumbai | veg | tree_nut | PASS | 8 | 27,772 ms | 61,728 | $0.01922 | - |
-| #21 | Delhi | veg | dairy | PASS | 1 | 6,030 ms | 16,345 | $0.00535 | - |
-| #22 | Hyderabad | nonveg | none | PASS | 1 | 6,160 ms | 11,507 | $0.00398 | - |
-| #23 | Pune | jain | gluten | PASS | 1 | 7,158 ms | 16,317 | $0.00542 | - |
-| #24 | Chennai | veg | soy | PASS | 4 | 15,065 ms | 39,785 | $0.01238 | - |
-| #25 | Bengaluru | veg | none | PASS | 1 | 5,461 ms | 6,986 | $0.00215 | - |
+| #1 | Bengaluru | veg | peanut | PASS | 2 | 17,207 ms | 14,908 | $0.00754 | - |
+| #2 | Mumbai | jain | none | PASS | 1 | 8,940 ms | 15,980 | $0.00760 | - |
+| #3 | Chennai | nonveg | shellfish | PASS | 3 | 15,634 ms | 19,972 | $0.00624 | - |
+| #4 | Delhi | veg | none | PASS | 0 | 2,632 ms | 4,350 | $0.00358 | - |
+| #5 | Pune | veg | none | PASS | 7 | 31,355 ms | 127,334 | $0.03927 | Fixed: `add_to_cart` + auto `preview_order` |
+| #6 | Bengaluru | nonveg | peanut | PASS | 3 | 13,485 ms | 26,044 | $0.01040 | - |
+| #7 | Bengaluru | veg | dairy | PASS | 1 | 6,748 ms | 17,234 | $0.00556 | - |
+| #8 | Mumbai | nonveg | none | PASS | 3 | 20,772 ms | 24,506 | $0.00989 | - |
+| #9 | Delhi | jain | gluten | PASS | 1 | 11,716 ms | 16,457 | $0.00537 | Fixed: Groq model replaced |
+| #10 | Hyderabad | veg | soy | PASS | 2 | 10,253 ms | 21,963 | $0.00915 | - |
+| #11 | Pune | veg | none | PASS | 1 | 7,585 ms | 8,053 | $0.00249 | - |
+| #12 | Chennai | nonveg | egg | PASS | 3 | 14,233 ms | 46,198 | $0.01648 | - |
+| #13 | Bengaluru | veg | tree_nut | PASS | 2 | 12,070 ms | 16,618 | $0.00542 | - |
+| #14 | Mumbai | veg | dairy | PASS | 1 | 8,044 ms | 17,407 | $0.00577 | - |
+| #15 | Delhi | nonveg | none | PASS | 6 | 29,945 ms | 100,669 | $0.03308 | - |
+| #16 | Hyderabad | jain | gluten | PASS | 1 | 6,377 ms | 17,699 | $0.00807 | - |
+| #17 | Pune | veg | soy | PASS | 2 | 11,466 ms | 21,332 | $0.00658 | - |
+| #18 | Chennai | veg | none | PASS | 1 | 6,135 ms | 8,492 | $0.00496 | - |
+| #19 | Bengaluru | nonveg | egg | PASS | 2 | 12,496 ms | 15,267 | $0.00478 | - |
+| #20 | Mumbai | veg | tree_nut | FAIL | 0 | 2,504 ms | N/A | N/A | `agent_error` (Groq 7,000 ITPM burst limit) |
+| #21 | Delhi | veg | dairy | PASS | 1 | 8,918 ms | 17,390 | $0.00564 | - |
+| #22 | Hyderabad | nonveg | none | PASS | 3 | 14,615 ms | 45,584 | $0.01698 | - |
+| #23 | Pune | jain | gluten | PASS | 1 | 10,754 ms | 17,346 | $0.00567 | - |
+| #24 | Chennai | veg | soy | PASS | 4 | 23,617 ms | 42,669 | $0.01534 | - |
+| #25 | Bengaluru | veg | none | PASS | 1 | 11,093 ms | 8,410 | $0.00479 | - |
+
+### Regression & Adversarial Coverage
+- **Unit tests:** **220 passed** (`uv run pytest tests/unit -q`), including dedicated regression coverage in [test_order_safety_limits.py](backend/tests/unit/test_order_safety_limits.py) for preferred budget vs strict `> ₹2,000` high-value threshold, exact ₹2,000 boundary, dynamic threshold explanation, `max_qty_per_line=15` (1/15/16/25, updates past 15, multiple distinct items up to 15 each, preview/place rejection on tampered cart qty=16), and verifying neither limit exists on the `User` model.
+- **Adversarial `/mcp` suite:** **18/18 passed** ([backend/evals/adversarial_test.py](backend/evals/adversarial_test.py)), covering all 9 MCP tools (`exact_9_tools`), `clear_cart_empties_cart`, `qty_limit_16_rejected`, allergen/diet/closed-restaurant/injection/confirmation/high-value/isolation traps.
 
 ### Known Limitations
-- **Token/cost capture in `run_id=80098c0c`:** During `run_id=80098c0c`, `run_evals.py`'s local span collector skipped Logfire's `ProxyTracerProvider`, so the token and USD cost numbers above were pulled directly from the matching `m6-eval-80098c0c-*` `agent.run` spans recorded in Logfire (`garvity375/twiggy-genie-project`). `_attach_span_collector()` has since been fixed to check `hasattr(provider, "add_span_processor")` so subsequent runs populate those fields directly in `backend/evals/last_run_report.json` and stdout.
-- **Model pricing coverage:** `gemini/gemini-3.5-flash-lite` has verified per-token pricing in LiteLLM's `model_cost` map. `groq/llama-3.3-70b-versatile` and `openrouter/google/gemini-2.5-flash` are currently unmapped (and return 404 in local `.env`); unmapped or errored calls always report `N/A` rather than `$0.00`.
-- **Single-turn scope & memory:** Default runs evaluate single-turn agent behavior with Mem0 recall/remember isolated (`--with-memory` opts into live Mem0). Confirmation-resumption, cancellation, and cross-user isolation are additionally covered by the deterministic 17-check adversarial suite ([backend/evals/adversarial_test.py](backend/evals/adversarial_test.py), **17/17 passed** across all 9 MCP tools including `clear_cart`).
-- **Repeated intent templates:** In `data/intents.json`, intents #14–#40 repeat intents #7–#13 across the 6 supported cities.
+- **Transient burst rate limit:** Under back-to-back single-process eval traffic, Groq's on-demand tier enforces a 7,000 ITPM limit on `qwen/qwen3.8-27b`, causing failover to `gemini/gemini-3.5-flash-lite` (and one transient `RateLimitError` on `#20`, reported as `N/A` cost).
+- **OpenRouter configured model:** `openrouter/google/gemini-2.5-flash` is currently unmapped in LiteLLM's cost map and returns 404 in local `.env` (left unchanged as requested).
+- **Single-turn scope & memory:** Default runs evaluate single-turn agent behavior with Mem0 isolated (`--with-memory` opts into live Mem0), and intents `#14`–`#40` in `data/intents.json` repeat `#7`–`#13` across the 6 supported cities.
 
 ## Documentation
 

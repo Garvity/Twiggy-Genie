@@ -28,6 +28,12 @@ uv run mypy app scripts evals tests
 uv run pytest -v
 ```
 
+## Order Safety Rules & LLM Defaults
+
+- **High-value confirmation (`HIGH_VALUE_PAISE=200000`):** Centrally configured application limit (strictly `> ₹2,000`; not user-editable). Independent of each user's soft preferred budget warning.
+- **Max quantity per item (`MAX_QTY_PER_LINE=15`):** Centrally configured per-item cap (`1–15` allowed; `> 15` rejected with `QTY_LIMIT_EXCEEDED`, never truncated or split).
+- **Primary Groq model (`GROQ_MODEL=groq/qwen/qwen3.8-27b`):** Replaces deprecated `llama-3.3-70b-versatile`.
+
 ## Live Smoke Test, Adversarial `/mcp` Suite & M6 Evals
 
 With the server running on `http://localhost:8000`:

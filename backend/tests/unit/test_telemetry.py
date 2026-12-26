@@ -64,14 +64,22 @@ def test_lookup_model_cost_reports_verified_pricing_only() -> None:
     assert gemini.total_cost_usd == gemini.input_cost_usd + gemini.output_cost_usd
     assert gemini.pricing_source is not None
 
-    # Unmapped models MUST NOT report fabricated $0.00 cost.
-    groq = lookup_model_cost(
-        "groq/llama-3.3-70b-versatile",
+    qwen = lookup_model_cost(
+        "groq/qwen/qwen3.8-27b",
         input_tokens=1000,
         output_tokens=500,
     )
-    assert groq.cost_available is False
-    assert groq.total_cost_usd is None
+    assert qwen.cost_available is True
+    assert qwen.total_cost_usd is not None and qwen.total_cost_usd > 0
+
+    # Unmapped models MUST NOT report fabricated $0.00 cost.
+    unmapped = lookup_model_cost(
+        "groq/unmapped-test-model",
+        input_tokens=1000,
+        output_tokens=500,
+    )
+    assert unmapped.cost_available is False
+    assert unmapped.total_cost_usd is None
 
     openrouter = lookup_model_cost(
         "openrouter/google/gemini-2.5-flash",
@@ -108,7 +116,7 @@ def test_extract_model_name_and_provider_inference() -> None:
     resp = SimpleNamespace(response_metadata={"model_name": "gemini/gemini-3.5-flash-lite"})
     assert extract_model_name(resp) == "gemini/gemini-3.5-flash-lite"
     assert infer_provider_from_model("gemini/gemini-3.5-flash-lite") == "gemini"
-    assert infer_provider_from_model("groq/llama-3.3-70b-versatile") == "groq"
+    assert infer_provider_from_model("groq/qwen/qwen3.8-27b") == "groq"
     assert infer_provider_from_model("openrouter/google/gemini-2.5-flash") == "openrouter"
     assert infer_provider_from_model("whisper-large-v3-turbo") == "groq"
     assert infer_provider_from_model("jina-embeddings-v3") == "jina"

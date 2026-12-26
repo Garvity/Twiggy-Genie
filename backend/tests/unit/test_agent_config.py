@@ -30,7 +30,7 @@ def _make_settings(**overrides: object) -> Settings:
         "JWT_SECRET": "test-secret",
         "LLM_PROVIDER_ORDER": "groq,openrouter,gemini",
         "GROQ_API_KEY": "groq-key",
-        "GROQ_MODEL": "groq/llama-3.3-70b-versatile",
+        "GROQ_MODEL": "groq/qwen/qwen3.8-27b",
         "OPENROUTER_API_KEY": "or-key",
         "OPENROUTER_MODEL": "openrouter/google/gemini-2.5-flash",
         "GEMINI_API_KEY": "gem-key",
@@ -53,13 +53,13 @@ def test_agent_db_url_converts_asyncpg_and_mcp_url() -> None:
 def test_provider_order_and_prefix_normalization() -> None:
     cfg = _make_settings(
         LLM_PROVIDER_ORDER="openrouter,gemini,groq",
-        GROQ_MODEL="llama-3.3-70b-versatile",
+        GROQ_MODEL="qwen/qwen3.8-27b",
         GEMINI_MODEL="gemini-3.5-flash-lite",
     )
     providers = get_configured_providers(cfg=cfg)
     assert [p.name for p in providers] == ["openrouter", "gemini", "groq"]
     assert providers[1].model == "gemini/gemini-3.5-flash-lite"
-    assert providers[2].model == "groq/llama-3.3-70b-versatile"
+    assert providers[2].model == "groq/qwen/qwen3.8-27b"
 
 
 def test_model_factory_builds_litellm_router_with_fallbacks() -> None:
@@ -75,7 +75,7 @@ def test_model_factory_builds_litellm_router_with_fallbacks() -> None:
 
     llm_cfg = get_mem0_llm_config(cfg=cfg)
     assert llm_cfg["provider"] == "litellm"
-    assert llm_cfg["config"]["model"] == "groq/llama-3.3-70b-versatile"
+    assert llm_cfg["config"]["model"] == "groq/qwen/qwen3.8-27b"
 
     embed_cfg = get_mem0_embedder_config(cfg=cfg)
     assert embed_cfg["provider"] == "openai"
