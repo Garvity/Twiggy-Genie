@@ -102,24 +102,6 @@ export default function LandingPage() {
         <div className="max-w-6xl mx-auto px-5 py-3 flex items-center justify-between gap-4">
           <BrandMark href="/" />
 
-          <nav
-            aria-label="Primary navigation"
-            className="hidden lg:flex items-center gap-6 text-[14px] font-semibold text-on-surface-variant"
-          >
-            <a href="#how-it-works" className="hover:text-on-surface transition-colors">
-              How it works
-            </a>
-            <a href="#guardrails" className="hover:text-on-surface transition-colors">
-              Guardrails
-            </a>
-            <Link href="/browse" className="hover:text-on-surface transition-colors">
-              Browse
-            </Link>
-            <a href="#assistants" className="hover:text-on-surface transition-colors">
-              MCP &amp; Assistants
-            </a>
-          </nav>
-
           <div className="flex items-center gap-2.5">
             <ThemeToggle />
             <LandingHeaderActions />
