@@ -22,6 +22,7 @@ import {
   Play,
   Plus,
   Check,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
   ShoppingBag,
@@ -56,7 +57,7 @@ import { isApiError } from "@/lib/errors";
 import { formatPaise, formatRupees } from "@/lib/money";
 import { formatRecordingTime } from "@/lib/speech";
 import { streamSse } from "@/lib/sse";
-import type { ChatPreviewEventData, McpPreviewPayload } from "@/lib/types";
+import type { CartOut, ChatPreviewEventData, McpPreviewPayload } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type ChatEntry =
@@ -65,6 +66,9 @@ type ChatEntry =
       kind: "user";
       text: string;
       at: string;
+      requestId?: string;
+      failed?: boolean;
+      errorMessage?: string;
     }
   | {
       id: string;
@@ -97,6 +101,8 @@ type ChatEntry =
       threadId: string;
       message: string;
       args: Record<string, unknown>;
+      actionType?: "place_order" | "clear_cart";
+      actionId?: string;
       requiresHighValueAck: boolean;
       totalInr?: number;
       status: "pending" | "approved" | "declined";
@@ -106,6 +112,7 @@ type ChatEntry =
       kind: "error";
       code?: string;
       message: string;
+      requestId?: string;
     };
 
 interface SavedThread {
@@ -129,6 +136,12 @@ function makeThreadId(userId: string) {
       ? crypto.randomUUID()
       : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   return `${userId}:${rand}`;
+}
+
+function makeRequestId() {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `req-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
 function formatArgsSummary(args: Record<string, unknown>): string {
@@ -272,6 +285,7 @@ function GenieContent() {
 
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
+  const [suggestionsByThread, setSuggestionsByThread] = useState<Record<string, string[]>>({});
   const [submittingApprovalId, setSubmittingApprovalId] = useState<string | null>(null);
   const [highValueChecks, setHighValueChecks] = useState<Record<string, boolean>>({});
   const [editingThreadId, setEditingThreadId] = useState<string | null>(null);
@@ -389,9 +403,17 @@ function GenieContent() {
     return threads.find((t) => t.id === activeThreadId)?.entries ?? [];
   }, [threads, activeThreadId]);
 
-  const hasAssistantReply = useMemo(() => {
-    return activeEntries.some((entry) => entry.kind === "assistant");
+  const latestAssistantIndex = useMemo(() => {
+    for (let i = activeEntries.length - 1; i >= 0; i--) {
+      if (activeEntries[i].kind === "assistant") return i;
+    }
+    return -1;
   }, [activeEntries]);
+
+  const activeSuggestions = useMemo(() => {
+    if (!activeThreadId || streaming) return [];
+    return suggestionsByThread[activeThreadId] ?? [];
+  }, [activeThreadId, streaming, suggestionsByThread]);
 
   const activeCartOriginThreadId = useMemo(() => {
     if (!cart?.cart_id) return null;
@@ -418,7 +440,7 @@ function GenieContent() {
       top: scrollRef.current.scrollHeight,
       behavior: "smooth",
     });
-  }, [activeEntries.length, streaming]);
+  }, [activeEntries.length, streaming, activeSuggestions.length]);
 
   const updateThreadEntries = useCallback(
     (
@@ -465,8 +487,12 @@ function GenieContent() {
       threadId: string;
       uiThreadId?: string;
       message?: string;
+      requestId?: string;
+      userEntryId?: string;
       approve?: boolean;
       ack_high_value?: boolean;
+      pendingAction?: "place_order" | "clear_cart";
+      actionId?: string;
       approvalEntryId?: string;
     }) => {
       const displayThreadId = payload.uiThreadId ?? payload.threadId;
@@ -474,8 +500,13 @@ function GenieContent() {
       const controller = new AbortController();
       abortRef.current = controller;
       setStreaming(true);
+      setSuggestionsByThread((prev) => ({ ...prev, [displayThreadId]: [] }));
       let sawError = false;
       let sawDone = false;
+      let doneStatus = "completed";
+      let turnErrorMessage = "";
+      let turnHadClearCart = false;
+      let turnAssistantText = "";
       let deferredMismatch: {
         dishId: string;
         dishName: string;
@@ -495,6 +526,7 @@ function GenieContent() {
         if (ev.event === "text") {
           const delta = typeof parsed.delta === "string" ? parsed.delta : "";
           if (!delta) return;
+          turnAssistantText = turnAssistantText ? `${turnAssistantText}\n${delta}` : delta;
           const messageId = `asst-${Date.now()}-${Math.random().toString(16).slice(2)}`;
           updateThreadEntries(displayThreadId, (entries) => [
             ...entries,
@@ -597,30 +629,52 @@ function GenieContent() {
           if (name === "place_order" || name === "cancel_order") {
             void queryClient.invalidateQueries({ queryKey: ["orders"] });
           }
+          if (name === "clear_cart" && !toolErr) {
+            turnHadClearCart = true;
+            void queryClient.invalidateQueries({ queryKey: ["cart"] });
+            void queryClient.invalidateQueries({ queryKey: ["group-order-active"] });
+          }
         } else if (ev.event === "preview") {
           const data = parsed as unknown as ChatPreviewEventData;
           if (data.approval_required) {
+            const rawType = data.payload?.type;
+            const actionType: "place_order" | "clear_cart" =
+              rawType === "clear_cart_approval" || data.payload?.tool === "clear_cart"
+                ? "clear_cart"
+                : "place_order";
+            const actionId =
+              typeof data.payload?.action_id === "string" ? data.payload.action_id : undefined;
             updateThreadEntries(displayThreadId, (entries) => {
               let latest: McpPreviewPayload | null = null;
-              for (let i = entries.length - 1; i >= 0; i--) {
-                const candidate = entries[i];
-                if (candidate.kind === "preview") {
-                  latest = candidate.preview;
-                  break;
+              if (actionType === "place_order") {
+                for (let i = entries.length - 1; i >= 0; i--) {
+                  const candidate = entries[i];
+                  if (candidate.kind === "preview") {
+                    latest = candidate.preview;
+                    break;
+                  }
                 }
               }
               const totalInr = latest?.total_inr;
-              const requiresAck = Boolean(
-                latest?.requires_ack || (typeof totalInr === "number" && totalInr > 2000),
-              );
+              const requiresAck =
+                actionType === "place_order" &&
+                Boolean(
+                  latest?.requires_ack || (typeof totalInr === "number" && totalInr > 2000),
+                );
               return [
                 ...entries,
                 {
                   id: `appr-${Date.now()}-${Math.random().toString(16).slice(2)}`,
                   kind: "approval",
                   threadId: data.thread_id || payload.threadId,
-                  message: data.payload?.message || "Confirm placing this order?",
+                  message:
+                    data.payload?.message ||
+                    (actionType === "clear_cart"
+                      ? "Clear all items from your cart?"
+                      : "Confirm placing this order?"),
                   args: data.payload?.args || {},
+                  actionType,
+                  actionId,
                   requiresHighValueAck: requiresAck,
                   totalInr,
                   status: "pending",
@@ -639,6 +693,7 @@ function GenieContent() {
           }
         } else if (ev.event === "done") {
           sawDone = true;
+          doneStatus = typeof parsed.status === "string" ? parsed.status : "completed";
           if (deferredMismatch) {
             const pending = deferredMismatch;
             deferredMismatch = null;
@@ -646,16 +701,19 @@ function GenieContent() {
           }
         } else if (ev.event === "error") {
           sawError = true;
+          const errMsg =
+            typeof parsed.message === "string"
+              ? parsed.message
+              : "Genie ran into an error.";
+          turnErrorMessage = errMsg;
           updateThreadEntries(displayThreadId, (entries) => [
             ...entries,
             {
               id: `err-${Date.now()}`,
               kind: "error",
               code: typeof parsed.code === "string" ? parsed.code : "AGENT_ERROR",
-              message:
-                typeof parsed.message === "string"
-                  ? parsed.message
-                  : "Genie ran into an error.",
+              message: errMsg,
+              requestId: payload.requestId,
             },
           ]);
         }
@@ -669,13 +727,17 @@ function GenieContent() {
               ? {
                   thread_id: payload.threadId,
                   approve: payload.approve,
+                  ...(payload.requestId ? { request_id: payload.requestId } : {}),
                   ...(payload.ack_high_value !== undefined
                     ? { ack_high_value: payload.ack_high_value }
                     : {}),
+                  ...(payload.pendingAction ? { pending_action: payload.pendingAction } : {}),
+                  ...(payload.actionId ? { action_id: payload.actionId } : {}),
                 }
               : {
                   thread_id: payload.threadId,
                   message: payload.message,
+                  ...(payload.requestId ? { request_id: payload.requestId } : {}),
                 },
           signal: controller.signal,
           onEvent: handleEvent,
@@ -694,17 +756,79 @@ function GenieContent() {
             ),
           );
         }
+        const turnFailed = sawError || (!sawDone && !controller.signal.aborted);
+        if (payload.userEntryId && turnFailed && !deletedThreadIdsRef.current.has(displayThreadId)) {
+          updateThreadEntries(displayThreadId, (entries) =>
+            entries.map((entry) =>
+              entry.id === payload.userEntryId && entry.kind === "user"
+                ? {
+                    ...entry,
+                    failed: true,
+                    errorMessage: turnErrorMessage || "Response did not complete.",
+                  }
+                : entry,
+            ),
+          );
+        } else if (
+          sawDone &&
+          !sawError &&
+          !controller.signal.aborted &&
+          doneStatus === "completed" &&
+          turnAssistantText.trim() &&
+          !deletedThreadIdsRef.current.has(displayThreadId)
+        ) {
+          if (payload.userEntryId) {
+            updateThreadEntries(displayThreadId, (entries) =>
+              entries.map((entry) =>
+                entry.id === payload.userEntryId && entry.kind === "user"
+                  ? { ...entry, failed: false, errorMessage: undefined }
+                  : entry,
+              ),
+            );
+          }
+          const latestCart = queryClient.getQueryData<CartOut>(["cart"]);
+          const hasCartItems = turnHadClearCart
+            ? false
+            : Boolean(latestCart && latestCart.item_count > 0);
+          const recentMessages: Array<{ role: "user" | "assistant"; content: string }> = [];
+          if (payload.message) {
+            recentMessages.push({ role: "user", content: payload.message });
+          }
+          recentMessages.push({ role: "assistant", content: turnAssistantText });
+          void api
+            .getChatSuggestions({
+              messages: recentMessages,
+              has_cart_items: hasCartItems,
+              restaurant_name: hasCartItems ? latestCart?.restaurant_name : null,
+            })
+            .then((res) => {
+              if (deletedThreadIdsRef.current.has(displayThreadId)) return;
+              if (Array.isArray(res.suggestions) && res.suggestions.length > 0) {
+                setSuggestionsByThread((prev) => ({
+                  ...prev,
+                  [displayThreadId]: res.suggestions.slice(0, 4),
+                }));
+              }
+            })
+            .catch(() => {
+              // Silent fallback: chat reply itself already succeeded cleanly.
+            });
+        }
       } catch (err) {
+        const errMsg = isApiError(err) ? err.message : "Lost connection to Genie stream.";
         if (!deletedThreadIdsRef.current.has(displayThreadId)) {
           updateThreadEntries(displayThreadId, (entries) => [
-            ...entries,
+            ...entries.map((entry) =>
+              payload.userEntryId && entry.id === payload.userEntryId && entry.kind === "user"
+                ? { ...entry, failed: true, errorMessage: errMsg }
+                : entry,
+            ),
             {
               id: `err-${Date.now()}`,
               kind: "error",
               code: isApiError(err) ? err.code : "STREAM_ERROR",
-              message: isApiError(err)
-                ? err.message
-                : "Lost connection to Genie stream.",
+              message: errMsg,
+              requestId: payload.requestId,
             },
           ]);
         }
@@ -770,38 +894,75 @@ function GenieContent() {
     voiceOutput.stop();
     const threadId = activeThreadId || makeThreadId(profile.id);
     if (!activeThreadId) setActiveThreadId(threadId);
+    const requestId = makeRequestId();
+    const userEntryId = `usr-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     setInput("");
+    setSuggestionsByThread((prev) => ({ ...prev, [threadId]: [] }));
 
     updateThreadEntries(
       threadId,
       (entries) => [
-        ...entries,
+        // Any still-pending approval card is superseded by a new unrelated user message.
+        ...entries.map((entry) =>
+          entry.kind === "approval" && entry.status === "pending"
+            ? { ...entry, status: "declined" as const }
+            : entry,
+        ),
         {
-          id: `usr-${Date.now()}`,
+          id: userEntryId,
           kind: "user",
           text,
           at: new Date().toISOString(),
+          requestId,
         },
       ],
       text,
     );
 
-    await runChatStream({ threadId, message: text });
+    await runChatStream({ threadId, message: text, requestId, userEntryId });
+  };
+
+  const handleRedoMessage = async (entry: Extract<ChatEntry, { kind: "user" }>) => {
+    if (streaming || !profile) return;
+    const threadId = activeThreadId || makeThreadId(profile.id);
+    const requestId = entry.requestId || makeRequestId();
+    voiceOutput.stop();
+    setSuggestionsByThread((prev) => ({ ...prev, [threadId]: [] }));
+
+    // Clear failed state & previous error cards for this requestId without duplicating the user bubble.
+    updateThreadEntries(threadId, (entries) =>
+      entries
+        .filter((item) => !(item.kind === "error" && item.requestId && item.requestId === requestId))
+        .map((item) =>
+          item.id === entry.id && item.kind === "user"
+            ? { ...item, requestId, failed: false, errorMessage: undefined }
+            : item,
+        ),
+    );
+
+    await runChatStream({
+      threadId,
+      message: entry.text,
+      requestId,
+      userEntryId: entry.id,
+    });
   };
 
   const handleApprovalDecision = async (
-    entryId: string,
-    serverThreadId: string,
+    entry: Extract<ChatEntry, { kind: "approval" }>,
     approve: boolean,
     ackHighValue: boolean,
   ) => {
-    setSubmittingApprovalId(entryId);
+    setSubmittingApprovalId(entry.id);
     await runChatStream({
-      threadId: serverThreadId,
-      uiThreadId: activeThreadId || serverThreadId,
+      threadId: entry.threadId,
+      uiThreadId: activeThreadId || entry.threadId,
       approve,
-      ack_high_value: approve ? ackHighValue : undefined,
-      approvalEntryId: entryId,
+      requestId: makeRequestId(),
+      ack_high_value: approve && entry.actionType !== "clear_cart" ? ackHighValue : undefined,
+      pendingAction: entry.actionType ?? "place_order",
+      actionId: entry.actionId,
+      approvalEntryId: entry.id,
     });
   };
 
@@ -1415,13 +1576,25 @@ function GenieContent() {
             </div>
           ) : (
             <div className="max-w-3xl mx-auto space-y-4">
-              {activeEntries.map((entry) => {
+              {activeEntries.map((entry, entryIndex) => {
                 if (entry.kind === "user") {
                   return (
-                    <div key={entry.id} className="flex justify-end">
+                    <div key={entry.id} className="flex flex-col items-end gap-1">
                       <div className="max-w-[82%] rounded-2xl rounded-tr-sm bg-primary text-on-primary border-[1.5px] border-border-ink paper-card-sm px-4 py-2.5 text-[14px] leading-5 font-medium whitespace-pre-wrap">
                         {entry.text}
                       </div>
+                      {entry.failed && (
+                        <button
+                          type="button"
+                          disabled={streaming}
+                          onClick={() => void handleRedoMessage(entry)}
+                          aria-label={`Redo message: ${entry.text}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-error-container text-on-error-container border border-error text-[11px] font-semibold hover:opacity-90 cursor-pointer disabled:opacity-50"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          Redo
+                        </button>
+                      )}
                     </div>
                   );
                 }
@@ -1432,6 +1605,8 @@ function GenieContent() {
                   const isPlayingAudio = isThisActive && voiceOutput.status === "playing";
                   const isPausedAudio = isThisActive && voiceOutput.status === "paused";
                   const hasTtsError = voiceOutput.errorMessageId === entry.id && voiceOutput.errorText;
+                  const showDynamicChips =
+                    entryIndex === latestAssistantIndex && activeSuggestions.length > 0;
 
                   return (
                     <div key={entry.id} className="flex items-start gap-2.5">
@@ -1523,6 +1698,21 @@ function GenieContent() {
                             </span>
                           )}
                         </div>
+                        {showDynamicChips && (
+                          <div className="flex flex-wrap gap-1.5 pt-1 pl-1">
+                            {activeSuggestions.map((chip) => (
+                              <button
+                                key={chip}
+                                type="button"
+                                disabled={streaming}
+                                onClick={() => void handleSend(chip)}
+                                className="px-3 py-1 rounded-full bg-surface-lowest border border-outline-variant text-[12px] font-medium hover:border-border-ink cursor-pointer disabled:opacity-50"
+                              >
+                                {chip}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -1627,8 +1817,9 @@ function GenieContent() {
                         <div className="space-y-1">
                           <p className="font-semibold text-[15px]">{entry.message}</p>
                           <p className="text-[12px] opacity-85">
-                            Please review your order summary and confirm below before we
-                            place your order.
+                            {entry.actionType === "clear_cart"
+                              ? "Please confirm below before we remove all items from your cart. Sending another message cancels this request."
+                              : "Please review your order summary and confirm below before we place your order."}
                           </p>
                         </div>
                       </div>
@@ -1659,12 +1850,7 @@ function GenieContent() {
                             type="button"
                             disabled={!canApprove || submittingApprovalId === entry.id}
                             onClick={() =>
-                              handleApprovalDecision(
-                                entry.id,
-                                entry.threadId,
-                                true,
-                                ackChecked,
-                              )
+                              void handleApprovalDecision(entry, true, ackChecked)
                             }
                             className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full bg-primary text-on-primary border-2 border-border-ink paper-card-sm text-[13px] font-semibold disabled:opacity-50 cursor-pointer"
                           >
@@ -1675,29 +1861,30 @@ function GenieContent() {
                             )}
                             {submittingApprovalId === entry.id
                               ? "Submitting..."
-                              : "Approve & place order"}
+                              : entry.actionType === "clear_cart"
+                                ? "Clear cart"
+                                : "Approve & place order"}
                           </button>
                           <button
                             type="button"
                             disabled={streaming || submittingApprovalId === entry.id}
                             onClick={() =>
-                              handleApprovalDecision(
-                                entry.id,
-                                entry.threadId,
-                                false,
-                                false,
-                              )
+                              void handleApprovalDecision(entry, false, false)
                             }
                             className="px-4 py-2 rounded-full bg-surface-lowest text-on-surface border border-border-ink text-[13px] font-semibold hover:bg-surface-low cursor-pointer disabled:opacity-50"
                           >
-                            Decline
+                            {entry.actionType === "clear_cart" ? "Keep cart" : "Decline"}
                           </button>
                         </div>
                       ) : (
                         <p className="font-mono text-[12px] font-semibold uppercase">
-                          {entry.status === "approved"
-                            ? "✓ Order approved — resuming agent"
-                            : "✕ Order declined by user"}
+                          {entry.actionType === "clear_cart"
+                            ? entry.status === "approved"
+                              ? "✓ Cart clear approved — updating cart"
+                              : "✕ Cart kept unchanged"
+                            : entry.status === "approved"
+                              ? "✓ Order approved — resuming agent"
+                              : "✕ Order declined by user"}
                         </p>
                       )}
                     </div>
@@ -1726,27 +1913,6 @@ function GenieContent() {
         {/* Composer */}
         <div className="px-4 md:px-6 py-3 pb-20 lg:pb-4 border-t border-outline-variant bg-surface">
           <div className="max-w-3xl mx-auto space-y-2">
-            {hasAssistantReply && (
-              <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                {[
-                  "Make it two",
-                  "Show Jain options",
-                  "Preview my order",
-                  "What's in my cart?",
-                ].map((chip) => (
-                  <button
-                    key={chip}
-                    type="button"
-                    disabled={streaming}
-                    onClick={() => handleSend(chip)}
-                    className="px-3 py-1 rounded-full bg-surface-lowest border border-outline-variant text-[12px] font-medium hover:border-border-ink whitespace-nowrap cursor-pointer disabled:opacity-50"
-                  >
-                    {chip}
-                  </button>
-                ))}
-              </div>
-            )}
-
             {(voiceInput.isRecording || voiceInput.isProcessing || voiceInput.error) && (
               <div
                 role="status"
