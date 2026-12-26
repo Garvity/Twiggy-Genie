@@ -12,10 +12,9 @@ import type {
   ChatSuggestionsOut,
   ChatSuggestionsRequest,
   DishLookupItem,
-  EvalTokenRequest,
-  EvalTokenResponse,
   GroupOrderItemRequest,
   GroupOrderOut,
+  McpTokenResponse,
   MenuOut,
   OrderOut,
   OrderPreviewOut,
@@ -126,11 +125,9 @@ export const api = {
     });
   },
 
-  mintEvalToken(payload: EvalTokenRequest) {
-    return requestJson<EvalTokenResponse>("/api/eval/token", {
+  mintMcpToken() {
+    return requestJson<McpTokenResponse>("/api/auth/mcp-token", {
       method: "POST",
-      body: payload,
-      skipAuth: true,
     });
   },
 

@@ -41,7 +41,7 @@ function BrowseContent() {
   const addToCart = useAddToCart();
 
   const profileIncomplete = Boolean(
-    profile && profile.profile_complete === false && !profile.is_eval,
+    profile && profile.profile_complete === false,
   );
   const [city, setCity] = useState<string>(profile?.city || "");
   const [queryText, setQueryText] = useState("");

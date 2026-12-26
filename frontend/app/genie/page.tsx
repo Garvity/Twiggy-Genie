@@ -1528,11 +1528,11 @@ function GenieContent() {
               </button>
             )}
             <h1 className="font-headline font-semibold text-[22px] leading-7 truncate">
-              Dinner with Genie
+              Feast with Genie
             </h1>
             <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-tertiary-container text-on-tertiary-container border border-border-ink text-[11px] font-bold">
               <Sparkles className="w-3 h-3" />
-              Live MCP · 8 tools
+              AI Assistant that makes ordering food easier
             </span>
             {chatContext && (
               <span
@@ -1599,7 +1599,7 @@ function GenieContent() {
           ref={scrollRef}
           className="flex-1 overflow-y-auto px-4 md:px-6 py-5 space-y-4"
         >
-          {profile && profile.profile_complete === false && !profile.is_eval && (
+          {profile && profile.profile_complete === false && (
             <div className="max-w-3xl mx-auto">
               <ProfileRequiredBanner missingFields={profile.missing_profile_fields} />
             </div>

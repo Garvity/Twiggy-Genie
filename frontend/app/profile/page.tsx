@@ -158,7 +158,7 @@ function ProfileForm({ initialProfile }: { initialProfile: ProfileOut }) {
                       Email
                     </span>
                     <div className="px-3.5 py-2.5 rounded-lg bg-surface-container border border-outline-variant text-[13px] text-on-surface-variant truncate">
-                      {initialProfile.email || "Eval / sandbox user"}
+                      {initialProfile.email || "None"}
                     </div>
                   </div>
                 </div>
@@ -290,7 +290,7 @@ function ProfileForm({ initialProfile }: { initialProfile: ProfileOut }) {
             diet={diet}
             allergens={allergens}
             budgetRupees={budgetRupees}
-            badgeText={initialProfile.is_eval ? "SANDBOX USER" : "ACTIVE MEMBER"}
+            badgeText="ACTIVE MEMBER"
           />
         </div>
       </div>

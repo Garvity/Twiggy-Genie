@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
@@ -63,8 +63,15 @@ function friendlyAuthError(err: unknown): string {
   return err instanceof Error ? err.message : "Authentication failed. Please try again.";
 }
 
-export default function AuthPage() {
+function getSafeNextPath(raw: string | null): string | null {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return null;
+  return raw;
+}
+
+function AuthPageInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const safeNext = getSafeNextPath(searchParams.get("next"));
   const {
     loginWithEmail,
     signupWithEmail,
@@ -124,7 +131,7 @@ export default function AuthPage() {
         return;
       }
 
-      router.push(res.tokenResponse.is_new_user ? "/onboarding" : "/genie");
+      router.push(res.tokenResponse.is_new_user ? "/onboarding" : safeNext ?? "/genie");
     } catch (err) {
       setError(friendlyAuthError(err));
     } finally {
@@ -138,7 +145,7 @@ export default function AuthPage() {
     setGoogleBusy(true);
     try {
       const res = await loginWithGoogle();
-      router.push(res.is_new_user ? "/onboarding" : "/genie");
+      router.push(res.is_new_user ? "/onboarding" : safeNext ?? "/genie");
     } catch (err) {
       setError(friendlyAuthError(err));
     } finally {
@@ -158,7 +165,7 @@ export default function AuthPage() {
         );
         return;
       }
-      router.push(res.tokenResponse.is_new_user ? "/onboarding" : "/genie");
+      router.push(res.tokenResponse.is_new_user ? "/onboarding" : safeNext ?? "/genie");
     } catch (err) {
       setError(friendlyAuthError(err));
     } finally {
@@ -629,13 +636,6 @@ export default function AuthPage() {
                   ? "Sign up with Google"
                   : "Log in with Google"}
               </button>
-
-              <p className="text-[12px] text-center text-on-surface-variant">
-                Testing with Claude or MCP Inspector?{" "}
-                <Link href="/connect" className="font-semibold text-primary hover:underline">
-                  Mint a sandbox MCP token →
-                </Link>
-              </p>
             </>
           )}
         </div>
@@ -675,5 +675,13 @@ export default function AuthPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function AuthPage() {
+  return (
+    <Suspense fallback={null}>
+      <AuthPageInner />
+    </Suspense>
   );
 }

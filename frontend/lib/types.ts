@@ -22,17 +22,12 @@ export interface TokenResponse {
   is_new_user: boolean;
 }
 
-export interface EvalTokenRequest {
-  diet: DietLiteral;
-  allergens: string[];
-  city: string;
-  budget: number;
-  address?: string;
-  name?: string;
-}
-
-export interface EvalTokenResponse {
+export interface McpTokenResponse {
   token: string;
+  token_type: string;
+  user_id: string;
+  expires_at: string;
+  expires_in_seconds: number;
 }
 
 export interface ProfileOut {
@@ -46,7 +41,6 @@ export interface ProfileOut {
   diet: DietLiteral;
   allergens: string[];
   default_budget_paise: number;
-  is_eval: boolean;
   profile_complete?: boolean;
   missing_profile_fields?: string[];
 }
