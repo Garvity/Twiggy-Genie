@@ -1,8 +1,7 @@
 "use client";
 
-import { Suspense, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
@@ -12,13 +11,12 @@ import {
   EyeOff,
   KeyRound,
   Loader2,
-  LogOut,
   Plug,
   ShieldCheck,
   Terminal,
   UserRound,
 } from "lucide-react";
-import { ProfileMenu } from "@/components/layout/profile-menu";
+import { AppShell } from "@/components/layout/app-shell";
 import { useAuth } from "@/components/providers/auth-provider";
 import { BrandMark } from "@/components/ui/brand-mark";
 import { GuardrailAlert } from "@/components/ui/guardrail-alert";
@@ -51,8 +49,7 @@ const CLIENTS = [
 type ClientTab = (typeof CLIENTS)[number]["id"];
 
 export default function ConnectPage() {
-  const router = useRouter();
-  const { profile, isAuthenticated, isLoading, logout } = useAuth();
+  const { profile, isAuthenticated, isLoading } = useAuth();
 
   const [tokenData, setTokenData] = useState<McpTokenResponse | null>(null);
   const [showToken, setShowToken] = useState(false);
@@ -65,11 +62,6 @@ export default function ConnectPage() {
   const mcpUrl = `${backendUrl}/mcp`;
   const token = tokenData?.token ?? null;
   const profileIncomplete = Boolean(profile && profile.profile_complete === false);
-
-  const handleLogout = async () => {
-    await logout();
-    router.push("/");
-  };
 
   const handleGenerate = async () => {
     if (!isAuthenticated || profileIncomplete) return;
@@ -153,51 +145,9 @@ export default function ConnectPage() {
     return Number.isNaN(d.getTime()) ? tokenData.expires_at : d.toLocaleString();
   }, [tokenData]);
 
-  return (
-    <div className="min-h-screen flex flex-col bg-surface text-on-surface">
-      {/* Independent Connect Assistant header — no main app navbar */}
-      <header className="sticky top-0 z-30 border-b border-outline-variant bg-surface/95 backdrop-blur-sm">
-        <div className="w-full px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <BrandMark href="/" size="sm" />
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container border border-secondary text-[11px] font-bold uppercase tracking-wider shrink-0">
-              <Plug className="w-3 h-3" />
-              Connect Assistant
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <Link
-              href="/"
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-lowest border border-border-ink paper-card-sm text-[12px] font-semibold hover:bg-surface-low transition-colors"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Back to Home
-            </Link>
-            <ThemeToggle className="p-0.5 sm:p-1" />
-            {isAuthenticated && (
-              <>
-                <Suspense fallback={null}>
-                  <ProfileMenu />
-                </Suspense>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  title="Sign out"
-                  aria-label="Sign out"
-                  className="inline-flex w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-surface-lowest border border-border-ink paper-card-sm items-center justify-center text-on-surface hover:bg-surface-low transition-colors cursor-pointer shrink-0"
-                >
-                  <LogOut className="w-4 h-4" strokeWidth={2.1} />
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      </header>
-
-      {/* Full-viewport workspace */}
-      <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-5 sm:py-6 flex flex-col gap-5">
-        {/* Compact page intro bar */}
+  const content = (
+    <div className="w-full px-4 sm:px-6 lg:px-8 py-5 sm:py-6 flex flex-col gap-5">
+      {/* Compact page intro bar */}
         <section className="w-full rounded-2xl bg-surface-lowest border-2 border-border-ink paper-card px-5 py-4 sm:px-6 sm:py-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="space-y-1 min-w-0">
             <h1 className="font-headline font-bold text-[28px] sm:text-[34px] leading-tight">
@@ -576,7 +526,40 @@ export default function ConnectPage() {
             ))}
           </div>
         </section>
-      </main>
+    </div>
+  );
+
+  // Reuse AppShell navigation once signed in; keep /connect standalone while signed out.
+  if (isAuthenticated) {
+    return <AppShell fullWidth>{content}</AppShell>;
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col bg-surface text-on-surface">
+      <header className="sticky top-0 z-30 border-b border-outline-variant bg-surface/95 backdrop-blur-sm">
+        <div className="w-full px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <BrandMark href="/" size="sm" />
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container border border-secondary text-[11px] font-bold uppercase tracking-wider shrink-0">
+              <Plug className="w-3 h-3" />
+              Connect Assistant
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-lowest border border-border-ink paper-card-sm text-[12px] font-semibold hover:bg-surface-low transition-colors"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back to Home
+            </Link>
+            <ThemeToggle className="p-0.5 sm:p-1" />
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1">{content}</main>
     </div>
   );
 }
