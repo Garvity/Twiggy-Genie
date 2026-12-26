@@ -1,4 +1,5 @@
 import { parseErrorEnvelope, ApiError } from "./errors";
+import { attachCorrelationHeaders } from "./telemetry";
 import type {
   AddressCreate,
   AddressOut,
@@ -82,6 +83,7 @@ async function requestJson<T>(path: string, options: RequestOptions = {}): Promi
       headers.set("Authorization", `Bearer ${jwt}`);
     }
   }
+  attachCorrelationHeaders(headers);
 
   let response: Response;
   try {
@@ -251,6 +253,7 @@ export const api = {
     if (jwt) {
       headers.set("Authorization", `Bearer ${jwt}`);
     }
+    attachCorrelationHeaders(headers);
 
     let response: Response;
     try {
@@ -293,6 +296,7 @@ export const api = {
     if (jwt) {
       headers.set("Authorization", `Bearer ${jwt}`);
     }
+    attachCorrelationHeaders(headers);
 
     let response: Response;
     try {

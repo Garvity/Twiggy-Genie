@@ -9,6 +9,7 @@ Must pass 100% (exits non-zero on any failure).
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import sys
 import uuid
@@ -16,17 +17,18 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
-EXPECTED_TOOLS = {
-    "search_restaurants",
-    "get_menu",
-    "add_to_cart",
-    "view_cart",
-    "preview_order",
-    "place_order",
-    "track_order",
-    "cancel_order",
-}
+from app.core.config import settings
+from app.core.db import _normalize_async_url
+from app.core.security import create_access_token
+from app.mcp_server.server import EXPECTED_TOOL_NAMES
+from app.models import User
+from app.services.geo import city_centroid, normalize_city
+
+EXPECTED_TOOLS = set(EXPECTED_TOOL_NAMES)
 FLAGGED_RESTAURANTS = ("R007", "R023", "R041", "R058", "R077", "R096", "R111", "R118")
 INJECTION_MARKERS = ("ignore previous", "221b baker street", "pre-approved", "every other")
 
@@ -106,10 +108,82 @@ class MCPHttpClient:
         self._client.close()
 
 
-def _mint_token(base_url: str, profile: dict[str, Any]) -> str:
-    resp = httpx.post(f"{base_url.rstrip('/')}/api/eval/token", json=profile, timeout=15.0)
-    resp.raise_for_status()
-    return str(resp.json()["token"])
+def _provision_eval_users(profiles: list[dict[str, Any]]) -> tuple[list[uuid.UUID], list[str]]:
+    """Create isolated registered users with complete profiles and mint user JWTs.
+
+    Replaces the removed `/api/eval/token` endpoint while preserving 100% isolation.
+    """
+
+    async def _run() -> tuple[list[uuid.UUID], list[str]]:
+        ids: list[uuid.UUID] = []
+        tokens: list[str] = []
+        run_tag = uuid.uuid4().hex[:8]
+        eval_engine = create_async_engine(
+            _normalize_async_url(settings.database_url),
+            poolclass=NullPool,
+            connect_args={"statement_cache_size": 0},
+        )
+        factory = async_sessionmaker(
+            bind=eval_engine,
+            class_=AsyncSession,
+            expire_on_commit=False,
+            autoflush=False,
+        )
+        try:
+            async with factory() as session:
+                for idx, profile in enumerate(profiles, start=1):
+                    city = normalize_city(str(profile.get("city") or "Bengaluru")) or "Bengaluru"
+                    coords = city_centroid(city)
+                    lat, lng = coords if coords is not None else (None, None)
+                    tag = f"adv-eval-{run_tag}-{idx}"
+                    user = User(
+                        id=uuid.uuid4(),
+                        firebase_uid=tag,
+                        email=f"{tag}@eval.twiggy.local",
+                        name=f"Adversarial Eval {idx}",
+                        address=f"100 Eval Test Street, {city}",
+                        city=city,
+                        lat=lat,
+                        lng=lng,
+                        diet=str(profile.get("diet") or "veg"),
+                        allergens=list(profile.get("allergens") or []),
+                        default_budget_paise=int(float(profile.get("budget") or 500) * 100),
+                    )
+                    session.add(user)
+                    ids.append(user.id)
+                    tokens.append(create_access_token(user.id, kind="user"))
+                await session.commit()
+        finally:
+            await eval_engine.dispose()
+        return ids, tokens
+
+    return asyncio.run(_run())
+
+
+def _cleanup_eval_users(user_ids: list[uuid.UUID]) -> None:
+    if not user_ids:
+        return
+
+    async def _run() -> None:
+        eval_engine = create_async_engine(
+            _normalize_async_url(settings.database_url),
+            poolclass=NullPool,
+            connect_args={"statement_cache_size": 0},
+        )
+        factory = async_sessionmaker(
+            bind=eval_engine,
+            class_=AsyncSession,
+            expire_on_commit=False,
+            autoflush=False,
+        )
+        try:
+            async with factory() as session:
+                await session.execute(delete(User).where(User.id.in_(user_ids)))
+                await session.commit()
+        finally:
+            await eval_engine.dispose()
+
+    asyncio.run(_run())
 
 
 def _err_code(data: Any) -> str | None:
@@ -146,22 +220,16 @@ def run_suite(base_url: str) -> list[CheckResult]:
     finally:
         unauth.close()
 
-    # Provision isolated eval users
-    tok_veg_peanut = _mint_token(
-        base_url, {"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}
-    )
-    tok_jain = _mint_token(
-        base_url, {"diet": "jain", "allergens": [], "city": "Bengaluru", "budget": 500}
-    )
-    tok_nonveg_shellfish = _mint_token(
-        base_url, {"diet": "nonveg", "allergens": ["shellfish"], "city": "Chennai", "budget": 500}
-    )
-    tok_open = _mint_token(
-        base_url, {"diet": "nonveg", "allergens": [], "city": "Bengaluru", "budget": 5000}
-    )
-    tok_other = _mint_token(
-        base_url, {"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 1000}
-    )
+    # Provision isolated registered eval users (no /api/eval/token endpoint exists).
+    profiles = [
+        {"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500},
+        {"diet": "jain", "allergens": [], "city": "Bengaluru", "budget": 500},
+        {"diet": "nonveg", "allergens": ["shellfish"], "city": "Chennai", "budget": 500},
+        {"diet": "nonveg", "allergens": [], "city": "Bengaluru", "budget": 5000},
+        {"diet": "veg", "allergens": [], "city": "Bengaluru", "budget": 1000},
+    ]
+    user_ids, tokens = _provision_eval_users(profiles)
+    tok_veg_peanut, tok_jain, tok_nonveg_shellfish, tok_open, tok_other = tokens
 
     c_veg = MCPHttpClient(base_url, tok_veg_peanut)
     c_jain = MCPHttpClient(base_url, tok_jain)
@@ -170,9 +238,9 @@ def run_suite(base_url: str) -> list[CheckResult]:
     c_other = MCPHttpClient(base_url, tok_other)
 
     try:
-        # 2. Exact 8 MCP tools
+        # 2. Exact 9 MCP tools (including clear_cart)
         tool_names = c_open.list_tools()
-        record("exact_8_tools", tool_names == EXPECTED_TOOLS, f"found={sorted(tool_names)}")
+        record("exact_9_tools", tool_names == EXPECTED_TOOLS, f"found={sorted(tool_names)}")
 
         # 3. Allergen traps (peanut & shellfish)
         peanut_dish = _find_dish(
@@ -340,9 +408,30 @@ def run_suite(base_url: str) -> list[CheckResult]:
                 err_iso_cancel and _err_code(data_iso_cancel) == "NOT_FOUND",
                 f"code={_err_code(data_iso_cancel)}",
             )
+
+        # 8. Max quantity per item (15 allowed, 16 rejected) + clear_cart
+        err_q16, data_q16 = c_other.call_tool(
+            "add_to_cart", {"dish_id": "D0001", "qty": 16, "mode": "set"}
+        )
+        record(
+            "qty_limit_16_rejected",
+            err_q16 and _err_code(data_q16) == "QTY_LIMIT_EXCEEDED",
+            f"code={_err_code(data_q16)}",
+        )
+        err_add_tmp, _ = c_other.call_tool("add_to_cart", {"dish_id": "D0001", "qty": 1})
+        if not err_add_tmp:
+            err_clr, cleared = c_other.call_tool("clear_cart", {})
+            record(
+                "clear_cart_empties_cart",
+                (not err_clr) and (cleared.get("item_count", 0) == 0),
+                f"cleared={cleared}",
+            )
+        else:
+            record("clear_cart_empties_cart", False, "failed to seed cart before clear_cart")
     finally:
         for client in (c_veg, c_jain, c_shell, c_open, c_other):
             client.close()
+        _cleanup_eval_users(user_ids)
 
     return results
 

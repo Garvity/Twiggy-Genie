@@ -1,6 +1,6 @@
 # Twiggy Genie: Tech Stack
 
-**Verdict:** Python (FastAPI) backend, Supabase Postgres, official MCP Python SDK, Pydantic AI for the ordering agent, Cloudflare AI Gateway in front of custom models using virtual keys and model alias , Next.js frontend, Logfire traces. LangGraph is optional, for the support workflow only.
+**Verdict:** Python (FastAPI) backend, Supabase Postgres, official MCP Python SDK, Pydantic AI for the ordering agent, LiteLLM multi-provider routing (Groq, OpenRouter, Gemini), Next.js frontend, Logfire traces. LangGraph is optional, for the support workflow only.
 
 The brief says the stack can be **any**. The suggested list is examples, not a whitelist, so frameworks and libraries are allowed.
 
@@ -33,11 +33,11 @@ The brief says the stack can be **any**. The suggested list is examples, not a w
 |---|---|---|
 | Ordering agent | **LangGraph** + `AsyncPostgresSaver` | Stateful graph with tool loop, `interrupt()` approval gate before `place_order`, Postgres short-term memory keyed by `thread_id`, and SSE JSON event streaming. |
 | Long-term memory | **Mem0 (open-source `mem0ai`) + `pgvector` + Postgres history** | Keyed by `user_id` behind a swappable `recall()` / `remember()` module; Jina-only embeddings (`jina-embeddings-v3`, `1024` dims); history stored in Postgres (`public.mem0_history` / `mem0_messages`), no SQLite file. |
-| LLM gateway & provider | **Cloudflare AI Gateway** (`langchain-openai`) + **Gemini fallback** (`langchain-google-genai`) | Single model factory with `.with_fallbacks(...)` if Cloudflare is unset or fails. |
+| LLM routing & providers | **LiteLLM** (`langchain-litellm`) across Groq, OpenRouter, and Gemini | Single model factory (`Router`) with ordered failover via `LLM_PROVIDER_ORDER`. |
 | Guardrails | Plain Python (`services/guardrails.py`) | Deterministic, enforced in the service layer |
 | Evals | Custom `run_evals.py` + no-LLM `adversarial_test.py` | Ground-truth checks against the DB. `pydantic-evals` is optional |
 
-**Provider vs gateway:** Gemini is a *provider* (it runs the model). Cloudflare AI Gateway is a *gateway* (a proxy in front of providers). Use one gateway, never several.
+**Provider routing:** Twiggy Genie routes directly to configured model providers (`groq`, `openrouter`, `gemini`) through LiteLLM's in-process `Router`, with no intermediate AI gateway proxy.
 
 **Two-framework rule:** Pydantic AI runs the short ordering chat. LangGraph (if used) runs the long support workflow. They never drive the same conversation. Both call the same service layer.
 
@@ -64,7 +64,7 @@ The brief says the stack can be **any**. The suggested list is examples, not a w
 | Tests | pytest, pytest-asyncio, Hypothesis, httpx | Unit, property and API tests |
 | Lint and types | ruff, mypy | Code quality |
 | Observability | Logfire | Traces for FastAPI, SQLAlchemy, Pydantic AI |
-| LLM analytics | Cloudflare AI Gateway logs | Tokens, cost, latency per call |
+| LLM analytics | Pydantic Logfire (`logfire.instrument_litellm()` + verified `litellm.model_cost`) | Tokens, latency, and verified cost per call |
 | CI | GitHub Actions | Lint, pytest, adversarial suite must be 100% |
 | API hosting | Render, Fly or Railway | Long-lived host for SSE and `/mcp` (not Vercel functions) |
 | DB hosting | Supabase | Managed Postgres |
@@ -103,7 +103,7 @@ The brief says the stack can be **any**. The suggested list is examples, not a w
 ## 7. Scope tiers
 
 1. **Must:** schema, seed, auth, guardrails, search, cart, orders, simulator, MCP, deploy, Pydantic AI agent, evals, README, ARCHITECTURE.md.
-2. **Should:** Web Socket, streaming UI with tool trace, Logfire, AI Gateway, adversarial suite in CI.
+2. **Should:** Web Socket, streaming UI with tool trace, Logfire, adversarial suite in CI.
 3. **Could:** G2 preference memory, analytics dashboard, refund policy, LangGraph support workflow, one bonus feature (group orders or time-of-day suggestions).
 
 ---
@@ -119,10 +119,10 @@ The brief says the stack can be **any**. The suggested list is examples, not a w
 | `HIGH_VALUE_PAISE` | Acknowledgement threshold (default 200000 = ₹2,000) |
 | `SIM_SPEED` | Simulator speed multiplier for demos and evals |
 | `EVAL_ENABLED` | Turns `POST /api/eval/token` on or off |
-| `LLM_MODEL` | Model name, swappable for eval comparison |
-| `LLM_BASE_URL` | AI Gateway URL. Empty means call Gemini directly |
-| `GEMINI_API_KEY` | Provider key (never committed) |
-| `CF_AIG_TOKEN` | Cloudflare AI Gateway auth token |
+| `GROQ_API_KEY` | Groq provider API key (never committed) |
+| `OPENROUTER_API_KEY` | OpenRouter provider API key (never committed) |
+| `GEMINI_API_KEY` | Gemini provider API key (never committed) |
+| `LLM_PROVIDER_ORDER` | Failover sequence (default `groq,openrouter,gemini`) |
 | `LOGFIRE_TOKEN` | Logfire project token |
 | `WEB_ORIGIN` | Allowed CORS origin for the Next.js app |
 

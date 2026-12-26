@@ -12,6 +12,7 @@ import io
 import logging
 import mimetypes
 import re
+import time
 import wave
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ import httpx
 
 from app.core.config import Settings, settings
 from app.core.errors import AppError
+from app.core.telemetry import record_external_call_metric, start_span
 from app.guardrails import looks_like_hinglish
 from app.schemas.chat import TranscribeResponse, VoiceLanguageHint
 
@@ -348,51 +350,81 @@ async def transcribe_audio(
         devanagari_fallback: tuple[str, str] | None = None
         last_error: Exception | None = None
 
-        for provider in providers:
-            try:
-                if provider == "groq":
-                    text = await _transcribe_with_groq(
-                        audio_bytes,
-                        safe_filename,
-                        mime_type,
-                        cfg=cfg,
-                        http_client=client,
-                    )
-                else:
-                    text = await _transcribe_with_gemini(
-                        audio_bytes,
-                        mime_type,
-                        cfg=cfg,
-                        http_client=client,
+        for attempt, provider in enumerate(providers, start=1):
+            started = time.perf_counter()
+            with start_span(
+                f"external.stt.{provider}",
+                service=provider,
+                operation="stt",
+                **{"stt.attempt": attempt, "stt.audio_bytes": len(audio_bytes)},
+            ) as span:
+                try:
+                    if provider == "groq":
+                        text = await _transcribe_with_groq(
+                            audio_bytes,
+                            safe_filename,
+                            mime_type,
+                            cfg=cfg,
+                            http_client=client,
+                        )
+                    else:
+                        text = await _transcribe_with_gemini(
+                            audio_bytes,
+                            mime_type,
+                            cfg=cfg,
+                            http_client=client,
+                        )
+
+                    duration_ms = (time.perf_counter() - started) * 1000.0
+                    record_external_call_metric(
+                        service=provider,
+                        operation="stt",
+                        status="ok" if text else "empty",
+                        duration_ms=duration_ms,
                     )
 
-                if not text:
-                    # Empty speech from a provider: stop only if no better provider remains.
-                    if provider == providers[-1] and devanagari_fallback is None:
-                        return TranscribeResponse(text="", provider=provider, language_hint="en")
-                    continue
+                    if not text:
+                        # Empty speech from a provider: stop only if no better provider remains.
+                        if provider == providers[-1] and devanagari_fallback is None:
+                            return TranscribeResponse(
+                                text="",
+                                provider=provider,
+                                language_hint="en",
+                            )
+                        continue
 
-                if has_devanagari(text):
-                    logger.info(
-                        "STT provider=%s returned Devanagari script; trying next provider.",
+                    if has_devanagari(text):
+                        span.set_attribute("stt.devanagari_retry", True)
+                        logger.info(
+                            "STT provider=%s returned Devanagari script; trying next provider.",
+                            provider,
+                        )
+                        if devanagari_fallback is None:
+                            devanagari_fallback = (provider, text)
+                        continue
+
+                    hint = detect_language_hint(text)
+                    span.set_attribute("stt.language_hint", hint)
+                    return TranscribeResponse(
+                        text=text,
+                        provider=provider,
+                        language_hint=hint,
+                    )
+                except Exception as exc:
+                    last_error = exc
+                    duration_ms = (time.perf_counter() - started) * 1000.0
+                    span.set_attribute("error.type", type(exc).__name__)
+                    record_external_call_metric(
+                        service=provider,
+                        operation="stt",
+                        status="error",
+                        duration_ms=duration_ms,
+                    )
+                    logger.warning(
+                        "STT provider=%s failed (%s); trying next provider.",
                         provider,
+                        type(exc).__name__,
                     )
-                    if devanagari_fallback is None:
-                        devanagari_fallback = (provider, text)
-                    continue
-
-                return TranscribeResponse(
-                    text=text,
-                    provider=provider,
-                    language_hint=detect_language_hint(text),
-                )
-            except Exception as exc:
-                last_error = exc
-                logger.warning(
-                    "STT provider=%s failed (%s); trying next provider.",
-                    provider,
-                    type(exc).__name__,
-                )
 
         if devanagari_fallback is not None:
             provider, text = devanagari_fallback
@@ -508,17 +540,39 @@ async def synthesize_speech(
             return pcm16_to_wav_bytes(raw_audio, sample_rate=rate), "audio/wav"
         raise ValueError("No inline audio returned by TTS provider.")
 
-    try:
-        if http_client is not None:
-            return await _call(http_client)
-        async with httpx.AsyncClient() as owned_client:
-            return await _call(owned_client)
-    except AppError:
-        raise
-    except Exception as exc:
-        logger.warning("Gemini TTS failed (%s).", type(exc).__name__)
-        raise AppError(
-            "TTS_UNAVAILABLE",
-            "Speech synthesis is temporarily unavailable.",
-            status_code=503,
-        ) from exc
+    started = time.perf_counter()
+    with start_span(
+        "external.tts.gemini",
+        service="gemini",
+        operation="tts",
+        **{"tts.text_chars": len(spoken_text)},
+    ) as span:
+        try:
+            if http_client is not None:
+                result = await _call(http_client)
+            else:
+                async with httpx.AsyncClient() as owned_client:
+                    result = await _call(owned_client)
+            record_external_call_metric(
+                service="gemini",
+                operation="tts",
+                status="ok",
+                duration_ms=(time.perf_counter() - started) * 1000.0,
+            )
+            return result
+        except AppError:
+            raise
+        except Exception as exc:
+            span.set_attribute("error.type", type(exc).__name__)
+            record_external_call_metric(
+                service="gemini",
+                operation="tts",
+                status="error",
+                duration_ms=(time.perf_counter() - started) * 1000.0,
+            )
+            logger.warning("Gemini TTS failed (%s).", type(exc).__name__)
+            raise AppError(
+                "TTS_UNAVAILABLE",
+                "Speech synthesis is temporarily unavailable.",
+                status_code=503,
+            ) from exc

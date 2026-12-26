@@ -28,13 +28,26 @@ uv run mypy app scripts evals tests
 uv run pytest -v
 ```
 
-## Live Smoke Test & Adversarial `/mcp` Suite
+## Order Safety Rules & LLM Defaults
+
+- **High-value confirmation (`HIGH_VALUE_PAISE=200000`):** Centrally configured application limit (strictly `> ₹2,000`; not user-editable). Independent of each user's soft preferred budget warning.
+- **Max quantity per item (`MAX_QTY_PER_LINE=15`):** Centrally configured per-item cap (`1–15` allowed; `> 15` rejected with `QTY_LIMIT_EXCEEDED`, never truncated or split).
+- **LLM provider priority (`LLM_PROVIDER_ORDER=gemini,openrouter,groq`):**
+  1. `GEMINI_API_KEY` → `gemini/gemini-3.5-flash-lite` (primary)
+  2. `OPENROUTER_API_KEY` → `openrouter/google/gemini-3.5-flash-lite` (first fallback)
+  3. `GROQ_API_KEY` → `groq/qwen/qwen3.8-27b` (second fallback)
+- **Retry & cooldown:** `LLM_TRANSIENT_RETRIES=1` (retries `429`/timeout/`5xx` once; never retries `400`/`401`/`404`/content-policy), `LLM_COOLDOWN_SECONDS=30`, cascading `Router` fallbacks bounded by `max_fallbacks`.
+- **Independent provider verification (from `backend/`):**
+  `uv run pytest tests/unit/test_llm_failover.py tests/unit/test_agent_config.py -q`
+
+## Live Smoke Test, Adversarial `/mcp` Suite & M6 Evals
 
 With the server running on `http://localhost:8000`:
 
 ```bash
-uv run python -m scripts.smoke_test --base-url http://localhost:8000
+uv run python -m scripts.smoke_test --base-url http://localhost:8000 --token <mcp_jwt>
 uv run python -m evals.adversarial_test --base-url http://localhost:8000
+uv run python -m evals.run_evals --limit 25
 ```
 
 ## Docker Build (from repo root)
@@ -43,4 +56,4 @@ uv run python -m evals.adversarial_test --base-url http://localhost:8000
 docker build -f backend/Dockerfile -t twiggy-genie-api .
 ```
 
-See [docs/MCP_TOOLS.md](docs/MCP_TOOLS.md) for the exact 8 MCP tools and client configuration (MCP Inspector, Claude Desktop, Cursor).
+See [docs/MCP_TOOLS.md](docs/MCP_TOOLS.md) for the 9 MCP tools and client configuration (MCP Inspector, Claude Desktop, Cursor).

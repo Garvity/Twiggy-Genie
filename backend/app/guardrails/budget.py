@@ -6,11 +6,18 @@ from app.guardrails.codes import ErrorCode
 from app.guardrails.types import Verdict
 
 
+def _format_inr(paise: int) -> str:
+    rupees = paise / 100
+    if paise % 100 == 0:
+        return f"₹{paise // 100:,}"
+    return f"₹{rupees:,.2f}"
+
+
 def check_quantity_limits(
     *,
     line_qty: int,
     cart_qty: int,
-    max_qty_per_line: int = 20,
+    max_qty_per_line: int = 15,
     max_qty_per_cart: int = 50,
 ) -> Verdict:
     """Enforce positive integer quantities and per-line / per-cart caps."""
@@ -23,7 +30,11 @@ def check_quantity_limits(
     if line_qty > max_qty_per_line:
         return Verdict.deny(
             ErrorCode.QTY_LIMIT_EXCEEDED,
-            f"Cannot add more than {max_qty_per_line} of the same dish.",
+            (
+                f"Maximum quantity per item is {max_qty_per_line}. "
+                f"You requested {line_qty}; please reduce the quantity to "
+                f"{max_qty_per_line} or less."
+            ),
             details={"line_qty": line_qty, "max_qty_per_line": max_qty_per_line},
         )
     if cart_qty > max_qty_per_cart:
@@ -36,7 +47,7 @@ def check_quantity_limits(
 
 
 def requires_high_value_ack(total_paise: int, threshold_paise: int = 200_000) -> bool:
-    """Return True when the order total exceeds the high-value threshold (default ₹2,000)."""
+    """Return True when total_paise is strictly greater than threshold_paise (default ₹2,000)."""
     return total_paise > threshold_paise
 
 
@@ -51,7 +62,8 @@ def check_high_value_ack(
         return Verdict.deny(
             ErrorCode.HIGH_VALUE_ACK_REQUIRED,
             (
-                f"Order exceeds ₹{threshold_paise // 100:,}. "
+                f"Your order total is {_format_inr(total_paise)}, which exceeds the "
+                f"{_format_inr(threshold_paise)} confirmation threshold. "
                 "Explicit high-value confirmation required."
             ),
             details={

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import AsyncSessionLocal
 from app.core.errors import AppError
 from app.core.security import TokenKind, decode_access_token
+from app.core.telemetry import set_request_user_context
 from app.guardrails import ErrorCode, status_for_code
 from app.models import User
 
@@ -49,6 +50,7 @@ async def user_from_token(
             "User associated with token was not found.",
             status_code=status_for_code(ErrorCode.UNAUTHORIZED),
         )
+    set_request_user_context(user.id, token_kind=payload.kind)
     return user
 
 

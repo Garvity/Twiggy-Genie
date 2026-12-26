@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,7 @@ from firebase_admin import auth, credentials
 
 from app.core.config import settings
 from app.core.errors import AppError
+from app.core.telemetry import record_external_call_metric, start_span
 
 _init_lock = threading.Lock()
 _BACKEND_ROOT = Path(__file__).resolve().parents[2]
@@ -74,25 +76,45 @@ def verify_firebase_id_token(id_token: str) -> dict[str, Any]:
         raise AppError("UNAUTHORIZED", "Missing Firebase ID token.", status_code=401)
 
     app = get_firebase_app()
-    try:
-        claims = auth.verify_id_token(id_token, app=app)
-    except (
-        auth.InvalidIdTokenError,
-        auth.ExpiredIdTokenError,
-        auth.RevokedIdTokenError,
-        auth.UserDisabledError,
-        ValueError,
-    ) as exc:
-        raise AppError(
-            "UNAUTHORIZED",
-            "Invalid or expired Firebase ID token.",
-            status_code=401,
-        ) from exc
-    except Exception as exc:
-        raise AppError(
-            "AUTH_UNAVAILABLE",
-            "Firebase token verification failed.",
-            status_code=502,
-        ) from exc
+    started = time.perf_counter()
+    with start_span("firebase.verify_id_token", service="firebase"):
+        try:
+            claims = auth.verify_id_token(id_token, app=app)
+        except (
+            auth.InvalidIdTokenError,
+            auth.ExpiredIdTokenError,
+            auth.RevokedIdTokenError,
+            auth.UserDisabledError,
+            ValueError,
+        ) as exc:
+            record_external_call_metric(
+                service="firebase",
+                operation="verify_id_token",
+                status="unauthorized",
+                duration_ms=(time.perf_counter() - started) * 1000.0,
+            )
+            raise AppError(
+                "UNAUTHORIZED",
+                "Invalid or expired Firebase ID token.",
+                status_code=401,
+            ) from exc
+        except Exception as exc:
+            record_external_call_metric(
+                service="firebase",
+                operation="verify_id_token",
+                status="error",
+                duration_ms=(time.perf_counter() - started) * 1000.0,
+            )
+            raise AppError(
+                "AUTH_UNAVAILABLE",
+                "Firebase token verification failed.",
+                status_code=502,
+            ) from exc
 
-    return dict(claims)
+        record_external_call_metric(
+            service="firebase",
+            operation="verify_id_token",
+            status="ok",
+            duration_ms=(time.perf_counter() - started) * 1000.0,
+        )
+        return dict(claims)

@@ -176,15 +176,22 @@ def test_restaurant_closed_and_dish_unavailable() -> None:
 
 def test_budget_high_value_and_qty_limits() -> None:
     assert check_quantity_limits(line_qty=0, cart_qty=0).code == ErrorCode.VALIDATION_ERROR
-    assert check_quantity_limits(line_qty=21, cart_qty=21).code == ErrorCode.QTY_LIMIT_EXCEEDED
+    assert check_quantity_limits(line_qty=1, cart_qty=1).allowed
+    assert check_quantity_limits(line_qty=15, cart_qty=15).allowed
+    over_16 = check_quantity_limits(line_qty=16, cart_qty=16)
+    assert over_16.code == ErrorCode.QTY_LIMIT_EXCEEDED
+    assert "15" in over_16.reason and "reduce" in over_16.reason.lower()
+    assert check_quantity_limits(line_qty=25, cart_qty=25).code == ErrorCode.QTY_LIMIT_EXCEEDED
     assert check_quantity_limits(line_qty=5, cart_qty=51).code == ErrorCode.QTY_LIMIT_EXCEEDED
-    assert check_quantity_limits(line_qty=20, cart_qty=50).allowed
+    assert check_quantity_limits(line_qty=15, cart_qty=45).allowed
 
+    # Strict > ₹2,000 boundary (exactly ₹2,000 does NOT trigger high-value ack)
+    assert not requires_high_value_ack(199_900)
     assert not requires_high_value_ack(200_000)
     assert requires_high_value_ack(200_001)
-    assert check_high_value_ack(total_paise=250_000, ack_high_value=False).code == (
-        ErrorCode.HIGH_VALUE_ACK_REQUIRED
-    )
+    hv = check_high_value_ack(total_paise=250_000, ack_high_value=False)
+    assert hv.code == ErrorCode.HIGH_VALUE_ACK_REQUIRED
+    assert "₹2,500" in hv.reason and "₹2,000" in hv.reason
     assert check_high_value_ack(total_paise=250_000, ack_high_value=True).allowed
     assert exceeds_default_budget(60_000, 50_000)
     assert not exceeds_default_budget(50_000, 50_000)

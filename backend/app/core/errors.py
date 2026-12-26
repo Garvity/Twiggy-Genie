@@ -9,10 +9,24 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from opentelemetry import trace
+from opentelemetry.trace import StatusCode
 from slowapi.errors import RateLimitExceeded
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 logger = logging.getLogger(__name__)
+
+
+def _tag_span_error(code: str, status_code: int, exc: Exception | None = None) -> None:
+    span = trace.get_current_span()
+    if span is None or not span.is_recording():
+        return
+    span.set_attribute("twiggy.error.code", code)
+    span.set_attribute("http.response.status_code", status_code)
+    if status_code >= 500:
+        if exc is not None:
+            span.record_exception(exc)
+        span.set_status(StatusCode.ERROR, code)
 
 
 def error_envelope(
@@ -52,6 +66,13 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(AppError)
     async def handle_app_error(_request: Request, exc: AppError) -> JSONResponse:
+        _tag_span_error(exc.code, exc.status_code, exc)
+        if exc.status_code in (401, 403):
+            logger.warning(
+                "Auth/authorization failure code=%s status=%d",
+                exc.code,
+                exc.status_code,
+            )
         return JSONResponse(
             status_code=exc.status_code,
             content=error_envelope(exc.code, exc.message, exc.details),
@@ -62,6 +83,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         _request: Request,
         exc: RequestValidationError,
     ) -> JSONResponse:
+        _tag_span_error("VALIDATION_ERROR", 422, exc)
         return JSONResponse(
             status_code=422,
             content=error_envelope(
@@ -73,6 +95,7 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RateLimitExceeded)
     async def handle_rate_limit(_request: Request, exc: RateLimitExceeded) -> JSONResponse:
+        _tag_span_error("RATE_LIMITED", 429, exc)
         return JSONResponse(
             status_code=429,
             content=error_envelope(
@@ -95,6 +118,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             429: "RATE_LIMITED",
         }
         code = code_map.get(exc.status_code, "HTTP_ERROR")
+        _tag_span_error(code, exc.status_code, exc)
         message = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
         return JSONResponse(
             status_code=exc.status_code,
@@ -103,6 +127,7 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def handle_unexpected_error(_request: Request, exc: Exception) -> JSONResponse:
+        _tag_span_error("INTERNAL_ERROR", 500, exc)
         logger.exception("Unhandled server error: %s", exc)
         return JSONResponse(
             status_code=500,

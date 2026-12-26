@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     confirm_ttl_seconds: int = 300
     cart_stale_hours: int = 24
     high_value_paise: int = 200_000
-    max_qty_per_line: int = 20
+    max_qty_per_line: int = 15
     max_qty_per_cart: int = 50
     enforce_open_hours: bool = False
     travel_min_per_km: int = 3
@@ -56,13 +56,15 @@ class Settings(BaseSettings):
     cloudinary_api_key: str = ""
     cloudinary_api_secret: str = ""
 
-    # --- LiteLLM multi-provider chat & memory extraction (Groq, OpenRouter, Gemini) ---
-    llm_provider_order: str = "groq,openrouter,gemini"
+    # --- LiteLLM multi-provider chat & memory extraction (Gemini, OpenRouter, Groq) ---
+    llm_provider_order: str = "gemini,openrouter,groq"
     llm_timeout_seconds: float = 20.0
+    llm_transient_retries: int = 1
+    llm_cooldown_seconds: int = 30
     groq_api_key: str = ""
-    groq_model: str = "groq/llama-3.3-70b-versatile"
+    groq_model: str = "groq/qwen/qwen3.8-27b"
     openrouter_api_key: str = ""
-    openrouter_model: str = "openrouter/google/gemini-2.5-flash"
+    openrouter_model: str = "openrouter/google/gemini-3.5-flash-lite"
     gemini_api_key: str = ""
     gemini_model: str = "gemini/gemini-3.5-flash-lite"
     ai_max_tokens: int = 2048
@@ -100,6 +102,18 @@ class Settings(BaseSettings):
     weather_api_base_url: str = "https://api.weatherapi.com/v1"
     weather_cache_ttl_seconds: int = 900
     weather_timeout_seconds: float = 5.0
+
+    # --- Pydantic Logfire observability (optional; metadata-only by default) ---
+    logfire_enabled: bool = True
+    logfire_send_to_logfire: str = "if-token-present"
+    logfire_token: str = ""
+    logfire_service_name: str = "twiggy-genie-backend"
+    logfire_service_version: str = "0.1.0"
+    logfire_environment: str = ""
+    logfire_capture_content: bool = False
+    logfire_console_enabled: bool = False
+    logfire_slow_request_ms: float = 1000.0
+    logfire_slow_query_ms: float = 200.0
 
     @property
     def direct_database_url(self) -> str:

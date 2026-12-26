@@ -150,7 +150,7 @@ def test_mem0_fallback_llm_fails_over_to_working_provider() -> None:
 
     class _InnerLLM:
         def __init__(self) -> None:
-            self.config = SimpleNamespace(model="groq/llama-3.3-70b-versatile")
+            self.config = SimpleNamespace(model="groq/qwen/qwen3.8-27b")
 
         def generate_response(self, *_args: Any, **_kwargs: Any) -> str:
             attempted.append(self.config.model)
@@ -162,8 +162,8 @@ def test_mem0_fallback_llm_fails_over_to_working_provider() -> None:
     result = fallback.generate_response([{"role": "user", "content": "My name is Garv"}])
     assert result == '{"facts": ["User name is Garv"]}'
     assert attempted == [
-        "groq/llama-3.3-70b-versatile",
-        "openrouter/google/gemini-2.5-flash",
+        "groq/qwen/qwen3.8-27b",
+        "openrouter/google/gemini-3.5-flash-lite",
         "gemini/gemini-3.5-flash-lite",
     ]
     # Next call tries the proven working model first.
