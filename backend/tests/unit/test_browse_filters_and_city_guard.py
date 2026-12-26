@@ -138,6 +138,15 @@ async def test_cart_preview_and_place_order_reject_out_of_city_restaurant() -> N
                 return self._rest
             return None
 
+        async def execute(self, _stmt: object) -> object:
+            dish, rest = self._dish, self._rest
+
+            class _R:
+                def first(self) -> object:
+                    return (dish, rest)
+
+            return _R()
+
         async def scalars(self, _stmt: object) -> object:
             class _S:
                 def first(self) -> object:

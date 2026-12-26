@@ -213,6 +213,10 @@ async def _load_cart_view(
     reset_reason: str | None = None,
     extra_warnings: list[str] | None = None,
     existing_items_note: str | None = None,
+    known_restaurant: Restaurant | None = None,
+    known_dishes: dict[str, Dish] | None = None,
+    origin_thread_id: str | None = None,
+    origin_loaded: bool = False,
 ) -> CartOut:
     if cart is None or not cart.items:
         return CartOut(
@@ -220,19 +224,47 @@ async def _load_cart_view(
             reset_reason=reset_reason,
             existing_items_note=existing_items_note,
         )
-    restaurant = await session.get(Restaurant, cart.restaurant_id)
     dish_ids = [item.dish_id for item in cart.items]
-    dishes = list((await session.scalars(select(Dish).where(Dish.id.in_(dish_ids)))).all())
-    origin_thread_id = await _get_cart_origin(user.id, cart.id)
+    dishes_by_id: dict[str, Dish] = dict(known_dishes or {})
+    missing_dish_ids = [did for did in dish_ids if did not in dishes_by_id]
+    restaurant = known_restaurant
+
+    if restaurant is None and missing_dish_ids:
+        rows = (
+            await session.execute(
+                select(Dish, Restaurant)
+                .join(Restaurant, Dish.restaurant_id == Restaurant.id)
+                .where(Dish.id.in_(missing_dish_ids))
+            )
+        ).all()
+        for d, r in rows:
+            dishes_by_id[d.id] = d
+            if r.id == cart.restaurant_id:
+                restaurant = r
+        if restaurant is None:
+            restaurant = await session.get(Restaurant, cart.restaurant_id)
+    else:
+        if restaurant is None:
+            restaurant = await session.get(Restaurant, cart.restaurant_id)
+        if missing_dish_ids:
+            fetched = list(
+                (await session.scalars(select(Dish).where(Dish.id.in_(missing_dish_ids)))).all()
+            )
+            for d in fetched:
+                dishes_by_id[d.id] = d
+
+    resolved_origin = (
+        origin_thread_id if origin_loaded else await _get_cart_origin(user.id, cart.id)
+    )
     return build_cart_out(
         cart,
         restaurant,
-        {d.id: d for d in dishes},
+        dishes_by_id,
         user,
         reset_reason=reset_reason,
         extra_warnings=extra_warnings,
         existing_items_note=existing_items_note,
-        origin_thread_id=origin_thread_id,
+        origin_thread_id=resolved_origin,
     )
 
 
@@ -277,16 +309,31 @@ async def view_cart(
     return await _load_cart_view(session, user, cart)
 
 
-async def _format_existing_items_note(
+async def _load_dishes_by_id(
     session: AsyncSession,
     existing_items: list[CartItem],
+    known_dishes: dict[str, Dish],
+) -> dict[str, Dish]:
+    missing_ids = [i.dish_id for i in existing_items if i.dish_id not in known_dishes]
+    if not missing_ids:
+        return known_dishes
+    rows = list((await session.scalars(select(Dish).where(Dish.id.in_(missing_ids)))).all())
+    merged = dict(known_dishes)
+    for row in rows:
+        merged[row.id] = row
+    return merged
+
+
+def _format_existing_items_note(
+    existing_items: list[CartItem],
+    dishes_by_id: dict[str, Dish],
 ) -> str | None:
     if not existing_items:
         return None
-    dish_ids = [i.dish_id for i in existing_items]
-    dishes = list((await session.scalars(select(Dish).where(Dish.id.in_(dish_ids)))).all())
-    names_by_id = {d.id: d.name for d in dishes}
-    parts = [f"{i.qty} x {names_by_id.get(i.dish_id, i.dish_id)}" for i in existing_items]
+    parts = [
+        f"{i.qty} x {dishes_by_id[i.dish_id].name if i.dish_id in dishes_by_id else i.dish_id}"
+        for i in existing_items
+    ]
     return f"Already in your cart: {', '.join(parts)}."
 
 
@@ -313,21 +360,21 @@ async def add_or_set_cart_item(
 
     require_complete_profile(user)
 
-    dish = await session.get(Dish, normalized_id)
-    if dish is None:
+    row = (
+        await session.execute(
+            select(Dish, Restaurant)
+            .join(Restaurant, Dish.restaurant_id == Restaurant.id)
+            .where(Dish.id == normalized_id)
+        )
+    ).first()
+    if row is None:
         raise AppError(
             ErrorCode.NOT_FOUND,
             f"Dish '{dish_id}' was not found.",
             status_code=status_for_code(ErrorCode.NOT_FOUND),
         )
-
-    restaurant = await session.get(Restaurant, dish.restaurant_id)
-    if restaurant is None:
-        raise AppError(
-            ErrorCode.NOT_FOUND,
-            f"Restaurant '{dish.restaurant_id}' was not found.",
-            status_code=status_for_code(ErrorCode.NOT_FOUND),
-        )
+    dish, restaurant = row
+    known_dishes: dict[str, Dish] = {dish.id: dish}
 
     require_restaurant_in_user_city(user, restaurant)
 
@@ -479,8 +526,9 @@ async def add_or_set_cart_item(
                 reset_reason = "REPLACED"
 
     if cart.items:
-        # Surface what was already in the cart for same-restaurant adds across chats.
-        existing_items_note = await _format_existing_items_note(session, list(cart.items))
+        # Load any other cart dishes once and reuse them for both note and response view.
+        known_dishes = await _load_dishes_by_id(session, list(cart.items), known_dishes)
+        existing_items_note = _format_existing_items_note(list(cart.items), known_dishes)
 
     existing_item = next((i for i in cart.items if i.dish_id == dish.id), None)
     existing_qty = existing_item.qty if existing_item is not None else 0
@@ -516,11 +564,20 @@ async def add_or_set_cart_item(
     )
     cart.updated_at = current_time
     await session.commit()
-    await session.refresh(cart, attribute_names=["items"])
+
+    origin_thread_id: str | None = None
+    origin_loaded = False
     if thread_id and (reset_reason in ("REPLACED", "STALE") or len(cart.items) == 1):
         await _set_cart_origin(user.id, cart.id, thread_id)
-    elif thread_id and await _get_cart_origin(user.id, cart.id) is None:
-        await _set_cart_origin(user.id, cart.id, thread_id)
+        origin_thread_id = thread_id
+        origin_loaded = True
+    elif thread_id:
+        origin_thread_id = await _get_cart_origin(user.id, cart.id)
+        if origin_thread_id is None:
+            await _set_cart_origin(user.id, cart.id, thread_id)
+            origin_thread_id = thread_id
+        origin_loaded = True
+
     return await _load_cart_view(
         session,
         user,
@@ -528,6 +585,10 @@ async def add_or_set_cart_item(
         reset_reason=reset_reason,
         extra_warnings=extra_warnings,
         existing_items_note=existing_items_note,
+        known_restaurant=restaurant,
+        known_dishes=known_dishes,
+        origin_thread_id=origin_thread_id,
+        origin_loaded=origin_loaded,
     )
 
 
@@ -586,7 +647,6 @@ async def remove_cart_item(
     if cart.status != CartStatus.ACTIVE.value:
         await cache_delete(_cart_origin_key(user.id, cart.id))
         return CartOut(reset_reason="CLEARED")
-    await session.refresh(cart, attribute_names=["items"])
     return await _load_cart_view(session, user, cart)
 
 
