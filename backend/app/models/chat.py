@@ -40,3 +40,29 @@ class AgentFeedback(Base):
     )
 
     __table_args__ = (CheckConstraint("rating IN (-1, 1)", name="rating_valid"),)
+
+
+class ChatTurnRequest(TimestampMixin, Base):
+    """Persisted idempotency ledger for chat requests and replayed SSE events."""
+
+    __tablename__ = "chat_turn_requests"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    request_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    thread_id: Mapped[str] = mapped_column(String(128), index=True)
+    request_fingerprint: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), default="IN_PROGRESS")
+    events: Mapped[list] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    mutated: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('IN_PROGRESS', 'COMPLETED', 'FAILED')",
+            name="status_valid",
+        ),
+    )
