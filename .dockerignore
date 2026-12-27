@@ -1,0 +1,35 @@
+# Root .dockerignore for backend/Dockerfile (dockerContext: .)
+
+.git
+.github
+.DS_Store
+.logfire/
+.playwright-mcp/
+
+# Secrets & local env files
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+**/serviceAccountKey.json
+
+# Non-backend directories
+frontend/
+docs/
+images/
+
+# Backend caches, virtualenvs, and tests
+backend/.venv/
+backend/.cache/
+backend/tests/
+backend/docs/
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
