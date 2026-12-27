@@ -18,8 +18,10 @@ import {
 import { useAuth } from "@/components/providers/auth-provider";
 import { BrandMark } from "@/components/ui/brand-mark";
 import { GuardrailAlert } from "@/components/ui/guardrail-alert";
+import { PasswordRequirements } from "@/components/ui/password-requirements";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { isApiError } from "@/lib/errors";
+import { PASSWORD_MAX_LENGTH, validateNewPassword } from "@/lib/password";
 import { cn } from "@/lib/utils";
 
 type AuthView = "signup" | "login" | "forgot" | "verify";
@@ -39,7 +41,8 @@ function friendlyAuthError(err: unknown): string {
       case "auth/email-already-in-use":
         return "An account already exists for this email. Try logging in instead.";
       case "auth/weak-password":
-        return "Password must be at least 6 characters.";
+      case "auth/password-does-not-meet-requirements":
+        return "Password must be 8–64 characters with at least 1 uppercase letter, 1 lowercase letter, 1 number, and 1 special character.";
       case "auth/popup-closed-by-user":
         return "Google sign-in popup was closed before completing.";
       case "auth/popup-blocked":
@@ -113,6 +116,13 @@ function AuthPageInner() {
     e.preventDefault();
     setError(null);
     setNotice(null);
+    if (effectiveView === "signup") {
+      const passwordError = validateNewPassword(password);
+      if (passwordError) {
+        setError(passwordError);
+        return;
+      }
+    }
     setSubmitting(true);
     try {
       const res =
@@ -395,6 +405,14 @@ function AuthPageInner() {
               )}
 
               <form onSubmit={handleForgotSubmit} className="space-y-4">
+                <div className="rounded-lg bg-surface-low border border-outline-variant p-3 text-[12px] leading-5 text-on-surface-variant">
+                  When you set your new password from the reset link, use{" "}
+                  <strong className="text-on-surface">8–64 characters</strong> with at
+                  least <strong className="text-on-surface">1 uppercase letter</strong>,{" "}
+                  <strong className="text-on-surface">1 lowercase letter</strong>,{" "}
+                  <strong className="text-on-surface">1 number</strong>, and{" "}
+                  <strong className="text-on-surface">1 special character</strong>.
+                </div>
                 <div className="space-y-1.5">
                   <label htmlFor="forgot-email" className="text-[13px] font-semibold block">
                     Email address
@@ -551,13 +569,17 @@ function AuthPageInner() {
                       id="auth-password"
                       type={showPassword ? "text" : "password"}
                       required
-                      minLength={6}
+                      maxLength={effectiveView === "signup" ? PASSWORD_MAX_LENGTH : undefined}
                       autoComplete={
                         effectiveView === "signup" ? "new-password" : "current-password"
                       }
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="At least 6 characters"
+                      placeholder={
+                        effectiveView === "signup"
+                          ? "8–64 chars (e.g. Twiggy@2026)"
+                          : "Enter your password"
+                      }
                       className="w-full px-3.5 py-2.5 pr-11 rounded-lg bg-surface-lowest border-[1.5px] border-border-ink text-[14px] focus:outline-none focus:ring-2 focus:ring-primary/40"
                     />
                     <button
@@ -573,6 +595,9 @@ function AuthPageInner() {
                       )}
                     </button>
                   </div>
+                  {effectiveView === "signup" && (
+                    <PasswordRequirements password={password} />
+                  )}
                 </div>
 
                 <button

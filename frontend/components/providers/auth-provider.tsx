@@ -22,6 +22,7 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, getStoredToken, setStoredToken } from "@/lib/api";
 import { isApiError } from "@/lib/errors";
+import { validateNewPassword } from "@/lib/password";
 import {
   createGoogleProvider,
   getAuthActionSettings,
@@ -175,6 +176,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       email: string,
       password: string,
     ): Promise<CredentialAuthResult> => {
+      const passwordError = validateNewPassword(password);
+      if (passwordError) {
+        throw new Error(passwordError);
+      }
       const auth = getFirebaseAuth();
       const normalizedEmail = email.trim();
       const cred = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
