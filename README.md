@@ -1,4 +1,4 @@
-# Twiggy Genie
+# <img src="frontend/app/icon.svg" alt="Twiggy logo" width="32" height="32" align="absmiddle" /> Twiggy Genie
 
 **Twiggy** is a food-delivery web app across 6 Indian cities, powered by **Genie**, its AI ordering assistant. It pairs a FastAPI Commerce API and pure code-enforced safety guardrails with a remote Streamable HTTP MCP server (`/mcp`), a LangGraph ordering agent (LiteLLM multi-provider failover across Gemini, OpenRouter, and Groq + Mem0/pgvector with Jina embeddings), and a Next.js 16 frontend.
 
