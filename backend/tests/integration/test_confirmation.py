@@ -79,6 +79,8 @@ async def test_cart_changed_after_preview_and_high_value_ack(db_session: AsyncSe
             ack_high_value=False,
         )
     assert ack_err.value.code == ErrorCode.HIGH_VALUE_ACK_REQUIRED.value
+    # SQLAlchemy expires ORM attributes on rollback even with expire_on_commit=False.
+    await db_session.refresh(user)
 
     # Cart changed after preview -> rejected
     p2 = await create_order_preview(db_session, user)
@@ -86,6 +88,7 @@ async def test_cart_changed_after_preview_and_high_value_ack(db_session: AsyncSe
     with pytest.raises(AppError) as changed_err:
         await place_order(db_session, user, confirmation_id=p2.confirmation_id, ack_high_value=True)
     assert changed_err.value.code == ErrorCode.CONFIRMATION_CART_CHANGED.value
+    await db_session.refresh(user)
 
     # Fresh preview + explicit ack succeeds
     p3 = await create_order_preview(db_session, user)
