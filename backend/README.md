@@ -17,6 +17,7 @@ docker compose up -d      # local Postgres on port 5433
 uv run alembic upgrade head
 uv run python -m scripts.audit_data
 uv run python -m scripts.seed
+uv run python -m scripts.setup_agent_db
 uv run uvicorn app.main:app --reload
 ```
 
