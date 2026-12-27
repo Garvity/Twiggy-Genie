@@ -21,6 +21,7 @@ import { GuardrailAlert } from "@/components/ui/guardrail-alert";
 import { PasswordRequirements } from "@/components/ui/password-requirements";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { isApiError } from "@/lib/errors";
+import { getFirebaseAuth } from "@/lib/firebase";
 import { PASSWORD_MAX_LENGTH, validateNewPassword } from "@/lib/password";
 import { cn } from "@/lib/utils";
 
@@ -103,6 +104,15 @@ function AuthPageInner() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const effectiveView: AuthView = pendingVerificationEmail ? "verify" : view;
+
+  useEffect(() => {
+    if (!firebaseConfigured) return;
+    try {
+      getFirebaseAuth();
+    } catch {
+      // Initialization errors surface via the existing alert banner when the user attempts sign-in.
+    }
+  }, [firebaseConfigured]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -667,36 +677,38 @@ function AuthPageInner() {
       </div>
 
       {/* Right editorial visual column */}
-      <div className="hidden lg:block relative lg:sticky lg:top-0 lg:h-screen border-l border-border-ink overflow-hidden">
-        <Image
-          src="/editorial/auth-paneer-biryani.jpg"
-          alt="Freshly cooked Paneer Biryani in clay handi"
-          fill
-          sizes="50vw"
-          preload
-          className="object-cover"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-black/20" />
-        <div className="absolute top-6 inset-x-6 flex items-center justify-between">
-          <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cream-paper/95 text-ink-black border border-ink-black text-[11px] font-bold tracking-wider uppercase">
-            <span className="w-2 h-2 rounded-full bg-primary" />
-            Twiggy · Genie AI
-          </span>
-          <span className="px-3 py-1 rounded-full bg-black/55 text-cream-paper border border-white/25 text-[12px] font-medium">
-            6 Indian cities
-          </span>
-        </div>
-        <div className="absolute bottom-10 inset-x-10 text-cream-paper space-y-3">
-          <p className="inline-flex items-center gap-2 text-[12px] font-mono text-turmeric">
-            Freshly filtered for your plate
-          </p>
-          <h2 className="font-headline font-bold text-[42px] leading-[46px] tracking-tight">
-            Crave it in plain words. Ordered safe to your plate.
-          </h2>
-          <p className="text-[15px] leading-6 text-cream-paper/85 max-w-md">
-            Say what you&apos;re hungry for — spicy, Jain, or peanut-free — and
-            Genie builds a verified cart in seconds.
-          </p>
+      <div className="hidden lg:block lg:sticky lg:top-0 lg:h-screen border-l border-border-ink overflow-hidden">
+        <div className="relative h-full w-full">
+          <Image
+            src="/editorial/auth-paneer-biryani.jpg"
+            alt="Freshly cooked Paneer Biryani in clay handi"
+            fill
+            sizes="50vw"
+            preload
+            className="object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-black/20" />
+          <div className="absolute top-6 inset-x-6 flex items-center justify-between">
+            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cream-paper/95 text-ink-black border border-ink-black text-[11px] font-bold tracking-wider uppercase">
+              <span className="w-2 h-2 rounded-full bg-primary" />
+              Twiggy · Genie AI
+            </span>
+            <span className="px-3 py-1 rounded-full bg-black/55 text-cream-paper border border-white/25 text-[12px] font-medium">
+              6 Indian cities
+            </span>
+          </div>
+          <div className="absolute bottom-10 inset-x-10 text-cream-paper space-y-3">
+            <p className="inline-flex items-center gap-2 text-[12px] font-mono text-turmeric">
+              Freshly filtered for your plate
+            </p>
+            <h2 className="font-headline font-bold text-[42px] leading-[46px] tracking-tight">
+              Crave it in plain words. Ordered safe to your plate.
+            </h2>
+            <p className="text-[15px] leading-6 text-cream-paper/85 max-w-md">
+              Say what you&apos;re hungry for — spicy, Jain, or peanut-free — and
+              Genie builds a verified cart in seconds.
+            </p>
+          </div>
         </div>
       </div>
     </div>

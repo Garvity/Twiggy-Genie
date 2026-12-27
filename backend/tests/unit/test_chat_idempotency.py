@@ -109,12 +109,12 @@ async def test_idempotency_execute_complete_and_replay() -> None:
         {"event": "done", "data": {"thread_id": "t1", "status": "completed"}},
     ]
     await finalize_chat_request(
-        session,
+        session,  # type: ignore[arg-type]
         user_id=uid,
         request_id="req-1",
         status="COMPLETED",
         events=stored_events,
-        mutated=True,  # type: ignore[arg-type]
+        mutated=True,
     )
 
     # Retry after dropped response replays original SSE events without re-executing!
@@ -142,13 +142,13 @@ async def test_idempotency_failed_before_mutation_retries_but_after_mutation_rep
         session, user_id=uid, request_id="req-fail-clean", thread_id="t1", fingerprint=fp  # type: ignore[arg-type]
     )
     await finalize_chat_request(
-        session,
+        session,  # type: ignore[arg-type]
         user_id=uid,
         request_id="req-fail-clean",
         status="FAILED",
         events=[],
         mutated=False,
-        error_message="Provider timeout",  # type: ignore[arg-type]
+        error_message="Provider timeout",
     )
     retry = await claim_chat_request(
         session, user_id=uid, request_id="req-fail-clean", thread_id="t1", fingerprint=fp  # type: ignore[arg-type]
@@ -166,13 +166,13 @@ async def test_idempotency_failed_before_mutation_retries_but_after_mutation_rep
         }
     ]
     await finalize_chat_request(
-        session,
+        session,  # type: ignore[arg-type]
         user_id=uid,
         request_id="req-partial",
         status="FAILED",
         events=partial_events,
         mutated=True,
-        error_message="Stream failed after add",  # type: ignore[arg-type]
+        error_message="Stream failed after add",
     )
     partial_replay = await claim_chat_request(
         session, user_id=uid, request_id="req-partial", thread_id="t1", fingerprint=fp  # type: ignore[arg-type]

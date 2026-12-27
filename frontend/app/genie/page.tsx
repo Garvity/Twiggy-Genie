@@ -1447,7 +1447,7 @@ function GenieContent() {
                       <div
                         key={thread.id}
                         className={cn(
-                          "group rounded-xl border px-3 py-2 flex items-start justify-between gap-1.5 transition-colors",
+                          "group rounded-xl border px-2.5 py-2 flex flex-col gap-0.5 transition-colors",
                           active
                             ? "bg-surface-lowest border-border-ink paper-card-sm"
                             : "border-transparent hover:bg-surface-container",
@@ -1459,7 +1459,7 @@ function GenieContent() {
                               e.preventDefault();
                               handleCommitRename();
                             }}
-                            className="flex-1 flex items-center gap-1 min-w-0"
+                            className="flex items-center gap-1 min-w-0"
                           >
                             <input
                               type="text"
@@ -1495,43 +1495,51 @@ function GenieContent() {
                           </form>
                         ) : (
                           <>
+                            <div className="flex items-center justify-between gap-1.5 min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => handleSelectThread(thread.id)}
+                                className="flex-1 text-left min-w-0 cursor-pointer"
+                              >
+                                <p className="text-[13px] font-semibold truncate">{thread.title}</p>
+                              </button>
+                              <div
+                                className={cn(
+                                  "flex items-center gap-0.5 shrink-0 transition-opacity",
+                                  active
+                                    ? "opacity-100"
+                                    : "opacity-0 group-hover:opacity-100 focus-within:opacity-100",
+                                )}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => handleStartRename(thread)}
+                                  aria-label={`Rename thread ${thread.title}`}
+                                  title="Rename chat"
+                                  className="p-1 text-on-surface-variant hover:text-primary cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteThread(thread.id)}
+                                  aria-label={`Delete thread ${thread.title}`}
+                                  title="Delete chat"
+                                  className="p-1 text-on-surface-variant hover:text-error cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
                             <button
                               type="button"
                               onClick={() => handleSelectThread(thread.id)}
-                              className="flex-1 text-left min-w-0 cursor-pointer"
+                              className="w-full text-left cursor-pointer"
                             >
-                              <p className="text-[13px] font-semibold truncate">{thread.title}</p>
-                              <p className="text-[10px] font-mono text-on-surface-variant mt-0.5 leading-snug">
+                              <p className="text-[11px] tabular-nums text-on-surface-variant whitespace-nowrap leading-tight">
                                 {formatThreadDateTime(thread.updatedAt)}
                               </p>
                             </button>
-                            <div
-                              className={cn(
-                                "flex items-center gap-0.5 shrink-0 transition-opacity",
-                                active
-                                  ? "opacity-100"
-                                  : "opacity-0 group-hover:opacity-100 focus-within:opacity-100",
-                              )}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => handleStartRename(thread)}
-                                aria-label={`Rename thread ${thread.title}`}
-                                title="Rename chat"
-                                className="p-1 text-on-surface-variant hover:text-primary cursor-pointer"
-                              >
-                                <Pencil className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteThread(thread.id)}
-                                aria-label={`Delete thread ${thread.title}`}
-                                title="Delete chat"
-                                className="p-1 text-on-surface-variant hover:text-error cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
                           </>
                         )}
                       </div>
@@ -2341,7 +2349,7 @@ function GenieContent() {
                         <div
                           key={thread.id}
                           className={cn(
-                            "rounded-xl border px-3 py-2 flex items-start justify-between gap-1.5",
+                            "rounded-xl border px-2.5 py-2 flex flex-col gap-0.5",
                             active
                               ? "bg-surface-lowest border-border-ink paper-card-sm"
                               : "border-transparent hover:bg-surface-container",
@@ -2353,7 +2361,7 @@ function GenieContent() {
                                 e.preventDefault();
                                 handleCommitRename();
                               }}
-                              className="flex-1 flex items-center gap-1 min-w-0"
+                              className="flex items-center gap-1 min-w-0"
                             >
                               <input
                                 type="text"
@@ -2389,34 +2397,42 @@ function GenieContent() {
                             </form>
                           ) : (
                             <>
+                              <div className="flex items-center justify-between gap-1.5 min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleSelectThread(thread.id)}
+                                  className="flex-1 text-left min-w-0 cursor-pointer"
+                                >
+                                  <p className="text-[13px] font-semibold truncate">{thread.title}</p>
+                                </button>
+                                <div className="flex items-center gap-0.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStartRename(thread)}
+                                    aria-label={`Rename thread ${thread.title}`}
+                                    className="p-1 text-on-surface-variant hover:text-primary cursor-pointer"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteThread(thread.id)}
+                                    aria-label={`Delete thread ${thread.title}`}
+                                    className="p-1 text-on-surface-variant hover:text-error cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
                               <button
                                 type="button"
                                 onClick={() => handleSelectThread(thread.id)}
-                                className="flex-1 text-left min-w-0 cursor-pointer"
+                                className="w-full text-left cursor-pointer"
                               >
-                                <p className="text-[13px] font-semibold truncate">{thread.title}</p>
-                                <p className="text-[10px] font-mono text-on-surface-variant mt-0.5 leading-snug">
+                                <p className="text-[11px] tabular-nums text-on-surface-variant whitespace-nowrap leading-tight">
                                   {formatThreadDateTime(thread.updatedAt)}
                                 </p>
                               </button>
-                              <div className="flex items-center gap-0.5 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => handleStartRename(thread)}
-                                  aria-label={`Rename thread ${thread.title}`}
-                                  className="p-1 text-on-surface-variant hover:text-primary cursor-pointer"
-                                >
-                                  <Pencil className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteThread(thread.id)}
-                                  aria-label={`Delete thread ${thread.title}`}
-                                  className="p-1 text-on-surface-variant hover:text-error cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
                             </>
                           )}
                         </div>

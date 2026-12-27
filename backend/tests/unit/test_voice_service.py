@@ -38,7 +38,7 @@ def _make_cfg(**overrides: Any) -> Settings:
         "VOICE_MAX_AUDIO_BYTES": 1024 * 1024,
     }
     base.update(overrides)
-    return Settings(**base)  # type: ignore[call-arg]
+    return Settings(**base)
 
 
 def test_validate_audio_upload_accepts_supported_and_strips_codecs() -> None:
