@@ -96,14 +96,14 @@ class _FakeSession:
             cart_id = next((v for k, v in params.items() if "id" == k or k.startswith("id_")), None)
             user_id = next((v for k, v in params.items() if "user_id" in k), None)
             status_val = next((v for k, v in params.items() if "status" in k), None)
-            matches = list(self.carts)
+            cart_matches = list(self.carts)
             if cart_id is not None:
-                matches = [c for c in matches if c.id == cart_id]
+                cart_matches = [c for c in cart_matches if c.id == cart_id]
             if user_id is not None:
-                matches = [c for c in matches if c.user_id == user_id]
+                cart_matches = [c for c in cart_matches if c.user_id == user_id]
             if status_val is not None:
-                matches = [c for c in matches if c.status == status_val]
-            return _ScalarsResult(matches)
+                cart_matches = [c for c in cart_matches if c.status == status_val]
+            return _ScalarsResult(cart_matches)
 
         if "FROM dishes" in sql:
             return _ScalarsResult(list(self.dishes.values()))
@@ -265,7 +265,7 @@ def _seed_fixture() -> tuple[User, User, Cart, Cart, _FakeSession]:
 
 
 async def test_group_order_lifecycle_permissions_and_personal_cart_isolation() -> None:
-    alice, bob, alice_cart, bob_cart, session = _seed_fixture()  # type: ignore[assignment]
+    alice, bob, alice_cart, bob_cart, session = _seed_fixture()
     now = datetime.now(tz=UTC)
 
     created = await create_group_order(session, alice, now=now)  # type: ignore[arg-type]
@@ -322,14 +322,14 @@ async def test_group_order_lifecycle_permissions_and_personal_cart_isolation() -
     # Bob cannot modify or delete Alice's contribution.
     with pytest.raises(AppError) as edit_err:
         await add_or_set_group_item(
-            session,
+            session,  # type: ignore[arg-type]
             token,
             bob,
             dish_id="D001",
             qty=1,
             mode="set",
             member_user_id=alice.id,
-            now=now,  # type: ignore[arg-type]
+            now=now,
         )
     assert edit_err.value.status_code == 403
 
@@ -366,7 +366,7 @@ async def test_group_order_lifecycle_permissions_and_personal_cart_isolation() -
 
 
 async def test_group_order_empty_cart_and_expiry() -> None:
-    alice, bob, alice_cart, _bob_cart, session = _seed_fixture()  # type: ignore[assignment]
+    alice, bob, alice_cart, _bob_cart, session = _seed_fixture()
     alice_cart.items = []
     with pytest.raises(AppError) as empty_err:
         await create_group_order(session, alice)  # type: ignore[arg-type]

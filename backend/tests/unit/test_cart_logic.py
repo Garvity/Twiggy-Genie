@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 
@@ -88,14 +89,14 @@ def _make_user(
 
 
 class _StubScalars:
-    def __init__(self, items: list[object]) -> None:
+    def __init__(self, items: Sequence[object]) -> None:
         self._items = items
 
     def first(self) -> object | None:
         return self._items[0] if self._items else None
 
     def all(self) -> list[object]:
-        return self._items
+        return list(self._items)
 
 
 class _StubSession:

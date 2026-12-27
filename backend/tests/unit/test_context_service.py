@@ -34,7 +34,7 @@ def _make_cfg(**overrides: Any) -> Settings:
         "WEATHER_CACHE_TTL_SECONDS": 900,
     }
     base.update(overrides)
-    return Settings(**base)  # type: ignore[call-arg]
+    return Settings(**base)
 
 
 def _make_user(**overrides: Any) -> User:
