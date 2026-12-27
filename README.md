@@ -18,7 +18,6 @@
 - [Security & Safety Limits](#security--safety-limits)
 - [Repository Structure](#repository-structure)
 - [Documentation Links](#documentation-links)
-- [Known Issues & Future Work](#known-issues--future-work)
 
 ---
 
@@ -342,10 +341,4 @@ Twiggy-Genie/
 - [backend/README.md](backend/README.md) — backend quickstart & Docker build
 - [data/DATASET_README.md](data/DATASET_README.md) — dataset schema & constraints
 
-## Known Issues & Future Work
 
-- **Eval #05 dataset gap:** Pune has 0 biryani restaurants/dishes in `data/dishes.json`; `MAX_SEARCH_CALLS_PER_TURN=4` prevents looping while returning 0 violations.
-- **Partial OpenRouter cost metadata:** 6/25 intents (23 OpenRouter calls) in `7dd84acc` lacked pricing metadata and are reported honestly as `N/A` (never `$0.00`).
-- **Frontend production build in sandboxed/offline environments:** `npm run build` hits `connect EPERM` on Turbopack loopback in this environment.
-- **Repository visibility:** `Garvity/Twiggy-Genie` is currently **private** (brief requires a public repo).
-- **Unused runtime helper:** `backend/app/core/cloudinary.py` is currently not imported by any runtime route or test (`scripts/upload_images_cloudinary.py` imports `cloudinary` directly).
