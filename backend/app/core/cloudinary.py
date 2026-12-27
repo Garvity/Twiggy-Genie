@@ -1,14 +1,13 @@
 
+from io import BytesIO
+
 import cloudinary
-import cloudinary.uploader
 import cloudinary.api
+import cloudinary.uploader
+from fastapi import HTTPException, UploadFile
+from starlette.concurrency import run_in_threadpool
 
 from app.core.config import settings
-
-from io import BytesIO
-from typing import Optional
-from fastapi import UploadFile, HTTPException
-from starlette.concurrency import run_in_threadpool
 
 # Cloudinary automatically reads CLOUDINARY environment variables
 cloudinary.config(
@@ -31,7 +30,7 @@ ALLOWED_CONTENT_TYPES = {
 async def upload_image(
     file: UploadFile,
     folder: str,
-    public_id: Optional[str] = None,
+    public_id: str | None = None,
 ):
     """
     Upload an image to Cloudinary.
