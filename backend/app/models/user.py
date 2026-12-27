@@ -1,7 +1,7 @@
 """Users and their safety profile (diet, allergens, budget, address)."""
 import uuid
 
-from sqlalchemy import CheckConstraint, Float, Integer, String, Text, text
+from sqlalchemy import Boolean, CheckConstraint, Float, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -33,6 +33,7 @@ class User(TimestampMixin, Base):
     default_budget_paise: Mapped[int] = mapped_column(
         Integer, default=50000, server_default=text("50000")
     )
+    is_eval: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
 
     __table_args__ = (
         CheckConstraint(in_list("diet", Diet), name="diet_valid"),

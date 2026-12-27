@@ -36,6 +36,7 @@ jobs:
       PUBLIC_BASE_URL: http://localhost:8000
       WEB_ORIGIN: http://localhost:3000
       ENFORCE_OPEN_HOURS: "false"
+      EVAL_ENABLED: "true"
 
     steps:
       - uses: actions/checkout@v4

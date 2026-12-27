@@ -17,6 +17,7 @@ from app.api.routes import (
     profile,
     restaurants,
 )
+from app.api.routes import eval as eval_route
 from app.core.config import settings
 from app.core.db import dispose_db, engine
 from app.core.errors import register_exception_handlers
@@ -71,6 +72,7 @@ def create_app() -> FastAPI:
 
     application.include_router(health.router)
     application.include_router(auth.router)
+    application.include_router(eval_route.router)
     application.include_router(profile.router)
     application.include_router(restaurants.router)
     application.include_router(menu.router)
