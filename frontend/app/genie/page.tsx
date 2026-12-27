@@ -36,10 +36,7 @@ import {
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
-import {
-  ChatDishCards,
-  extractDishesFromToolResult,
-} from "@/components/genie/chat-dish-cards";
+import { ChatDishCards } from "@/components/genie/chat-dish-cards";
 import { FeedbackModal } from "@/components/genie/feedback-modal";
 import { LiveOrderTracker } from "@/components/genie/live-order-tracker";
 import { OrderPreviewModal } from "@/components/orders/order-preview-modal";
@@ -53,6 +50,11 @@ import { ProfileRequiredBanner } from "@/components/ui/profile-required-banner";
 import { ReplaceCartModal } from "@/components/ui/replace-cart-modal";
 import { RequireAuth } from "@/components/ui/require-auth";
 import { api } from "@/lib/api";
+import {
+  buildTurnDishPlans,
+  ensureSuggestMoreChip,
+  isSuggestionOrSearchQuery,
+} from "@/lib/chat-dishes";
 import { DIET_LABEL, formatAllergenName, QUICK_PROMPTS } from "@/lib/constants";
 import { isApiError } from "@/lib/errors";
 import { formatPaise, formatRupees } from "@/lib/money";
@@ -312,6 +314,7 @@ function GenieContent() {
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const deletedThreadIdsRef = useRef<Set<string>>(new Set());
+  const suggestionTurnRef = useRef<Record<string, number>>({});
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const autoPlayRef = useRef(false);
@@ -426,6 +429,11 @@ function GenieContent() {
     return -1;
   }, [activeEntries]);
 
+  const turnDishPlans = useMemo(
+    () => buildTurnDishPlans(activeEntries, streaming),
+    [activeEntries, streaming],
+  );
+
   const activeSuggestions = useMemo(() => {
     if (!activeThreadId || streaming) return [];
     return suggestionsByThread[activeThreadId] ?? [];
@@ -512,6 +520,8 @@ function GenieContent() {
       approvalEntryId?: string;
     }) => {
       const displayThreadId = payload.uiThreadId ?? payload.threadId;
+      const suggestionTurn = (suggestionTurnRef.current[displayThreadId] ?? 0) + 1;
+      suggestionTurnRef.current[displayThreadId] = suggestionTurn;
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -522,6 +532,7 @@ function GenieContent() {
       let doneStatus = "completed";
       let turnErrorMessage = "";
       let turnHadClearCart = false;
+      let turnHadSearchTool = false;
       let turnAssistantText = "";
       let deferredMismatch: {
         dishId: string;
@@ -677,6 +688,9 @@ function GenieContent() {
             turnHadClearCart = true;
             void queryClient.invalidateQueries({ queryKey: ["cart"] });
             void queryClient.invalidateQueries({ queryKey: ["group-order-active"] });
+          }
+          if ((name === "search_restaurants" || name === "get_menu") && !toolErr) {
+            turnHadSearchTool = true;
           }
         } else if (ev.event === "preview") {
           const data = parsed as unknown as ChatPreviewEventData;
@@ -839,6 +853,8 @@ function GenieContent() {
             recentMessages.push({ role: "user", content: payload.message });
           }
           recentMessages.push({ role: "assistant", content: turnAssistantText });
+          const includeSuggestMore =
+            turnHadSearchTool || isSuggestionOrSearchQuery(payload.message);
           void api
             .getChatSuggestions({
               messages: recentMessages,
@@ -846,16 +862,37 @@ function GenieContent() {
               restaurant_name: hasCartItems ? latestCart?.restaurant_name : null,
             })
             .then((res) => {
-              if (deletedThreadIdsRef.current.has(displayThreadId)) return;
-              if (Array.isArray(res.suggestions) && res.suggestions.length > 0) {
+              if (
+                deletedThreadIdsRef.current.has(displayThreadId) ||
+                suggestionTurnRef.current[displayThreadId] !== suggestionTurn
+              ) {
+                return;
+              }
+              const rawSuggestions = Array.isArray(res.suggestions) ? res.suggestions : [];
+              const nextSuggestions = ensureSuggestMoreChip(
+                rawSuggestions,
+                includeSuggestMore,
+                4,
+              );
+              if (nextSuggestions.length > 0) {
                 setSuggestionsByThread((prev) => ({
                   ...prev,
-                  [displayThreadId]: res.suggestions.slice(0, 4),
+                  [displayThreadId]: nextSuggestions,
                 }));
               }
             })
             .catch(() => {
-              // Silent fallback: chat reply itself already succeeded cleanly.
+              if (
+                deletedThreadIdsRef.current.has(displayThreadId) ||
+                suggestionTurnRef.current[displayThreadId] !== suggestionTurn ||
+                !includeSuggestMore
+              ) {
+                return;
+              }
+              setSuggestionsByThread((prev) => ({
+                ...prev,
+                [displayThreadId]: ensureSuggestMoreChip([], true, 4),
+              }));
             });
         }
       } catch (err) {
@@ -1926,37 +1963,44 @@ function GenieContent() {
                 }
 
                 if (entry.kind === "tool") {
-                  const dishes =
-                    entry.result !== undefined && !entry.isError
-                      ? extractDishesFromToolResult(entry.name, entry.result)
-                      : [];
+                  const turnDishPlan = turnDishPlans.get(entryIndex);
                   return (
                     <div key={entry.id} className="space-y-2.5">
                       <ToolTraceRow entry={entry} />
-                      {dishes.length > 0 && (
-                        <ChatDishCards
-                          dishes={dishes}
-                          threadId={activeThreadId}
-                          cartOriginThreadId={activeCartOriginThreadId}
-                          threadHasCartRestaurant={threadHasCartRestaurant}
-                          onCartOriginChange={recordCartOrigin}
-                          onExplainDifferentRestaurant={(dish, currentRestaurant) => {
-                            updateThreadEntries(activeThreadId, (entries) => [
-                              ...entries,
-                              {
-                                id: `asst-mismatch-${Date.now()}`,
-                                kind: "assistant",
-                                text:
-                                  `Only items from one restaurant can be ordered at a time. ` +
-                                  `Your cart currently has items from **${currentRestaurant}**. ` +
-                                  `Would you like to replace your existing cart with **${dish.name}**` +
-                                  `${dish.restaurant_name ? ` from **${dish.restaurant_name}**` : ""}?`,
-                                at: new Date().toISOString(),
-                              },
-                            ]);
-                          }}
-                        />
-                      )}
+                      {turnDishPlan &&
+                        (turnDishPlan.awaitingReply ? (
+                          <div className="pl-0 sm:pl-10">
+                            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-low border border-outline-variant text-[12px] text-on-surface-variant">
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-primary shrink-0" />
+                              Found {turnDishPlan.totalCount} matching{" "}
+                              {turnDishPlan.totalCount === 1 ? "dish" : "dishes"} — matching
+                              cards to Genie&apos;s reply…
+                            </div>
+                          </div>
+                        ) : (
+                          <ChatDishCards
+                            dishes={turnDishPlan.featured}
+                            threadId={activeThreadId}
+                            cartOriginThreadId={activeCartOriginThreadId}
+                            threadHasCartRestaurant={threadHasCartRestaurant}
+                            onCartOriginChange={recordCartOrigin}
+                            onExplainDifferentRestaurant={(dish, currentRestaurant) => {
+                              updateThreadEntries(activeThreadId, (entries) => [
+                                ...entries,
+                                {
+                                  id: `asst-mismatch-${Date.now()}`,
+                                  kind: "assistant",
+                                  text:
+                                    `Only items from one restaurant can be ordered at a time. ` +
+                                    `Your cart currently has items from **${currentRestaurant}**. ` +
+                                    `Would you like to replace your existing cart with **${dish.name}**` +
+                                    `${dish.restaurant_name ? ` from **${dish.restaurant_name}**` : ""}?`,
+                                  at: new Date().toISOString(),
+                                },
+                              ]);
+                            }}
+                          />
+                        ))}
                     </div>
                   );
                 }

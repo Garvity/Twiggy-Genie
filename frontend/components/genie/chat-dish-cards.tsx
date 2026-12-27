@@ -10,6 +10,12 @@ import { GuardrailAlert } from "@/components/ui/guardrail-alert";
 import { ReplaceCartModal } from "@/components/ui/replace-cart-modal";
 import { DietDot, SafetyChip, SpiceMeter } from "@/components/ui/safety-badges";
 import { api } from "@/lib/api";
+import {
+  CHAT_DISH_IMAGE_LIMIT,
+  deduplicateDishesById,
+  extractAllDishesFromToolResult,
+  sanitizeDishImageUrl,
+} from "@/lib/chat-dishes";
 import { isApiError } from "@/lib/errors";
 import { formatRupees } from "@/lib/money";
 import type { ChatDishCardItem, DietLiteral, DishLookupItem } from "@/lib/types";
@@ -52,82 +58,7 @@ export function extractDishesFromToolResult(
   toolName: string,
   result: unknown,
 ): ChatDishCardItem[] {
-  if (!result || typeof result !== "object") return [];
-  const obj = result as Record<string, unknown>;
-  if ("error" in obj) return [];
-
-  const collected: ChatDishCardItem[] = [];
-
-  if (toolName === "search_restaurants" && Array.isArray(obj.results)) {
-    for (const item of obj.results) {
-      if (!item || typeof item !== "object") continue;
-      const entry = item as Record<string, unknown>;
-      const rest =
-        entry.restaurant && typeof entry.restaurant === "object"
-          ? (entry.restaurant as Record<string, unknown>)
-          : {};
-      const restaurantName =
-        typeof rest.name === "string" ? rest.name : undefined;
-      const restaurantRating =
-        typeof rest.rating === "number" ? rest.rating : null;
-      const rawDishes = Array.isArray(entry.matching_dishes)
-        ? entry.matching_dishes
-        : [];
-      for (const d of rawDishes) {
-        const parsed = parseDish(d, restaurantName, restaurantRating);
-        if (parsed) collected.push(parsed);
-      }
-    }
-  } else if (toolName === "get_menu" && Array.isArray(obj.dishes)) {
-    const rest =
-      obj.restaurant && typeof obj.restaurant === "object"
-        ? (obj.restaurant as Record<string, unknown>)
-        : {};
-    const restaurantName =
-      typeof rest.name === "string" ? rest.name : undefined;
-    const restaurantRating =
-      typeof rest.rating === "number" ? rest.rating : null;
-    for (const d of obj.dishes) {
-      const parsed = parseDish(d, restaurantName, restaurantRating);
-      if (parsed) collected.push(parsed);
-    }
-  }
-
-  return collected.slice(0, 6);
-}
-
-function parseDish(
-  raw: unknown,
-  restaurantName?: string,
-  restaurantRating?: number | null,
-): ChatDishCardItem | null {
-  if (!raw || typeof raw !== "object") return null;
-  const d = raw as Record<string, unknown>;
-  if (typeof d.id !== "string" || typeof d.name !== "string") return null;
-  const priceInr =
-    typeof d.price_inr === "number"
-      ? d.price_inr
-      : typeof d.price_paise === "number"
-        ? d.price_paise / 100
-        : 0;
-  return {
-    id: d.id,
-    restaurant_id: typeof d.restaurant_id === "string" ? d.restaurant_id : "",
-    restaurant_name: restaurantName,
-    restaurant_rating: restaurantRating ?? null,
-    name: d.name,
-    diet_class: typeof d.diet_class === "string" ? d.diet_class : "veg",
-    jain_friendly: Boolean(d.jain_friendly),
-    spice_level: typeof d.spice_level === "number" ? d.spice_level : 0,
-    allergens: Array.isArray(d.allergens)
-      ? d.allergens.filter((a): a is string => typeof a === "string")
-      : [],
-    price_inr: priceInr,
-    prep_minutes: typeof d.prep_minutes === "number" ? d.prep_minutes : 20,
-    rating: typeof d.rating === "number" ? d.rating : 0,
-    available: d.available !== false,
-    image_url: typeof d.image_url === "string" ? d.image_url : null,
-  };
+  return extractAllDishesFromToolResult(toolName, result).slice(0, CHAT_DISH_IMAGE_LIMIT);
 }
 
 export function ChatDishCards({
@@ -159,13 +90,18 @@ export function ChatDishCards({
     };
   }, []);
 
+  const uniqueFeatured = useMemo(
+    () => deduplicateDishesById(dishes).slice(0, CHAT_DISH_IMAGE_LIMIT),
+    [dishes],
+  );
+
   // Hydrate missing dish images/ratings from backend (restores old saved chat history after login).
   const idsNeedingHydration = useMemo(
     () =>
-      dishes
-        .filter((d) => !d.image_url || typeof d.restaurant_rating !== "number")
+      uniqueFeatured
+        .filter((d) => !sanitizeDishImageUrl(d.image_url) || typeof d.restaurant_rating !== "number")
         .map((d) => d.id),
-    [dishes],
+    [uniqueFeatured],
   );
 
   const hydrationQuery = useQuery({
@@ -185,12 +121,13 @@ export function ChatDishCards({
 
   const enrichedDishes = useMemo(
     () =>
-      dishes.map((dish) => {
-        const meta = hydratedById.get(dish.id.toUpperCase());
-        if (!meta) return dish;
+      uniqueFeatured.map((dish) => {
+        const meta = hydratedById.get(dish.id.trim().toUpperCase());
+        const existingUrl = sanitizeDishImageUrl(dish.image_url);
+        if (!meta) return { ...dish, image_url: existingUrl };
         return {
           ...dish,
-          image_url: dish.image_url || meta.image_url,
+          image_url: existingUrl || sanitizeDishImageUrl(meta.image_url),
           restaurant_id: dish.restaurant_id || meta.restaurant_id,
           restaurant_name: dish.restaurant_name || meta.restaurant_name,
           restaurant_rating:
@@ -201,14 +138,14 @@ export function ChatDishCards({
           available: meta.available,
         };
       }),
-    [dishes, hydratedById],
+    [uniqueFeatured, hydratedById],
   );
 
   if (enrichedDishes.length === 0) return null;
 
   const qtyByDish = new Map<string, number>();
   for (const line of cart?.items ?? []) {
-    qtyByDish.set(line.dish_id, line.qty);
+    qtyByDish.set(line.dish_id.trim().toUpperCase(), line.qty);
   }
 
   const busy = addToCart.isPending || removeFromCart.isPending || globalCartMutating > 0;
@@ -332,7 +269,7 @@ export function ChatDishCards({
 
       <div className="grid sm:grid-cols-2 gap-2.5">
         {enrichedDishes.map((dish) => {
-          const qty = qtyByDish.get(dish.id) ?? 0;
+          const qty = qtyByDish.get(dish.id.trim().toUpperCase()) ?? 0;
           return (
             <div
               key={dish.id}
