@@ -25,7 +25,7 @@ const dmMono = DM_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Twiggy — Order dinner by just saying it.",
+  title: "Twiggy — Order Food by just saying it.",
   description:
     "Safe conversational food ordering across India with Genie, your AI assistant, and code-enforced diet & allergen guardrails over MCP.",
 };
