@@ -1,2 +1,55 @@
+# Local assistant directories
 .ccode/
 .freebuff/
+
+# Secrets & local credentials
+.env
+.env.*
+!.env.example
+**/serviceAccountKey.json
+.logfire/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Tooling, browser automation & test artifacts
+.playwright-mcp/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Local databases, logs, uploads, temp files
+*.db
+*.sqlite
+*.sqlite3
+*.log
+logs/
+uploads/
+temp/
+tmp/
+*.tmp
+*.bak
+*.orig
+
+# Python & Node artifacts
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+node_modules/
+.next/
+out/
+dist/
+build/
+coverage/
+*.tsbuildinfo
