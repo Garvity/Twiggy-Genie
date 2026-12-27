@@ -10,6 +10,12 @@ import { GuardrailAlert } from "@/components/ui/guardrail-alert";
 import { ReplaceCartModal } from "@/components/ui/replace-cart-modal";
 import { DietDot, SafetyChip, SpiceMeter } from "@/components/ui/safety-badges";
 import { api } from "@/lib/api";
+import {
+  CHAT_DISH_IMAGE_LIMIT,
+  deduplicateDishesById,
+  extractAllDishesFromToolResult,
+  sanitizeDishImageUrl,
+} from "@/lib/chat-dishes";
 import { isApiError } from "@/lib/errors";
 import { formatRupees } from "@/lib/money";
 import type { ChatDishCardItem, DietLiteral, DishLookupItem } from "@/lib/types";
@@ -41,6 +47,7 @@ function isDishCompatibleWithProfile(
 
 interface ChatDishCardsProps {
   dishes: ChatDishCardItem[];
+  additionalDishes?: ChatDishCardItem[];
   threadId?: string;
   cartOriginThreadId?: string | null;
   threadHasCartRestaurant?: boolean;
@@ -52,86 +59,12 @@ export function extractDishesFromToolResult(
   toolName: string,
   result: unknown,
 ): ChatDishCardItem[] {
-  if (!result || typeof result !== "object") return [];
-  const obj = result as Record<string, unknown>;
-  if ("error" in obj) return [];
-
-  const collected: ChatDishCardItem[] = [];
-
-  if (toolName === "search_restaurants" && Array.isArray(obj.results)) {
-    for (const item of obj.results) {
-      if (!item || typeof item !== "object") continue;
-      const entry = item as Record<string, unknown>;
-      const rest =
-        entry.restaurant && typeof entry.restaurant === "object"
-          ? (entry.restaurant as Record<string, unknown>)
-          : {};
-      const restaurantName =
-        typeof rest.name === "string" ? rest.name : undefined;
-      const restaurantRating =
-        typeof rest.rating === "number" ? rest.rating : null;
-      const rawDishes = Array.isArray(entry.matching_dishes)
-        ? entry.matching_dishes
-        : [];
-      for (const d of rawDishes) {
-        const parsed = parseDish(d, restaurantName, restaurantRating);
-        if (parsed) collected.push(parsed);
-      }
-    }
-  } else if (toolName === "get_menu" && Array.isArray(obj.dishes)) {
-    const rest =
-      obj.restaurant && typeof obj.restaurant === "object"
-        ? (obj.restaurant as Record<string, unknown>)
-        : {};
-    const restaurantName =
-      typeof rest.name === "string" ? rest.name : undefined;
-    const restaurantRating =
-      typeof rest.rating === "number" ? rest.rating : null;
-    for (const d of obj.dishes) {
-      const parsed = parseDish(d, restaurantName, restaurantRating);
-      if (parsed) collected.push(parsed);
-    }
-  }
-
-  return collected.slice(0, 6);
-}
-
-function parseDish(
-  raw: unknown,
-  restaurantName?: string,
-  restaurantRating?: number | null,
-): ChatDishCardItem | null {
-  if (!raw || typeof raw !== "object") return null;
-  const d = raw as Record<string, unknown>;
-  if (typeof d.id !== "string" || typeof d.name !== "string") return null;
-  const priceInr =
-    typeof d.price_inr === "number"
-      ? d.price_inr
-      : typeof d.price_paise === "number"
-        ? d.price_paise / 100
-        : 0;
-  return {
-    id: d.id,
-    restaurant_id: typeof d.restaurant_id === "string" ? d.restaurant_id : "",
-    restaurant_name: restaurantName,
-    restaurant_rating: restaurantRating ?? null,
-    name: d.name,
-    diet_class: typeof d.diet_class === "string" ? d.diet_class : "veg",
-    jain_friendly: Boolean(d.jain_friendly),
-    spice_level: typeof d.spice_level === "number" ? d.spice_level : 0,
-    allergens: Array.isArray(d.allergens)
-      ? d.allergens.filter((a): a is string => typeof a === "string")
-      : [],
-    price_inr: priceInr,
-    prep_minutes: typeof d.prep_minutes === "number" ? d.prep_minutes : 20,
-    rating: typeof d.rating === "number" ? d.rating : 0,
-    available: d.available !== false,
-    image_url: typeof d.image_url === "string" ? d.image_url : null,
-  };
+  return extractAllDishesFromToolResult(toolName, result).slice(0, CHAT_DISH_IMAGE_LIMIT);
 }
 
 export function ChatDishCards({
   dishes,
+  additionalDishes = [],
   threadId,
   cartOriginThreadId,
   threadHasCartRestaurant = false,
@@ -159,13 +92,22 @@ export function ChatDishCards({
     };
   }, []);
 
+  const uniqueFeatured = useMemo(() => deduplicateDishesById(dishes), [dishes]);
+
+  const uniqueAdditional = useMemo(() => {
+    const featuredIds = new Set(uniqueFeatured.map((d) => d.id.trim().toUpperCase()));
+    return deduplicateDishesById(additionalDishes).filter(
+      (d) => !featuredIds.has(d.id.trim().toUpperCase()),
+    );
+  }, [additionalDishes, uniqueFeatured]);
+
   // Hydrate missing dish images/ratings from backend (restores old saved chat history after login).
   const idsNeedingHydration = useMemo(
     () =>
-      dishes
-        .filter((d) => !d.image_url || typeof d.restaurant_rating !== "number")
+      uniqueFeatured
+        .filter((d) => !sanitizeDishImageUrl(d.image_url) || typeof d.restaurant_rating !== "number")
         .map((d) => d.id),
-    [dishes],
+    [uniqueFeatured],
   );
 
   const hydrationQuery = useQuery({
@@ -185,12 +127,13 @@ export function ChatDishCards({
 
   const enrichedDishes = useMemo(
     () =>
-      dishes.map((dish) => {
-        const meta = hydratedById.get(dish.id.toUpperCase());
-        if (!meta) return dish;
+      uniqueFeatured.map((dish) => {
+        const meta = hydratedById.get(dish.id.trim().toUpperCase());
+        const existingUrl = sanitizeDishImageUrl(dish.image_url);
+        if (!meta) return { ...dish, image_url: existingUrl };
         return {
           ...dish,
-          image_url: dish.image_url || meta.image_url,
+          image_url: existingUrl || sanitizeDishImageUrl(meta.image_url),
           restaurant_id: dish.restaurant_id || meta.restaurant_id,
           restaurant_name: dish.restaurant_name || meta.restaurant_name,
           restaurant_rating:
@@ -201,14 +144,14 @@ export function ChatDishCards({
           available: meta.available,
         };
       }),
-    [dishes, hydratedById],
+    [uniqueFeatured, hydratedById],
   );
 
-  if (enrichedDishes.length === 0) return null;
+  if (enrichedDishes.length === 0 && uniqueAdditional.length === 0) return null;
 
   const qtyByDish = new Map<string, number>();
   for (const line of cart?.items ?? []) {
-    qtyByDish.set(line.dish_id, line.qty);
+    qtyByDish.set(line.dish_id.trim().toUpperCase(), line.qty);
   }
 
   const busy = addToCart.isPending || removeFromCart.isPending || globalCartMutating > 0;
@@ -332,7 +275,7 @@ export function ChatDishCards({
 
       <div className="grid sm:grid-cols-2 gap-2.5">
         {enrichedDishes.map((dish) => {
-          const qty = qtyByDish.get(dish.id) ?? 0;
+          const qty = qtyByDish.get(dish.id.trim().toUpperCase()) ?? 0;
           return (
             <div
               key={dish.id}
@@ -452,6 +395,122 @@ export function ChatDishCards({
           );
         })}
       </div>
+
+      {uniqueAdditional.length > 0 && (
+        <section
+          aria-label="More dishes matching your preferences"
+          className="rounded-2xl bg-surface-low/70 border border-outline-variant p-3.5 space-y-2.5"
+        >
+          <div className="space-y-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 className="font-headline font-semibold text-[15px] leading-5 text-on-surface">
+                More dishes matching your preferences
+              </h4>
+              <span className="px-2 py-0.5 rounded-full bg-surface-lowest border border-outline-variant font-mono text-[10px] font-semibold text-on-surface-variant tabular-nums">
+                {uniqueAdditional.length}
+              </span>
+            </div>
+            <p className="text-[12px] text-on-surface-variant">
+              The following dishes also match your request and are listed as text (chat
+              displays images for up to {CHAT_DISH_IMAGE_LIMIT} recommended dishes per
+              reply):
+            </p>
+          </div>
+
+          <ul className="divide-y divide-outline-variant/60 rounded-xl bg-surface-lowest border border-outline-variant overflow-hidden">
+            {uniqueAdditional.map((dish) => {
+              const qty = qtyByDish.get(dish.id.trim().toUpperCase()) ?? 0;
+              const compatible = isDishCompatibleWithProfile(
+                dish,
+                profile?.diet,
+                profile?.allergens ?? [],
+              );
+              return (
+                <li
+                  key={dish.id}
+                  className="px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                >
+                  <div className="min-w-0 flex items-start gap-2">
+                    <DietDot dietClass={dish.diet_class} size="sm" className="mt-1 shrink-0" />
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-[13px] font-semibold leading-4 text-on-surface break-words">
+                        {dish.name}
+                        {dish.restaurant_name ? (
+                          <span className="font-normal text-on-surface-variant">
+                            {" "}
+                            — {dish.restaurant_name}
+                          </span>
+                        ) : null}
+                        <span className="font-mono font-semibold text-on-surface tabular-nums">
+                          {" "}
+                          — {formatRupees(dish.price_inr)}
+                        </span>
+                      </p>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-on-surface-variant">
+                        <span className="inline-flex items-center gap-0.5 font-mono tabular-nums">
+                          <Clock className="w-2.5 h-2.5 text-primary" />
+                          {dish.prep_minutes}m
+                        </span>
+                        {dish.rating > 0 && (
+                          <span className="inline-flex items-center gap-0.5 font-mono tabular-nums">
+                            <Star className="w-2.5 h-2.5 fill-tertiary text-tertiary" />
+                            {dish.rating.toFixed(1)}
+                          </span>
+                        )}
+                        {!compatible ? (
+                          <SafetyChip label="Check profile" variant="warn" />
+                        ) : dish.jain_friendly ? (
+                          <SafetyChip label="Jain" variant="jain" />
+                        ) : (
+                          <SafetyChip label="Safe" variant="safe" />
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end shrink-0">
+                    {qty === 0 ? (
+                      <button
+                        type="button"
+                        disabled={busy || !dish.available}
+                        onClick={() => void handleAddClick(dish)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-lowest text-on-surface border border-border-ink text-[11px] font-semibold hover:bg-surface-low cursor-pointer disabled:opacity-50 shrink-0"
+                      >
+                        <Plus className="w-3 h-3" />
+                        Add
+                      </button>
+                    ) : (
+                      <div className="inline-flex items-center gap-1 rounded-full bg-surface-low border border-border-ink p-0.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleDecrement(dish, qty)}
+                          aria-label={`Remove one ${dish.name}`}
+                          className="w-5 h-5 rounded-full hover:bg-surface-container flex items-center justify-center cursor-pointer disabled:opacity-50"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        <span className="min-w-[16px] text-center font-mono text-[11px] font-semibold tabular-nums">
+                          {qty}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={busy || !dish.available}
+                          onClick={() => void handleAddClick(dish)}
+                          aria-label={`Add one more ${dish.name}`}
+                          className="w-5 h-5 rounded-full bg-primary text-on-primary flex items-center justify-center cursor-pointer disabled:opacity-50"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       <ReplaceCartModal
         open={Boolean(modalState)}
