@@ -2,7 +2,7 @@
 
 > **Transparency & Epistemic Note**
 >
-> This log documents the **AI-assisted development journey** behind **Twiggy Genie** across its 157 commits on `development` (from `2fbc706` through `de08e8d`). It combines **verified repository evidence** with **narrative reconstruction** of how the author of the repo and AI coding agents collaborated through design, code generation, review, debugging, and hardening.
+> This log documents the **AI-assisted development journey** behind **Twiggy Genie** across its 160+ commits on `development` (from `2fbc706` through `de08e8d`). It combines **verified repository evidence** with **narrative reconstruction** of how the author of the repo and AI coding agents collaborated through design, code generation, review, debugging, and hardening.
 >
 > Throughout this document:
 > - **`[Verified Fact]`** marks details grounded directly in actual Git commits, source code, tests, CI runs, or recorded evaluation reports.
