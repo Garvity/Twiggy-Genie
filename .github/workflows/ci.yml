@@ -1,4 +1,4 @@
-name: CI & Deploy
+name: CI
 
 on:
   push:
@@ -38,6 +38,7 @@ jobs:
       WEB_ORIGIN: http://localhost:3000
       ENFORCE_OPEN_HOURS: "false"
       EVAL_ENABLED: "true"
+      LOGFIRE_ENABLED: "false"
 
     steps:
       - uses: actions/checkout@v4
@@ -52,7 +53,7 @@ jobs:
       - name: Lint and type check
         run: |
           uv run ruff check app scripts evals tests
-          uv run mypy app scripts evals tests
+          uv run mypy --explicit-package-bases app scripts evals tests
 
       - name: Audit dataset
         run: uv run python -m scripts.audit_data
@@ -69,21 +70,38 @@ jobs:
 
       - name: Run adversarial /mcp suite
         run: |
-          uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 &
+          set -euo pipefail
+          SERVER_LOG=$(mktemp)
+          uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 >"$SERVER_LOG" 2>&1 &
           SERVER_PID=$!
-          for i in $(seq 1 30); do
+          cleanup() {
+            kill "$SERVER_PID" 2>/dev/null || true
+            wait "$SERVER_PID" 2>/dev/null || true
+            rm -f "$SERVER_LOG"
+          }
+          trap cleanup EXIT
+          READY=0
+          for i in $(seq 1 40); do
+            if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+              echo "Backend server exited early:" >&2
+              cat "$SERVER_LOG" >&2
+              exit 1
+            fi
             if curl -sf http://127.0.0.1:8000/healthz > /dev/null; then
+              READY=1
               break
             fi
             sleep 0.5
           done
+          if [ "$READY" -ne 1 ]; then
+            echo "Backend server failed readiness check within 20s:" >&2
+            cat "$SERVER_LOG" >&2
+            exit 1
+          fi
           uv run python -m evals.adversarial_test --base-url http://127.0.0.1:8000
-          STATUS=$?
-          kill $SERVER_PID || true
-          exit $STATUS
 
   backend-docker:
-    name: Backend Docker Build (Render)
+    name: Backend Docker Build
     runs-on: ubuntu-latest
 
     steps:
@@ -93,7 +111,7 @@ jobs:
         run: docker build -f backend/Dockerfile -t twiggy-genie-api:ci .
 
   frontend:
-    name: Frontend Lint, Types & Build (Vercel)
+    name: Frontend Lint, Types, Tests & Build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -113,7 +131,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -127,26 +145,7 @@ jobs:
         run: npx tsc --noEmit
 
       - name: Run unit tests
-        run: node --test lib/password.test.mjs
+        run: node --test lib/*.test.mjs
 
       - name: Build Next.js production bundle
         run: npm run build
-
-  deploy-hooks:
-    name: Trigger Optional Deploy Hooks (main)
-    runs-on: ubuntu-latest
-    needs: [backend, backend-docker, frontend]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-
-    env:
-      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
-      VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
-
-    steps:
-      - name: Trigger Render deploy hook (if configured)
-        if: env.RENDER_DEPLOY_HOOK_URL != ''
-        run: curl -fsSL -X POST "$RENDER_DEPLOY_HOOK_URL" > /dev/null
-
-      - name: Trigger Vercel deploy hook (if configured)
-        if: env.VERCEL_DEPLOY_HOOK_URL != ''
-        run: curl -fsSL -X POST "$VERCEL_DEPLOY_HOOK_URL" > /dev/null
