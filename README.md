@@ -301,6 +301,7 @@ Runner: [backend/evals/run_evals.py](backend/evals/run_evals.py) + [backend/eval
 ## Deployment
 
 - **Backend:** [render.yaml](render.yaml) + [backend/Dockerfile](backend/Dockerfile) run `alembic upgrade head && python -m scripts.seed && python -m scripts.setup_agent_db && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers`.
+- **Keep-alive cron job:** A cron job configured via `cron-job.org` pings the backend `/healthz` endpoint every 5 minutes to keep the service active.
 - **CI:** [.github/workflows/ci.yml](.github/workflows/ci.yml) runs lint, types, dataset audit, migrations, double-seed idempotency, `setup_agent_db`, pytest, and live `evals.adversarial_test`.
 - **Frontend:** Next.js 16 deployed separately with `NEXT_PUBLIC_BACKEND_URL` and `NEXT_PUBLIC_FIREBASE_*` only (no backend secrets).
 
