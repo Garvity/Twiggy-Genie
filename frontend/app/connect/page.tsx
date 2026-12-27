@@ -248,31 +248,58 @@ export default function ConnectPage() {
                       <p className="text-[15px] font-semibold truncate">{profile.name}</p>
                       <p className="text-on-surface-variant truncate">{profile.email || "None"}</p>
                     </div>
-                    <div className="pt-2 border-t border-outline-variant/60 flex flex-wrap gap-1.5">
-                      <span className="px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container border border-secondary/50 font-semibold">
-                        {DIET_LABEL[profile.diet]}
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-surface-lowest border border-outline-variant font-mono">
-                        {profile.city || "No city"}
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-surface-lowest border border-outline-variant font-mono">
-                        {formatPaise(profile.default_budget_paise)}
-                      </span>
-                    </div>
-                    <p className="text-on-surface-variant">
-                      Address:{" "}
-                      <span className="text-on-surface font-medium">
-                        {profile.address || "None"}
-                      </span>
-                    </p>
-                    {profile.allergens.length > 0 && (
-                      <p className="text-on-surface-variant">
-                        Blocked allergens:{" "}
-                        <span className="text-error font-semibold">
-                          {profile.allergens.map(formatAllergenName).join(", ")}
-                        </span>
-                      </p>
-                    )}
+                    <dl className="pt-2.5 border-t border-outline-variant/60 space-y-2.5">
+                      <div className="grid grid-cols-3 gap-2">
+                        <div className="space-y-1">
+                          <dt className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+                            Diet
+                          </dt>
+                          <dd>
+                            <span className="inline-block px-2.5 py-0.5 rounded-full bg-secondary-container text-on-secondary-container border border-secondary/50 font-semibold">
+                              {DIET_LABEL[profile.diet]}
+                            </span>
+                          </dd>
+                        </div>
+                        <div className="space-y-1">
+                          <dt className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+                            City
+                          </dt>
+                          <dd>
+                            <span className="inline-block px-2.5 py-0.5 rounded-full bg-surface-lowest border border-outline-variant font-mono">
+                              {profile.city || "No city"}
+                            </span>
+                          </dd>
+                        </div>
+                        <div className="space-y-1">
+                          <dt className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+                            Budget
+                          </dt>
+                          <dd>
+                            <span className="inline-block px-2.5 py-0.5 rounded-full bg-surface-lowest border border-outline-variant font-mono">
+                              {formatPaise(profile.default_budget_paise)}
+                            </span>
+                          </dd>
+                        </div>
+                      </div>
+                      <div className="space-y-0.5">
+                        <dt className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+                          Address
+                        </dt>
+                        <dd className="text-on-surface font-medium leading-5">
+                          {profile.address || "None"}
+                        </dd>
+                      </div>
+                      {profile.allergens.length > 0 && (
+                        <div className="space-y-0.5">
+                          <dt className="text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+                            Blocked allergens
+                          </dt>
+                          <dd className="text-error font-semibold">
+                            {profile.allergens.map(formatAllergenName).join(", ")}
+                          </dd>
+                        </div>
+                      )}
+                    </dl>
                   </div>
 
                   {profileIncomplete && (
