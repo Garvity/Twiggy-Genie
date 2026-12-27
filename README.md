@@ -39,7 +39,7 @@
 | MCP | Official `mcp` Python SDK (`MCPServer`, tested `2.4.0`, Streamable HTTP, stateless) |
 | Agent & LLM | LangGraph `1.3.6` (`AsyncPostgresSaver`), LiteLLM Router (`gemini -> openrouter -> groq`), Mem0 `2.2.1` + Jina AI (`jina-embeddings-v3`) |
 | Frontend | Next.js `16.5.3` (Turbopack), React `19.3.1`, Tailwind CSS `4.3.3`, TypeScript `5`, TanStack Query v5, Firebase `13.5.1` |
-| Infra & Services | Firebase Auth, Upstash Redis (optional), Cloudinary (images), WeatherAPI.com (optional), Pydantic Logfire (metadata-only OTel) |
+| Infra & Services | Firebase Auth, Upstash Redis (caching), Cloudinary (images), WeatherAPI.com (weather context), Pydantic Logfire (metadata-only OTel) |
 
 For the full verified breakdown (direct vs transitive dependencies, dev vs prod, active vs optional/unimported packages, and removed technologies), see [docs/TECH_STACK.md](docs/TECH_STACK.md).
 
@@ -57,7 +57,7 @@ flowchart LR
     API --> Services["Service Layer + Pure Guardrails"]
     MCP --> Services
     Services --> DB[("PostgreSQL + pgvector (25 RLS tables)")]
-    Services --> Redis[("Upstash Redis (optional)")]
+    Services --> Redis[("Upstash Redis")]
 ```
 
 For full diagrams (auth separation, ER schema, confirmation flow, LLM failover, simulator, memory, voice, group orders, observability), see [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -232,6 +232,44 @@ cp .env.example .env      # fill NEXT_PUBLIC_BACKEND_URL & NEXT_PUBLIC_FIREBASE_
 npm install
 npm run dev
 ```
+
+### Environment Variables
+
+Templates live in [backend/.env.example](backend/.env.example) and [frontend/.env.example](frontend/.env.example). Never commit real `.env` files or put backend secrets in `frontend/.env`.
+
+#### Backend (`backend/.env`)
+
+| Category | Variable(s) | Purpose |
+|---|---|---|
+| **Database** | `DATABASE_URL` | Required. Async PostgreSQL URL (`postgresql+asyncpg://...`; Supabase pooler `:6543` in prod or local Docker `:5433`). |
+| **Database (migrations/agent)** | `DATABASE_URL_DIRECT` | Direct/session PostgreSQL URL for Alembic, LangGraph `AsyncPostgresSaver`, and Mem0 (falls back to `DATABASE_URL` if unset). |
+| **Security & Auth** | `JWT_SECRET` | Required. HS256 signing secret (`openssl rand -hex 32`). |
+| **Firebase Admin** | `FIREBASE_CREDENTIALS_PATH` or `FIREBASE_SERVICE_ACCOUNT_JSON` | Needed for live Firebase login (`POST /api/auth/firebase`); use a file path locally or inline JSON on Render. |
+| **App & CORS** | `PUBLIC_BASE_URL`, `WEB_ORIGIN`, `APP_ENV`, `DEFAULT_TZ` | Backend URL (`http://localhost:8000`), comma-separated frontend CORS origins (`http://localhost:3000`), env name, timezone (`Asia/Kolkata`). |
+| **MCP & Eval** | `MCP_URL`, `EVAL_ENABLED`, `MCP_TOKEN_TTL_SECONDS`, `MCP_RATE_LIMIT`, `MCP_TOKEN_RATE_LIMIT`, `EVAL_RATE_LIMIT` | MCP override (defaults to `<PUBLIC_BASE_URL>/mcp`), eval token toggle, TTLs, and rate limits. |
+| **LLM Providers** | `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY` | Configure at least one key for Genie chat (default failover order `LLM_PROVIDER_ORDER=gemini,openrouter,groq`). |
+| **LLM Models** | `GEMINI_MODEL`, `OPENROUTER_MODEL`, `GROQ_MODEL`, `LLM_TIMEOUT_SECONDS`, `LLM_TRANSIENT_RETRIES`, `LLM_COOLDOWN_SECONDS` | Model IDs (`gemini/gemini-3.5-flash-lite`, `openrouter/google/gemini-3.5-flash-lite`, `groq/qwen/qwen3.8-27b`) and retry/cooldown bounds. |
+| **Memory (Mem0 + pgvector)** | `JINA_EMBEDDINGS_API_KEY`, `JINA_EMBED_MODEL`, `MEM0_COLLECTION_NAME`, `MEM0_EMBEDDING_DIMS` | Jina AI embeddings (`jina-embeddings-v3`, `1024` dims) for long-term Mem0 preference memory. |
+| **Voice STT/TTS** | `VOICE_STT_PROVIDER_ORDER`, `VOICE_STT_GROQ_MODEL`, `VOICE_TTS_PROVIDER` | Reuses `GROQ_API_KEY` / `GEMINI_API_KEY` (`whisper-large-v3-turbo`, browser TTS default; zero audio storage). |
+| **Caching (Upstash Redis)** | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `REDIS_CACHE_TTL_SECONDS` | Caches city catalogs, menus, dish metadata, weather snapshots, and cart-origin thread IDs. |
+| **Images (Cloudinary)** | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Hosts restaurant and dish imagery. |
+| **Weather Context** | `WEATHER_API_KEY`, `WEATHER_API_BASE_URL`, `WEATHER_CACHE_TTL_SECONDS` | Backend-only WeatherAPI.com key for live weather-aware suggestions (`GET /api/chat/context`). |
+| **Observability (Logfire)** | `LOGFIRE_ENABLED`, `LOGFIRE_SEND_TO_LOGFIRE`, `LOGFIRE_TOKEN`, `LOGFIRE_CAPTURE_CONTENT` | Metadata-only OpenTelemetry tracing (`LOGFIRE_CAPTURE_CONTENT=false` by default). |
+| **Ordering & Simulator** | `HIGH_VALUE_PAISE`, `MAX_QTY_PER_LINE`, `MAX_QTY_PER_CART`, `CONFIRM_TTL_SECONDS`, `CART_STALE_HOURS`, `SIM_SPEED`, `TRAVEL_BASE_MIN`, `TRAVEL_MIN_PER_KM`, `GROUP_ORDER_TTL_MINUTES` | Server-controlled limits and ETA-synced simulation tuning (all have safe defaults). |
+
+#### Frontend (`frontend/.env`)
+
+| Variable | Purpose |
+|---|---|
+| `NEXT_PUBLIC_BACKEND_URL` | Required. FastAPI backend base URL (e.g., `http://localhost:8000` locally or Render URL in prod). |
+| `NEXT_PUBLIC_FIREBASE_API_KEY` | Required for auth UI. Firebase Web SDK API key. |
+| `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN` | Required for auth UI. Firebase auth domain (`<project>.firebaseapp.com`). |
+| `NEXT_PUBLIC_FIREBASE_PROJECT_ID` | Required for auth UI. Firebase project ID. |
+| `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET` | Required for auth UI. Firebase storage bucket. |
+| `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | Required for auth UI. Firebase messaging sender ID. |
+| `NEXT_PUBLIC_FIREBASE_APP_ID` | Required for auth UI. Firebase Web app ID. |
+| `NEXT_PUBLIC_VOICE_TTS_MODE` | Voice output mode: `browser` (default) or `server`. |
+| `NEXT_PUBLIC_LOGFIRE_BASE_URL`, `NEXT_PUBLIC_LOGFIRE_TOKEN` | Browser RUM config (restricted Frontend Application token only). |
 
 ## Checks, Tests & Eval
 
