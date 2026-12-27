@@ -367,7 +367,7 @@ def _instrument_libraries(logfire_mod: Any, *, cfg: Settings) -> None:
         logger.warning("Failed to instrument httpx: %s", type(exc).__name__)
 
     try:
-        # Target psycopg v3 explicitly (psycopg2-binary is also installed for legacy tooling).
+        # Target psycopg v3 explicitly (used by LangGraph PostgresSaver & Mem0 history).
         logfire_mod.instrument_psycopg("psycopg", enable_commenter=False)
     except Exception as exc:
         logger.warning("Failed to instrument psycopg: %s", type(exc).__name__)
