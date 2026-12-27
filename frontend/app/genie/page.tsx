@@ -58,6 +58,7 @@ import { isApiError } from "@/lib/errors";
 import { formatPaise, formatRupees } from "@/lib/money";
 import { formatRecordingTime } from "@/lib/speech";
 import { streamSse } from "@/lib/sse";
+import { formatThreadDateTime, groupThreadsByDate } from "@/lib/thread-groups";
 import type { CartOut, ChatPreviewEventData, McpPreviewPayload } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -415,6 +416,8 @@ function GenieContent() {
   const activeEntries = useMemo(() => {
     return threads.find((t) => t.id === activeThreadId)?.entries ?? [];
   }, [threads, activeThreadId]);
+
+  const groupedThreads = useMemo(() => groupThreadsByDate(threads), [threads]);
 
   const latestAssistantIndex = useMemo(() => {
     for (let i = activeEntries.length - 1; i >= 0; i--) {
@@ -1426,112 +1429,116 @@ function GenieContent() {
             </button>
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-1.5">
+          <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-3">
             {threads.length === 0 ? (
               <p className="text-[12px] text-on-surface-variant px-2 py-4 text-center">
                 Your conversations are saved here per user.
               </p>
             ) : (
-              threads.map((thread) => {
-                const active = thread.id === activeThreadId;
-                const isEditing = editingThreadId === thread.id;
-                return (
-                  <div
-                    key={thread.id}
-                    className={cn(
-                      "group rounded-xl border px-3 py-2 flex items-start justify-between gap-1.5 transition-colors",
-                      active
-                        ? "bg-surface-lowest border-border-ink paper-card-sm"
-                        : "border-transparent hover:bg-surface-container",
-                    )}
-                  >
-                    {isEditing ? (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          handleCommitRename();
-                        }}
-                        className="flex-1 flex items-center gap-1 min-w-0"
+              groupedThreads.map((group) => (
+                <section key={group.label} className="space-y-1">
+                  <h3 className="px-2 pt-1 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+                    {group.label}
+                  </h3>
+                  {group.threads.map((thread) => {
+                    const active = thread.id === activeThreadId;
+                    const isEditing = editingThreadId === thread.id;
+                    return (
+                      <div
+                        key={thread.id}
+                        className={cn(
+                          "group rounded-xl border px-3 py-2 flex items-start justify-between gap-1.5 transition-colors",
+                          active
+                            ? "bg-surface-lowest border-border-ink paper-card-sm"
+                            : "border-transparent hover:bg-surface-container",
+                        )}
                       >
-                        <input
-                          type="text"
-                          value={editingTitle}
-                          onChange={(e) => setEditingTitle(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Escape") {
-                              handleCancelRename();
-                            }
-                          }}
-                          autoFocus
-                          maxLength={60}
-                          aria-label="Rename conversation"
-                          className="flex-1 min-w-0 px-2 py-0.5 rounded bg-surface-low border border-border-ink text-[12px] font-semibold focus:outline-none"
-                        />
-                        <button
-                          type="submit"
-                          aria-label="Apply conversation name"
-                          title="Apply"
-                          className="p-1 text-secondary hover:opacity-80 cursor-pointer shrink-0"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleCancelRename}
-                          aria-label="Cancel renaming conversation"
-                          title="Cancel"
-                          className="p-1 text-on-surface-variant hover:text-error cursor-pointer shrink-0"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </form>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectThread(thread.id)}
-                          className="flex-1 text-left min-w-0 cursor-pointer"
-                        >
-                          <p className="text-[13px] font-semibold truncate">{thread.title}</p>
-                          <p className="text-[10px] font-mono text-on-surface-variant mt-0.5">
-                            {new Date(thread.updatedAt).toLocaleTimeString([], {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </p>
-                        </button>
-                        <div
-                          className={cn(
-                            "flex items-center gap-0.5 shrink-0 transition-opacity",
-                            active
-                              ? "opacity-100"
-                              : "opacity-0 group-hover:opacity-100 focus-within:opacity-100",
-                          )}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleStartRename(thread)}
-                            aria-label={`Rename thread ${thread.title}`}
-                            title="Rename chat"
-                            className="p-1 text-on-surface-variant hover:text-primary cursor-pointer"
+                        {isEditing ? (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              handleCommitRename();
+                            }}
+                            className="flex-1 flex items-center gap-1 min-w-0"
                           >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteThread(thread.id)}
-                            aria-label={`Delete thread ${thread.title}`}
-                            title="Delete chat"
-                            className="p-1 text-on-surface-variant hover:text-error cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                );
-              })
+                            <input
+                              type="text"
+                              value={editingTitle}
+                              onChange={(e) => setEditingTitle(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Escape") {
+                                  handleCancelRename();
+                                }
+                              }}
+                              autoFocus
+                              maxLength={60}
+                              aria-label="Rename conversation"
+                              className="flex-1 min-w-0 px-2 py-0.5 rounded bg-surface-low border border-border-ink text-[12px] font-semibold focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              aria-label="Apply conversation name"
+                              title="Apply"
+                              className="p-1 text-secondary hover:opacity-80 cursor-pointer shrink-0"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleCancelRename}
+                              aria-label="Cancel renaming conversation"
+                              title="Cancel"
+                              className="p-1 text-on-surface-variant hover:text-error cursor-pointer shrink-0"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </form>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleSelectThread(thread.id)}
+                              className="flex-1 text-left min-w-0 cursor-pointer"
+                            >
+                              <p className="text-[13px] font-semibold truncate">{thread.title}</p>
+                              <p className="text-[10px] font-mono text-on-surface-variant mt-0.5 leading-snug">
+                                {formatThreadDateTime(thread.updatedAt)}
+                              </p>
+                            </button>
+                            <div
+                              className={cn(
+                                "flex items-center gap-0.5 shrink-0 transition-opacity",
+                                active
+                                  ? "opacity-100"
+                                  : "opacity-0 group-hover:opacity-100 focus-within:opacity-100",
+                              )}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => handleStartRename(thread)}
+                                aria-label={`Rename thread ${thread.title}`}
+                                title="Rename chat"
+                                className="p-1 text-on-surface-variant hover:text-primary cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteThread(thread.id)}
+                                aria-label={`Delete thread ${thread.title}`}
+                                title="Delete chat"
+                                className="p-1 text-on-surface-variant hover:text-error cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                </section>
+              ))
             )}
           </div>
 
@@ -2316,103 +2323,107 @@ function GenieContent() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-1.5">
+            <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-3">
               {threads.length === 0 ? (
                 <p className="text-[12px] text-on-surface-variant px-2 py-4 text-center">
                   Your conversations are saved here per user.
                 </p>
               ) : (
-                threads.map((thread) => {
-                  const active = thread.id === activeThreadId;
-                  const isEditing = editingThreadId === thread.id;
-                  return (
-                    <div
-                      key={thread.id}
-                      className={cn(
-                        "rounded-xl border px-3 py-2 flex items-start justify-between gap-1.5",
-                        active
-                          ? "bg-surface-lowest border-border-ink paper-card-sm"
-                          : "border-transparent hover:bg-surface-container",
-                      )}
-                    >
-                      {isEditing ? (
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            handleCommitRename();
-                          }}
-                          className="flex-1 flex items-center gap-1 min-w-0"
+                groupedThreads.map((group) => (
+                  <section key={group.label} className="space-y-1">
+                    <h3 className="px-2 pt-1 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-on-surface-variant">
+                      {group.label}
+                    </h3>
+                    {group.threads.map((thread) => {
+                      const active = thread.id === activeThreadId;
+                      const isEditing = editingThreadId === thread.id;
+                      return (
+                        <div
+                          key={thread.id}
+                          className={cn(
+                            "rounded-xl border px-3 py-2 flex items-start justify-between gap-1.5",
+                            active
+                              ? "bg-surface-lowest border-border-ink paper-card-sm"
+                              : "border-transparent hover:bg-surface-container",
+                          )}
                         >
-                          <input
-                            type="text"
-                            value={editingTitle}
-                            onChange={(e) => setEditingTitle(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Escape") {
-                                handleCancelRename();
-                              }
-                            }}
-                            autoFocus
-                            maxLength={60}
-                            aria-label="Rename conversation"
-                            className="flex-1 min-w-0 px-2 py-0.5 rounded bg-surface-low border border-border-ink text-[12px] font-semibold focus:outline-none"
-                          />
-                          <button
-                            type="submit"
-                            aria-label="Apply conversation name"
-                            title="Apply"
-                            className="p-1 text-secondary hover:opacity-80 cursor-pointer shrink-0"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleCancelRename}
-                            aria-label="Cancel renaming conversation"
-                            title="Cancel"
-                            className="p-1 text-on-surface-variant hover:text-error cursor-pointer shrink-0"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </form>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleSelectThread(thread.id)}
-                            className="flex-1 text-left min-w-0 cursor-pointer"
-                          >
-                            <p className="text-[13px] font-semibold truncate">{thread.title}</p>
-                            <p className="text-[10px] font-mono text-on-surface-variant mt-0.5">
-                              {new Date(thread.updatedAt).toLocaleTimeString([], {
-                                hour: "2-digit",
-                                minute: "2-digit",
-                              })}
-                            </p>
-                          </button>
-                          <div className="flex items-center gap-0.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleStartRename(thread)}
-                              aria-label={`Rename thread ${thread.title}`}
-                              className="p-1 text-on-surface-variant hover:text-primary cursor-pointer"
+                          {isEditing ? (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                handleCommitRename();
+                              }}
+                              className="flex-1 flex items-center gap-1 min-w-0"
                             >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteThread(thread.id)}
-                              aria-label={`Delete thread ${thread.title}`}
-                              className="p-1 text-on-surface-variant hover:text-error cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  );
-                })
+                              <input
+                                type="text"
+                                value={editingTitle}
+                                onChange={(e) => setEditingTitle(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Escape") {
+                                    handleCancelRename();
+                                  }
+                                }}
+                                autoFocus
+                                maxLength={60}
+                                aria-label="Rename conversation"
+                                className="flex-1 min-w-0 px-2 py-0.5 rounded bg-surface-low border border-border-ink text-[12px] font-semibold focus:outline-none"
+                              />
+                              <button
+                                type="submit"
+                                aria-label="Apply conversation name"
+                                title="Apply"
+                                className="p-1 text-secondary hover:opacity-80 cursor-pointer shrink-0"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleCancelRename}
+                                aria-label="Cancel renaming conversation"
+                                title="Cancel"
+                                className="p-1 text-on-surface-variant hover:text-error cursor-pointer shrink-0"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </form>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleSelectThread(thread.id)}
+                                className="flex-1 text-left min-w-0 cursor-pointer"
+                              >
+                                <p className="text-[13px] font-semibold truncate">{thread.title}</p>
+                                <p className="text-[10px] font-mono text-on-surface-variant mt-0.5 leading-snug">
+                                  {formatThreadDateTime(thread.updatedAt)}
+                                </p>
+                              </button>
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleStartRename(thread)}
+                                  aria-label={`Rename thread ${thread.title}`}
+                                  className="p-1 text-on-surface-variant hover:text-primary cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteThread(thread.id)}
+                                  aria-label={`Delete thread ${thread.title}`}
+                                  className="p-1 text-on-surface-variant hover:text-error cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </section>
+                ))
               )}
             </div>
             {safetySummaryCard}

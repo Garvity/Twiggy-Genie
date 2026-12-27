@@ -1,4 +1,4 @@
-"""Lazy deterministic order lifecycle simulator (no background workers required)."""
+"""Lazy deterministic order lifecycle simulator synced to each order's ETA."""
 
 from __future__ import annotations
 
@@ -11,13 +11,17 @@ from sqlalchemy.orm.attributes import set_committed_value
 from app.core.config import settings
 from app.models import ORDER_FLOW, Order, OrderEvent, OrderStatus
 
-# Cumulative seconds after placed_at for each forward stage at SIM_SPEED=1.
-STAGE_OFFSETS_SECONDS: tuple[tuple[OrderStatus, float], ...] = (
+# Fallback duration (minutes) used only when a caller omits eta_minutes or passes <= 0.
+DEFAULT_ETA_MINUTES = 10
+
+# Progress fractions of the order's calculated ETA for each forward lifecycle stage.
+# Preserves the exact original cadence ratios (0 / 30 / 90 / 300 / 600s out of 600s).
+STAGE_PROGRESS_FRACTIONS: tuple[tuple[OrderStatus, float], ...] = (
     (OrderStatus.PLACED, 0.0),
-    (OrderStatus.ACCEPTED, 30.0),
-    (OrderStatus.PREPARING, 90.0),
-    (OrderStatus.OUT_FOR_DELIVERY, 300.0),
-    (OrderStatus.DELIVERED, 600.0),
+    (OrderStatus.ACCEPTED, 0.05),
+    (OrderStatus.PREPARING, 0.15),
+    (OrderStatus.OUT_FOR_DELIVERY, 0.50),
+    (OrderStatus.DELIVERED, 1.0),
 )
 
 CANCELLABLE_STATUSES: frozenset[OrderStatus] = frozenset(
@@ -35,20 +39,36 @@ def _ensure_utc(dt: datetime) -> datetime:
     return dt.astimezone(UTC)
 
 
+def resolve_eta_minutes(eta_minutes: int | None) -> int:
+    """Return a valid positive ETA duration in minutes, falling back to DEFAULT_ETA_MINUTES."""
+    if eta_minutes is None or eta_minutes <= 0:
+        return DEFAULT_ETA_MINUTES
+    return eta_minutes
+
+
+def stage_offsets_seconds(eta_minutes: int | None = None) -> tuple[tuple[OrderStatus, float], ...]:
+    """Compute cumulative stage offsets in seconds (at SIM_SPEED=1) for an order's ETA."""
+    total_seconds = resolve_eta_minutes(eta_minutes) * 60.0
+    return tuple(
+        (status, total_seconds * fraction) for status, fraction in STAGE_PROGRESS_FRACTIONS
+    )
+
+
 def reached_transitions(
     placed_at: datetime,
     now: datetime,
     *,
+    eta_minutes: int | None = None,
     sim_speed: float = 1.0,
 ) -> list[tuple[OrderStatus, datetime]]:
-    """Return all forward (status, timestamp) transitions reached by `now`."""
+    """Return all forward (status, timestamp) transitions reached by `now` for the order ETA."""
     speed = max(sim_speed, 0.01)
     start = _ensure_utc(placed_at)
     current = _ensure_utc(now)
     elapsed = max(0.0, (current - start).total_seconds())
 
     reached: list[tuple[OrderStatus, datetime]] = []
-    for status, base_offset in STAGE_OFFSETS_SECONDS:
+    for status, base_offset in stage_offsets_seconds(eta_minutes):
         scaled_offset = base_offset / speed
         if elapsed >= scaled_offset:
             reached.append((status, start + timedelta(seconds=scaled_offset)))
@@ -59,10 +79,16 @@ def expected_status(
     placed_at: datetime,
     now: datetime,
     *,
+    eta_minutes: int | None = None,
     sim_speed: float = 1.0,
 ) -> OrderStatus:
     """Return the simulated OrderStatus at `now` for an order placed at `placed_at`."""
-    transitions = reached_transitions(placed_at, now, sim_speed=sim_speed)
+    transitions = reached_transitions(
+        placed_at,
+        now,
+        eta_minutes=eta_minutes,
+        sim_speed=sim_speed,
+    )
     return transitions[-1][0] if transitions else OrderStatus.PLACED
 
 
@@ -102,7 +128,12 @@ async def advance_orders_batch(
     for order in orders:
         if order.status in TERMINAL_STATUSES:
             continue
-        transitions = reached_transitions(order.placed_at, current_time, sim_speed=speed)
+        transitions = reached_transitions(
+            order.placed_at,
+            current_time,
+            eta_minutes=order.eta_minutes,
+            sim_speed=speed,
+        )
         if not transitions:
             continue
         target_status = transitions[-1][0]

@@ -97,6 +97,9 @@ async def stream_order_events(
                 last_status = current.status
                 payload = json.dumps(current.model_dump(mode="json"))
                 yield f"event: status\ndata: {payload}\n\n"
+            else:
+                # SSE comment heartbeat keeps reverse proxies from closing idle streams.
+                yield ": keepalive\n\n"
             if current.status in TERMINAL_STATUSES:
                 break
             if tick < max_ticks - 1:
