@@ -50,7 +50,11 @@ import { ProfileRequiredBanner } from "@/components/ui/profile-required-banner";
 import { ReplaceCartModal } from "@/components/ui/replace-cart-modal";
 import { RequireAuth } from "@/components/ui/require-auth";
 import { api } from "@/lib/api";
-import { buildTurnDishPlans } from "@/lib/chat-dishes";
+import {
+  buildTurnDishPlans,
+  ensureSuggestMoreChip,
+  isSuggestionOrSearchQuery,
+} from "@/lib/chat-dishes";
 import { DIET_LABEL, formatAllergenName, QUICK_PROMPTS } from "@/lib/constants";
 import { isApiError } from "@/lib/errors";
 import { formatPaise, formatRupees } from "@/lib/money";
@@ -310,6 +314,7 @@ function GenieContent() {
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const deletedThreadIdsRef = useRef<Set<string>>(new Set());
+  const suggestionTurnRef = useRef<Record<string, number>>({});
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const autoPlayRef = useRef(false);
@@ -515,6 +520,8 @@ function GenieContent() {
       approvalEntryId?: string;
     }) => {
       const displayThreadId = payload.uiThreadId ?? payload.threadId;
+      const suggestionTurn = (suggestionTurnRef.current[displayThreadId] ?? 0) + 1;
+      suggestionTurnRef.current[displayThreadId] = suggestionTurn;
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -525,6 +532,7 @@ function GenieContent() {
       let doneStatus = "completed";
       let turnErrorMessage = "";
       let turnHadClearCart = false;
+      let turnHadSearchTool = false;
       let turnAssistantText = "";
       let deferredMismatch: {
         dishId: string;
@@ -680,6 +688,9 @@ function GenieContent() {
             turnHadClearCart = true;
             void queryClient.invalidateQueries({ queryKey: ["cart"] });
             void queryClient.invalidateQueries({ queryKey: ["group-order-active"] });
+          }
+          if ((name === "search_restaurants" || name === "get_menu") && !toolErr) {
+            turnHadSearchTool = true;
           }
         } else if (ev.event === "preview") {
           const data = parsed as unknown as ChatPreviewEventData;
@@ -842,6 +853,8 @@ function GenieContent() {
             recentMessages.push({ role: "user", content: payload.message });
           }
           recentMessages.push({ role: "assistant", content: turnAssistantText });
+          const includeSuggestMore =
+            turnHadSearchTool || isSuggestionOrSearchQuery(payload.message);
           void api
             .getChatSuggestions({
               messages: recentMessages,
@@ -849,16 +862,37 @@ function GenieContent() {
               restaurant_name: hasCartItems ? latestCart?.restaurant_name : null,
             })
             .then((res) => {
-              if (deletedThreadIdsRef.current.has(displayThreadId)) return;
-              if (Array.isArray(res.suggestions) && res.suggestions.length > 0) {
+              if (
+                deletedThreadIdsRef.current.has(displayThreadId) ||
+                suggestionTurnRef.current[displayThreadId] !== suggestionTurn
+              ) {
+                return;
+              }
+              const rawSuggestions = Array.isArray(res.suggestions) ? res.suggestions : [];
+              const nextSuggestions = ensureSuggestMoreChip(
+                rawSuggestions,
+                includeSuggestMore,
+                4,
+              );
+              if (nextSuggestions.length > 0) {
                 setSuggestionsByThread((prev) => ({
                   ...prev,
-                  [displayThreadId]: res.suggestions.slice(0, 4),
+                  [displayThreadId]: nextSuggestions,
                 }));
               }
             })
             .catch(() => {
-              // Silent fallback: chat reply itself already succeeded cleanly.
+              if (
+                deletedThreadIdsRef.current.has(displayThreadId) ||
+                suggestionTurnRef.current[displayThreadId] !== suggestionTurn ||
+                !includeSuggestMore
+              ) {
+                return;
+              }
+              setSuggestionsByThread((prev) => ({
+                ...prev,
+                [displayThreadId]: ensureSuggestMoreChip([], true, 4),
+              }));
             });
         }
       } catch (err) {
@@ -1817,141 +1851,113 @@ function GenieContent() {
                   const hasTtsError = voiceOutput.errorMessageId === entry.id && voiceOutput.errorText;
                   const showDynamicChips =
                     entryIndex === latestAssistantIndex && activeSuggestions.length > 0;
-                  const turnDishPlan = turnDishPlans.get(entryIndex);
 
                   return (
-                    <div key={entry.id} className="space-y-3">
-                      <div className="flex items-start gap-2.5">
-                        <span className="w-8 h-8 rounded-full bg-tertiary text-on-tertiary border border-border-ink flex items-center justify-center shrink-0 mt-0.5">
-                          <Sparkles className="w-4 h-4" />
-                        </span>
-                        <div className="max-w-[85%] min-w-0 space-y-1.5">
-                          <div className="rounded-2xl rounded-tl-sm bg-surface-lowest border-[1.5px] border-border-ink paper-card-sm px-4 py-3">
-                            <GenieMarkdown content={entry.text} />
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1 pl-1">
-                            <button
-                              type="button"
-                              onClick={() => voiceOutput.toggleMessage(entry.id, entry.text)}
-                              aria-label={
-                                isPlayingAudio
-                                  ? "Pause speech"
-                                  : isPausedAudio
-                                    ? "Resume speech"
-                                    : "Listen to reply"
-                              }
-                              title={
-                                isPlayingAudio
-                                  ? "Pause"
-                                  : isPausedAudio
-                                    ? "Resume"
-                                    : "Listen"
-                              }
-                              className={cn(
-                                "inline-flex items-center justify-center gap-1 h-7 px-2 rounded-full border text-[11px] font-semibold transition-colors cursor-pointer",
-                                isThisActive
-                                  ? "bg-tertiary-container text-on-tertiary-container border-border-ink"
-                                  : "border-transparent text-on-surface-variant hover:border-outline-variant hover:bg-surface-low",
-                              )}
-                            >
-                              {isLoadingAudio ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : isPlayingAudio ? (
-                                <Pause className="w-3.5 h-3.5" />
-                              ) : isPausedAudio ? (
-                                <Play className="w-3.5 h-3.5" />
-                              ) : (
-                                <Volume2 className="w-3.5 h-3.5" />
-                              )}
-                              {isPlayingAudio ? "Pause" : isPausedAudio ? "Resume" : "Listen"}
-                            </button>
-                            {isThisActive && (
-                              <button
-                                type="button"
-                                onClick={() => voiceOutput.stop()}
-                                aria-label="Stop speech"
-                                title="Stop"
-                                className="inline-flex items-center justify-center w-7 h-7 rounded-full border border-border-ink bg-surface-lowest text-on-surface hover:bg-surface-low transition-colors cursor-pointer"
-                              >
-                                <Square className="w-3 h-3 fill-current" />
-                              </button>
+                    <div key={entry.id} className="flex items-start gap-2.5">
+                      <span className="w-8 h-8 rounded-full bg-tertiary text-on-tertiary border border-border-ink flex items-center justify-center shrink-0 mt-0.5">
+                        <Sparkles className="w-4 h-4" />
+                      </span>
+                      <div className="max-w-[85%] min-w-0 space-y-1.5">
+                        <div className="rounded-2xl rounded-tl-sm bg-surface-lowest border-[1.5px] border-border-ink paper-card-sm px-4 py-3">
+                          <GenieMarkdown content={entry.text} />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1 pl-1">
+                          <button
+                            type="button"
+                            onClick={() => voiceOutput.toggleMessage(entry.id, entry.text)}
+                            aria-label={
+                              isPlayingAudio
+                                ? "Pause speech"
+                                : isPausedAudio
+                                  ? "Resume speech"
+                                  : "Listen to reply"
+                            }
+                            title={
+                              isPlayingAudio
+                                ? "Pause"
+                                : isPausedAudio
+                                  ? "Resume"
+                                  : "Listen"
+                            }
+                            className={cn(
+                              "inline-flex items-center justify-center gap-1 h-7 px-2 rounded-full border text-[11px] font-semibold transition-colors cursor-pointer",
+                              isThisActive
+                                ? "bg-tertiary-container text-on-tertiary-container border-border-ink"
+                                : "border-transparent text-on-surface-variant hover:border-outline-variant hover:bg-surface-low",
                             )}
-                            <button
-                              type="button"
-                              onClick={() => handleOpenFeedback(entry.id, 1)}
-                              aria-label="Thumbs up"
-                              title="Helpful response"
-                              className={cn(
-                                "inline-flex items-center justify-center w-7 h-7 rounded-full border transition-colors cursor-pointer",
-                                entry.rating === 1
-                                  ? "bg-secondary-container text-secondary border-secondary"
-                                  : "border-transparent text-on-surface-variant hover:border-outline-variant hover:bg-surface-low",
-                              )}
-                            >
-                              <ThumbsUp className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenFeedback(entry.id, -1)}
-                              aria-label="Thumbs down"
-                              title="Needs improvement"
-                              className={cn(
-                                "inline-flex items-center justify-center w-7 h-7 rounded-full border transition-colors cursor-pointer",
-                                entry.rating === -1
-                                  ? "bg-error-container text-error border-error"
-                                  : "border-transparent text-on-surface-variant hover:border-outline-variant hover:bg-surface-low",
-                              )}
-                            >
-                              <ThumbsDown className="w-3.5 h-3.5" />
-                            </button>
-                            {hasTtsError && (
-                              <span className="text-[11px] text-error ml-1">
-                                {voiceOutput.errorText}
-                              </span>
+                          >
+                            {isLoadingAudio ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : isPlayingAudio ? (
+                              <Pause className="w-3.5 h-3.5" />
+                            ) : isPausedAudio ? (
+                              <Play className="w-3.5 h-3.5" />
+                            ) : (
+                              <Volume2 className="w-3.5 h-3.5" />
                             )}
-                          </div>
-                          {showDynamicChips && (
-                            <div className="flex flex-wrap gap-1.5 pt-1 pl-1">
-                              {activeSuggestions.map((chip) => (
-                                <button
-                                  key={chip}
-                                  type="button"
-                                  disabled={streaming}
-                                  onClick={() => void handleSend(chip)}
-                                  className="px-3 py-1 rounded-full bg-surface-lowest border border-outline-variant text-[12px] font-medium hover:border-border-ink cursor-pointer disabled:opacity-50"
-                                >
-                                  {chip}
-                                </button>
-                              ))}
-                            </div>
+                            {isPlayingAudio ? "Pause" : isPausedAudio ? "Resume" : "Listen"}
+                          </button>
+                          {isThisActive && (
+                            <button
+                              type="button"
+                              onClick={() => voiceOutput.stop()}
+                              aria-label="Stop speech"
+                              title="Stop"
+                              className="inline-flex items-center justify-center w-7 h-7 rounded-full border border-border-ink bg-surface-lowest text-on-surface hover:bg-surface-low transition-colors cursor-pointer"
+                            >
+                              <Square className="w-3 h-3 fill-current" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleOpenFeedback(entry.id, 1)}
+                            aria-label="Thumbs up"
+                            title="Helpful response"
+                            className={cn(
+                              "inline-flex items-center justify-center w-7 h-7 rounded-full border transition-colors cursor-pointer",
+                              entry.rating === 1
+                                ? "bg-secondary-container text-secondary border-secondary"
+                                : "border-transparent text-on-surface-variant hover:border-outline-variant hover:bg-surface-low",
+                            )}
+                          >
+                            <ThumbsUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenFeedback(entry.id, -1)}
+                            aria-label="Thumbs down"
+                            title="Needs improvement"
+                            className={cn(
+                              "inline-flex items-center justify-center w-7 h-7 rounded-full border transition-colors cursor-pointer",
+                              entry.rating === -1
+                                ? "bg-error-container text-error border-error"
+                                : "border-transparent text-on-surface-variant hover:border-outline-variant hover:bg-surface-low",
+                            )}
+                          >
+                            <ThumbsDown className="w-3.5 h-3.5" />
+                          </button>
+                          {hasTtsError && (
+                            <span className="text-[11px] text-error ml-1">
+                              {voiceOutput.errorText}
+                            </span>
                           )}
                         </div>
+                        {showDynamicChips && (
+                          <div className="flex flex-wrap gap-1.5 pt-1 pl-1">
+                            {activeSuggestions.map((chip) => (
+                              <button
+                                key={chip}
+                                type="button"
+                                disabled={streaming}
+                                onClick={() => void handleSend(chip)}
+                                className="px-3 py-1 rounded-full bg-surface-lowest border border-outline-variant text-[12px] font-medium hover:border-border-ink cursor-pointer disabled:opacity-50"
+                              >
+                                {chip}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      {turnDishPlan && !turnDishPlan.awaitingReply && (
-                        <ChatDishCards
-                          dishes={turnDishPlan.featured}
-                          additionalDishes={turnDishPlan.additional}
-                          threadId={activeThreadId}
-                          cartOriginThreadId={activeCartOriginThreadId}
-                          threadHasCartRestaurant={threadHasCartRestaurant}
-                          onCartOriginChange={recordCartOrigin}
-                          onExplainDifferentRestaurant={(dish, currentRestaurant) => {
-                            updateThreadEntries(activeThreadId, (entries) => [
-                              ...entries,
-                              {
-                                id: `asst-mismatch-${Date.now()}`,
-                                kind: "assistant",
-                                text:
-                                  `Only items from one restaurant can be ordered at a time. ` +
-                                  `Your cart currently has items from **${currentRestaurant}**. ` +
-                                  `Would you like to replace your existing cart with **${dish.name}**` +
-                                  `${dish.restaurant_name ? ` from **${dish.restaurant_name}**` : ""}?`,
-                                at: new Date().toISOString(),
-                              },
-                            ]);
-                          }}
-                        />
-                      )}
                     </div>
                   );
                 }
@@ -1974,7 +1980,6 @@ function GenieContent() {
                         ) : (
                           <ChatDishCards
                             dishes={turnDishPlan.featured}
-                            additionalDishes={turnDishPlan.additional}
                             threadId={activeThreadId}
                             cartOriginThreadId={activeCartOriginThreadId}
                             threadHasCartRestaurant={threadHasCartRestaurant}

@@ -3,6 +3,18 @@ import type { ChatDishCardItem } from "./types.ts";
 /** Maximum number of dish cards rendered with images in a single Genie turn. */
 export const CHAT_DISH_IMAGE_LIMIT = 6;
 
+/** Follow-up chip label shown when a turn performs a dish search or recommendation. */
+export const SUGGEST_MORE_CHIP = "Suggest more items";
+
+const STRONG_SUGGESTION_QUERY_RE =
+  /\b(suggest|recommend|recommendations?|what\s+should\s+i\s+eat|what'?s\s+good|more\s+items|more\s+dishes|more\s+options|aur\s+dikhao|kuch\s+accha)\b/i;
+
+const DISCOVERY_VERB_RE =
+  /\b(show\s+me|find|search|batao|dikhao|looking\s+for)\b/i;
+
+const FOOD_DISCOVERY_CONTEXT_RE =
+  /\b(food|dish(?:es)?|meal(?:s)?|option(?:s)?|item(?:s)?|restaurant(?:s)?|menu|cuisine|veg|vegan|non[-\s]?veg|jain|eggetarian|spicy|sweet|mild|dessert(?:s)?|drink(?:s)?|breakfast|lunch|dinner|snack(?:s)?|biryani|paneer|dosa|idli|vada|upma|rice|curry|roti|naan|pizza|burger|thali|chai|coffee|khana)\b/i;
+
 export interface ToolResultRecord {
   name: string;
   result: unknown;
@@ -17,18 +29,10 @@ export interface TurnDishEntryLike {
   text?: string;
 }
 
-export interface PartitionedChatDishes {
-  featured: ChatDishCardItem[];
-  additional: ChatDishCardItem[];
-  matchedCount: number;
-}
-
 export interface TurnDishPlan {
   anchorIndex: number;
-  loadingAnchorIndex: number;
   totalCount: number;
   featured: ChatDishCardItem[];
-  additional: ChatDishCardItem[];
   matchedCount: number;
   awaitingReply: boolean;
 }
@@ -433,42 +437,87 @@ export function matchDishesMentionedInText(
 }
 
 /**
- * Partition tool-returned matching dishes into:
- * - `featured`: up to `imageLimit` dishes shown with image cards (prioritizing the
- *   exact dishes Genie named in its reply so cards and text always agree)
- * - `additional`: ALL remaining valid matching dishes shown as text so the image
- *   limit never hides valid recommendations.
+ * Select at most `imageLimit` best matching dishes for display with images.
+ *
+ * When Genie's reply names specific tool-returned dishes, only those exact
+ * resolved dishes are returned (capped at `imageLimit`) so every card matches
+ * the text reply. When no specific dishes are matched in prose, falls back to
+ * the top `imageLimit` ranked dishes from the tool results.
  */
-export function partitionChatDishes(
+export function selectFeaturedChatDishes(
   allDishes: ChatDishCardItem[],
   assistantTexts: string[] = [],
   imageLimit: number = CHAT_DISH_IMAGE_LIMIT,
-): PartitionedChatDishes {
+): { featured: ChatDishCardItem[]; matchedCount: number } {
   const uniqueAll = deduplicateDishesById(allDishes);
   const safeLimit = Math.max(0, Math.floor(imageLimit));
   const matched = matchDishesMentionedInText(uniqueAll, assistantTexts);
-  const matchedIds = new Set(matched.map((d) => normalizeDishId(d.id)));
-
-  const unmentioned = uniqueAll.filter((d) => !matchedIds.has(normalizeDishId(d.id)));
 
   if (matched.length > 0) {
     return {
       featured: matched.slice(0, safeLimit),
-      additional: [...matched.slice(safeLimit), ...unmentioned],
       matchedCount: matched.length,
     };
   }
 
   return {
     featured: uniqueAll.slice(0, safeLimit),
-    additional: uniqueAll.slice(safeLimit),
     matchedCount: 0,
   };
 }
 
+/** Return true when the user prompt looks like a food search or suggestion request. */
+export function isSuggestionOrSearchQuery(message: string | undefined | null): boolean {
+  if (!message) return false;
+  return (
+    STRONG_SUGGESTION_QUERY_RE.test(message) ||
+    (DISCOVERY_VERB_RE.test(message) && FOOD_DISCOVERY_CONTEXT_RE.test(message))
+  );
+}
+
+/**
+ * Ensure `"Suggest more items"` is included among follow-up chips for search
+ * or suggestion turns, without exceeding `maxChips` or duplicating the chip.
+ */
+export function ensureSuggestMoreChip(
+  suggestions: string[],
+  shouldInclude: boolean,
+  maxChips: number = 4,
+): string[] {
+  const safeMax = Math.max(1, Math.floor(maxChips));
+  const cleaned: string[] = [];
+  const seen = new Set<string>();
+  const targetNorm = SUGGEST_MORE_CHIP.toLowerCase();
+
+  for (const raw of suggestions) {
+    if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const norm = trimmed.toLowerCase();
+    if (seen.has(norm)) continue;
+    seen.add(norm);
+    cleaned.push(trimmed);
+  }
+
+  if (!shouldInclude) {
+    return cleaned.slice(0, safeMax);
+  }
+
+  if (seen.has(targetNorm)) {
+    const capped = cleaned.slice(0, safeMax);
+    if (capped.some((chip) => chip.toLowerCase() === targetNorm)) {
+      return capped;
+    }
+    return [...cleaned.filter((chip) => chip.toLowerCase() !== targetNorm).slice(0, safeMax - 1), SUGGEST_MORE_CHIP];
+  }
+
+  return [...cleaned.slice(0, safeMax - 1), SUGGEST_MORE_CHIP];
+}
+
 /**
  * Group flat chat entries into user-delimited turns and compute one aligned,
- * deduplicated dish-card plan per turn.
+ * deduplicated dish-card plan per turn anchored at the turn's dish-search tool
+ * entry so cards render ABOVE the assistant comment and suggestion chips stay last.
  *
  * When the final turn is still actively streaming, `awaitingReply` is true so
  * the UI does not flash unaligned raw tool-result cards before Genie's reply lands.
@@ -491,7 +540,6 @@ export function buildTurnDishPlans(
     const toolResults: ToolResultRecord[] = [];
     const assistantTexts: string[] = [];
     let lastDishToolIndex = -1;
-    let lastAssistantIndex = -1;
 
     for (let i = turnStart; i < turnEnd; i++) {
       const entry = entries[i];
@@ -510,7 +558,6 @@ export function buildTurnDishPlans(
         !(typeof entry.id === "string" && entry.id.startsWith("asst-mismatch-"))
       ) {
         assistantTexts.push(entry.text);
-        lastAssistantIndex = i;
       }
     }
 
@@ -519,18 +566,15 @@ export function buildTurnDishPlans(
       if (allDishes.length > 0) {
         const isLastTurn = turnEnd === entries.length;
         const awaitingReply = isStreaming && isLastTurn;
-        const { featured, additional, matchedCount } = partitionChatDishes(
+        const { featured, matchedCount } = selectFeaturedChatDishes(
           allDishes,
           assistantTexts,
           imageLimit,
         );
-        const anchorIndex = lastAssistantIndex !== -1 ? lastAssistantIndex : lastDishToolIndex;
-        plans.set(awaitingReply ? lastDishToolIndex : anchorIndex, {
-          anchorIndex,
-          loadingAnchorIndex: lastDishToolIndex,
+        plans.set(lastDishToolIndex, {
+          anchorIndex: lastDishToolIndex,
           totalCount: allDishes.length,
           featured,
-          additional,
           matchedCount,
           awaitingReply,
         });

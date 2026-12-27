@@ -47,7 +47,6 @@ function isDishCompatibleWithProfile(
 
 interface ChatDishCardsProps {
   dishes: ChatDishCardItem[];
-  additionalDishes?: ChatDishCardItem[];
   threadId?: string;
   cartOriginThreadId?: string | null;
   threadHasCartRestaurant?: boolean;
@@ -64,7 +63,6 @@ export function extractDishesFromToolResult(
 
 export function ChatDishCards({
   dishes,
-  additionalDishes = [],
   threadId,
   cartOriginThreadId,
   threadHasCartRestaurant = false,
@@ -92,14 +90,10 @@ export function ChatDishCards({
     };
   }, []);
 
-  const uniqueFeatured = useMemo(() => deduplicateDishesById(dishes), [dishes]);
-
-  const uniqueAdditional = useMemo(() => {
-    const featuredIds = new Set(uniqueFeatured.map((d) => d.id.trim().toUpperCase()));
-    return deduplicateDishesById(additionalDishes).filter(
-      (d) => !featuredIds.has(d.id.trim().toUpperCase()),
-    );
-  }, [additionalDishes, uniqueFeatured]);
+  const uniqueFeatured = useMemo(
+    () => deduplicateDishesById(dishes).slice(0, CHAT_DISH_IMAGE_LIMIT),
+    [dishes],
+  );
 
   // Hydrate missing dish images/ratings from backend (restores old saved chat history after login).
   const idsNeedingHydration = useMemo(
@@ -147,7 +141,7 @@ export function ChatDishCards({
     [uniqueFeatured, hydratedById],
   );
 
-  if (enrichedDishes.length === 0 && uniqueAdditional.length === 0) return null;
+  if (enrichedDishes.length === 0) return null;
 
   const qtyByDish = new Map<string, number>();
   for (const line of cart?.items ?? []) {
@@ -395,122 +389,6 @@ export function ChatDishCards({
           );
         })}
       </div>
-
-      {uniqueAdditional.length > 0 && (
-        <section
-          aria-label="More dishes matching your preferences"
-          className="rounded-2xl bg-surface-low/70 border border-outline-variant p-3.5 space-y-2.5"
-        >
-          <div className="space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h4 className="font-headline font-semibold text-[15px] leading-5 text-on-surface">
-                More dishes matching your preferences
-              </h4>
-              <span className="px-2 py-0.5 rounded-full bg-surface-lowest border border-outline-variant font-mono text-[10px] font-semibold text-on-surface-variant tabular-nums">
-                {uniqueAdditional.length}
-              </span>
-            </div>
-            <p className="text-[12px] text-on-surface-variant">
-              The following dishes also match your request and are listed as text (chat
-              displays images for up to {CHAT_DISH_IMAGE_LIMIT} recommended dishes per
-              reply):
-            </p>
-          </div>
-
-          <ul className="divide-y divide-outline-variant/60 rounded-xl bg-surface-lowest border border-outline-variant overflow-hidden">
-            {uniqueAdditional.map((dish) => {
-              const qty = qtyByDish.get(dish.id.trim().toUpperCase()) ?? 0;
-              const compatible = isDishCompatibleWithProfile(
-                dish,
-                profile?.diet,
-                profile?.allergens ?? [],
-              );
-              return (
-                <li
-                  key={dish.id}
-                  className="px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-                >
-                  <div className="min-w-0 flex items-start gap-2">
-                    <DietDot dietClass={dish.diet_class} size="sm" className="mt-1 shrink-0" />
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="text-[13px] font-semibold leading-4 text-on-surface break-words">
-                        {dish.name}
-                        {dish.restaurant_name ? (
-                          <span className="font-normal text-on-surface-variant">
-                            {" "}
-                            — {dish.restaurant_name}
-                          </span>
-                        ) : null}
-                        <span className="font-mono font-semibold text-on-surface tabular-nums">
-                          {" "}
-                          — {formatRupees(dish.price_inr)}
-                        </span>
-                      </p>
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-on-surface-variant">
-                        <span className="inline-flex items-center gap-0.5 font-mono tabular-nums">
-                          <Clock className="w-2.5 h-2.5 text-primary" />
-                          {dish.prep_minutes}m
-                        </span>
-                        {dish.rating > 0 && (
-                          <span className="inline-flex items-center gap-0.5 font-mono tabular-nums">
-                            <Star className="w-2.5 h-2.5 fill-tertiary text-tertiary" />
-                            {dish.rating.toFixed(1)}
-                          </span>
-                        )}
-                        {!compatible ? (
-                          <SafetyChip label="Check profile" variant="warn" />
-                        ) : dish.jain_friendly ? (
-                          <SafetyChip label="Jain" variant="jain" />
-                        ) : (
-                          <SafetyChip label="Safe" variant="safe" />
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-end shrink-0">
-                    {qty === 0 ? (
-                      <button
-                        type="button"
-                        disabled={busy || !dish.available}
-                        onClick={() => void handleAddClick(dish)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-lowest text-on-surface border border-border-ink text-[11px] font-semibold hover:bg-surface-low cursor-pointer disabled:opacity-50 shrink-0"
-                      >
-                        <Plus className="w-3 h-3" />
-                        Add
-                      </button>
-                    ) : (
-                      <div className="inline-flex items-center gap-1 rounded-full bg-surface-low border border-border-ink p-0.5 shrink-0">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleDecrement(dish, qty)}
-                          aria-label={`Remove one ${dish.name}`}
-                          className="w-5 h-5 rounded-full hover:bg-surface-container flex items-center justify-center cursor-pointer disabled:opacity-50"
-                        >
-                          <Minus className="w-3 h-3" />
-                        </button>
-                        <span className="min-w-[16px] text-center font-mono text-[11px] font-semibold tabular-nums">
-                          {qty}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={busy || !dish.available}
-                          onClick={() => void handleAddClick(dish)}
-                          aria-label={`Add one more ${dish.name}`}
-                          className="w-5 h-5 rounded-full bg-primary text-on-primary flex items-center justify-center cursor-pointer disabled:opacity-50"
-                        >
-                          <Plus className="w-3 h-3" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
 
       <ReplaceCartModal
         open={Boolean(modalState)}

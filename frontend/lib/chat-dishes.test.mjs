@@ -3,11 +3,14 @@ import { describe, it } from "node:test";
 import {
   buildTurnDishPlans,
   CHAT_DISH_IMAGE_LIMIT,
+  ensureSuggestMoreChip,
   extractAllDishesFromToolResult,
   extractDishesFromToolResults,
+  isSuggestionOrSearchQuery,
   matchDishesMentionedInText,
-  partitionChatDishes,
   sanitizeDishImageUrl,
+  selectFeaturedChatDishes,
+  SUGGEST_MORE_CHIP,
 } from "./chat-dishes.ts";
 
 function makeDish(overrides = {}) {
@@ -76,7 +79,7 @@ describe("sanitizeDishImageUrl", () => {
 });
 
 describe("extractAllDishesFromToolResult", () => {
-  it("extracts all matching dishes without truncating at the 6-image limit", () => {
+  it("extracts all matching dishes so text alignment can search the full tool output", () => {
     const dishes = Array.from({ length: 12 }, (_, i) =>
       makeDish({ id: `D00${String(i + 1).padStart(2, "0")}`, name: `Jain Dish ${i + 1}` }),
     );
@@ -179,15 +182,16 @@ describe("screenshot regression: Jain-friendly recommendation alignment", () => 
     "Would you like to add any of these dishes to your cart?",
   ].join("\n");
 
-  it("matches the exact 7 dishes Genie recommended with exact IDs, images, prices, and ratings", () => {
+  it("caps featured cards at 6 exact comment-matched dishes with matching image URLs", () => {
     const allDishes = extractAllDishesFromToolResult("search_restaurants", jainPayload);
-    const { featured, additional, matchedCount } = partitionChatDishes(
+    const { featured, matchedCount } = selectFeaturedChatDishes(
       allDishes,
       [assistantReply],
       CHAT_DISH_IMAGE_LIMIT,
     );
 
     assert.equal(matchedCount, 7);
+    assert.equal(featured.length, 6);
     assert.deepEqual(
       featured.map((d) => [d.id, d.restaurant_name, d.name, d.price_inr, d.rating]),
       [
@@ -199,24 +203,11 @@ describe("screenshot regression: Jain-friendly recommendation alignment", () => 
         ["D1810", "Tadka Cafe 73", "Jeera Rice (Large)", 341, 4.6],
       ],
     );
-    // Every featured image URL belongs to its own dish ID.
     for (const dish of featured) {
       assert.equal(
         dish.image_url,
         `https://res.cloudinary.com/demo/image/upload/${dish.id.toLowerCase()}.jpg`,
       );
-    }
-    // 7th mentioned dish appears first in additional, followed by all remaining unique matches.
-    assert.equal(additional[0].id, "D1817");
-    assert.equal(additional[0].restaurant_name, "Tadka Cafe 73");
-    assert.equal(additional[0].price_inr, 409);
-
-    // Total preserved with zero duplicates and zero silent omissions.
-    const featuredIds = new Set(featured.map((d) => d.id));
-    const additionalIds = new Set(additional.map((d) => d.id));
-    assert.equal(featuredIds.size + additionalIds.size, allDishes.length);
-    for (const id of featuredIds) {
-      assert.equal(additionalIds.has(id), false);
     }
   });
 
@@ -231,7 +222,7 @@ describe("screenshot regression: Jain-friendly recommendation alignment", () => 
       "search_restaurants",
       makeSearchPayload(reversedGroups),
     );
-    const { featured } = partitionChatDishes(allDishes, [assistantReply], 6);
+    const { featured } = selectFeaturedChatDishes(allDishes, [assistantReply], 6);
     assert.deepEqual(
       featured.map((d) => d.id),
       ["D2102", "D2106", "D2107", "D0606", "D0602", "D1810"],
@@ -239,7 +230,7 @@ describe("screenshot regression: Jain-friendly recommendation alignment", () => 
   });
 });
 
-describe("dish matching disambiguation & image limits", () => {
+describe("dish matching disambiguation & 6-dish cap", () => {
   it("prefers explicit dish IDs when present and avoids ambiguous cross-restaurant guesses", () => {
     const allDishes = extractAllDishesFromToolResult(
       "search_restaurants",
@@ -300,25 +291,22 @@ describe("dish matching disambiguation & image limits", () => {
     );
   });
 
-  it("handles fewer than, equal to, and more than the 6-image limit with no empty extra section", () => {
-    const makeList = (n) =>
-      Array.from({ length: n }, (_, i) =>
-        makeDish({ id: `D1${String(i).padStart(3, "0")}`, name: `Dish ${i + 1}`, price_inr: 100 + i }),
-      );
+  it("shows fewer matched dishes without padding unmentioned ones, and caps fallback at 6", () => {
+    const pool = Array.from({ length: 12 }, (_, i) =>
+      makeDish({ id: `D1${String(i).padStart(3, "0")}`, name: `Dish ${i + 1}`, price_inr: 100 + i }),
+    );
 
-    const p3 = partitionChatDishes(makeList(3), [], 6);
-    assert.equal(p3.featured.length, 3);
-    assert.equal(p3.additional.length, 0);
+    const matchedTwo = selectFeaturedChatDishes(pool, ["Try Dish 1 and Dish 2"], 6);
+    assert.deepEqual(matchedTwo.featured.map((d) => d.id), ["D1000", "D1001"]);
 
-    const p6 = partitionChatDishes(makeList(6), [], 6);
-    assert.equal(p6.featured.length, 6);
-    assert.equal(p6.additional.length, 0);
+    const fallbackThree = selectFeaturedChatDishes(pool.slice(0, 3), [], 6);
+    assert.equal(fallbackThree.featured.length, 3);
 
-    const p12 = partitionChatDishes(makeList(12), [], 6);
-    assert.equal(p12.featured.length, 6);
-    assert.equal(p12.additional.length, 6);
-    assert.equal(p12.additional[0].id, "D1006");
-    assert.equal(p12.additional[5].id, "D1011");
+    const fallbackSix = selectFeaturedChatDishes(pool.slice(0, 6), [], 6);
+    assert.equal(fallbackSix.featured.length, 6);
+
+    const fallbackTwelve = selectFeaturedChatDishes(pool, [], 6);
+    assert.equal(fallbackTwelve.featured.length, 6);
   });
 
   it("handles vegan, vegetarian, and non-veg dishes with allergen checks intact", () => {
@@ -342,7 +330,6 @@ describe("dish matching disambiguation & image limits", () => {
           restaurant: { id: "R011", name: "Grill House", rating: 4.5 },
           dishes: [
             makeDish({ id: "D0401", restaurant_id: "R011", name: "Chicken Tikka", diet_class: "nonveg", jain_friendly: false, allergens: ["dairy"] }),
-            // Duplicate ID across tool calls should deduplicate cleanly.
             makeDish({ id: "D0302", restaurant_id: "R010", name: "Veg Pulao", diet_class: "veg", jain_friendly: true, allergens: [] }),
           ],
         },
@@ -360,7 +347,7 @@ describe("dish matching disambiguation & image limits", () => {
   });
 });
 
-describe("buildTurnDishPlans (streaming & multi-turn isolation)", () => {
+describe("buildTurnDishPlans (images-first order, streaming & multi-turn isolation)", () => {
   const turn1Payload = makeSearchPayload([
     {
       id: "R001",
@@ -379,7 +366,7 @@ describe("buildTurnDishPlans (streaming & multi-turn isolation)", () => {
     },
   ]);
 
-  it("isolates consecutive turns, ignores synthetic mismatch messages, and defers cards while streaming", () => {
+  it("anchors matched cards at the tool entry (above the comment) and defers while streaming", () => {
     const entries = [
       { kind: "user", id: "u1", text: "idli" },
       { kind: "tool", id: "t1", name: "search_restaurants", result: turn1Payload },
@@ -389,23 +376,60 @@ describe("buildTurnDishPlans (streaming & multi-turn isolation)", () => {
       { kind: "tool", id: "t2", name: "search_restaurants", result: turn2Payload },
     ];
 
-    // While turn 2 is still streaming before its assistant reply arrives:
     const streamingPlans = buildTurnDishPlans(entries, true);
-    assert.equal(streamingPlans.get(2)?.awaitingReply, false);
-    assert.deepEqual(streamingPlans.get(2)?.featured.map((d) => d.id), ["D0001"]);
+    assert.equal(streamingPlans.get(1)?.awaitingReply, false);
+    assert.deepEqual(streamingPlans.get(1)?.featured.map((d) => d.id), ["D0001"]);
     assert.equal(streamingPlans.get(5)?.awaitingReply, true);
     assert.equal(streamingPlans.get(5)?.totalCount, 2);
 
-    // Once turn 2 completes with Genie's reply naming Palak Paneer:
     const doneEntries = [
       ...entries,
       { kind: "assistant", id: "a2", text: "1. Turn Two Kitchen\n- Palak Paneer – ₹280" },
     ];
     const donePlans = buildTurnDishPlans(doneEntries, false);
-    assert.deepEqual(donePlans.get(2)?.featured.map((d) => d.id), ["D0001"]);
-    assert.deepEqual(donePlans.get(6)?.featured.map((d) => d.id), ["D0003"]);
-    assert.deepEqual(donePlans.get(6)?.additional.map((d) => d.id), ["D0002"]);
-    // No stale cards left on the tool entry once anchored to the assistant message.
-    assert.equal(donePlans.get(5), undefined);
+    // Anchored at tool index 5 (above assistant reply at index 6) and matched to Palak Paneer.
+    assert.deepEqual(donePlans.get(5)?.featured.map((d) => d.id), ["D0003"]);
+    assert.equal(donePlans.get(5)?.awaitingReply, false);
+    assert.equal(donePlans.get(6), undefined);
+  });
+});
+
+describe("Suggest more items chip helpers", () => {
+  it("detects search and suggestion prompts in English and Hinglish", () => {
+    assert.equal(isSuggestionOrSearchQuery("Show me Jain-friendly options nearby"), true);
+    assert.equal(isSuggestionOrSearchQuery("Suggest something spicy under 300"), true);
+    assert.equal(isSuggestionOrSearchQuery("Jain options dikhao"), true);
+    assert.equal(isSuggestionOrSearchQuery("Find veg dinner"), true);
+    assert.equal(isSuggestionOrSearchQuery("aur dikhao"), true);
+    assert.equal(isSuggestionOrSearchQuery("Cancel my last order"), false);
+    assert.equal(isSuggestionOrSearchQuery("Preview my cart"), false);
+    assert.equal(isSuggestionOrSearchQuery("Show me my cart"), false);
+    assert.equal(isSuggestionOrSearchQuery("Mera bill dikhao"), false);
+    assert.equal(isSuggestionOrSearchQuery("Preview dikhao"), false);
+    assert.equal(isSuggestionOrSearchQuery("Find my last order"), false);
+  });
+
+  it("includes Suggest more items without exceeding 4 chips or duplicating", () => {
+    assert.deepEqual(
+      ensureSuggestMoreChip(["Order Idli Sambar", "Show more restaurants", "Filter by rating"], true),
+      ["Order Idli Sambar", "Show more restaurants", "Filter by rating", SUGGEST_MORE_CHIP],
+    );
+    assert.deepEqual(
+      ensureSuggestMoreChip(["A", "B", "C", "D"], true),
+      ["A", "B", "C", SUGGEST_MORE_CHIP],
+    );
+    assert.deepEqual(
+      ensureSuggestMoreChip(["A", "suggest more items", "B"], true),
+      ["A", "suggest more items", "B"],
+    );
+    assert.deepEqual(
+      ensureSuggestMoreChip(["A", "B", "C", "D", SUGGEST_MORE_CHIP], true),
+      ["A", "B", "C", SUGGEST_MORE_CHIP],
+    );
+    assert.deepEqual(ensureSuggestMoreChip([], true), [SUGGEST_MORE_CHIP]);
+    assert.deepEqual(
+      ensureSuggestMoreChip(["Preview my order", "Clear my cart"], false),
+      ["Preview my order", "Clear my cart"],
+    );
   });
 });
