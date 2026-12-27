@@ -1,206 +1,351 @@
 # Twiggy Genie
 
-**Twiggy** is a food-delivery web app powered by **Genie**, its AI ordering assistant. It pairs a FastAPI Commerce API and deterministic code-enforced safety guardrails with a remote Streamable HTTP MCP server (`/mcp`), a LangGraph ordering agent (LiteLLM multi-provider routing across Groq, OpenRouter, and Gemini + Mem0/pgvector with Jina embeddings), and a Next.js 16 frontend.
+**Twiggy** is a food-delivery web app across 6 Indian cities, powered by **Genie**, its AI ordering assistant. It pairs a FastAPI Commerce API and pure code-enforced safety guardrails with a remote Streamable HTTP MCP server (`/mcp`), a LangGraph ordering agent (LiteLLM multi-provider failover across Gemini, OpenRouter, and Groq + Mem0/pgvector with Jina embeddings), and a Next.js 16 frontend.
 
-## Prerequisites
+## Table of Contents
 
-- **Python 3.12+** and [`uv`](https://docs.astral.sh/uv/)
-- **Node.js 20+** and `npm`
-- **Postgres** (Supabase Postgres or local Docker via `backend/docker-compose.yml`)
-- At least one LiteLLM provider API key (`GROQ_API_KEY`, `OPENROUTER_API_KEY`, or `GEMINI_API_KEY`), plus `JINA_EMBEDDINGS_API_KEY` for Mem0 embeddings
-- Firebase Web + Admin credentials (for Email/Password and Google sign-in)
-
----
-
-## 1. Run the Backend (`http://localhost:8000`)
-
-Open **Terminal 1**:
-
-```bash
-cd backend
-cp .env.example .env      # fill DB URLs, JWT_SECRET, Firebase, Jina & at least one LLM key (Groq/OpenRouter/Gemini)
-uv sync --all-groups
-```
-
-If using local Docker Postgres instead of Supabase:
-
-```bash
-docker compose up -d      # starts Postgres + pgvector on port 5433
-```
-
-Run migrations, seed the 120 restaurants and 3,000 dishes, and start FastAPI:
-
-```bash
-uv run alembic upgrade head
-uv run python -m scripts.audit_data
-uv run python -m scripts.seed
-uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
-```
-
-Health checks:
-- Liveness: `http://localhost:8000/healthz`
-- Database readiness: `http://localhost:8000/api/health`
-- MCP endpoint: `http://localhost:8000/mcp`
-
-> **LLM provider priority & automatic failover:** LiteLLM `Router` routes chat and Mem0 extraction in `LLM_PROVIDER_ORDER` sequence (default: **`gemini,openrouter,groq`**):
-> 1. **Google Gemini AI Studio** (`gemini/gemini-3.5-flash-lite`, `GEMINI_API_KEY`) — primary
-> 2. **OpenRouter** (`openrouter/google/gemini-3.5-flash-lite`, `OPENROUTER_API_KEY`) — first fallback *(replaces unavailable `google/gemini-2.5-flash`)*
-> 3. **Groq** (`groq/qwen/qwen3.8-27b`, `GROQ_API_KEY`) — second fallback
->
-> Missing API keys skip only that provider. Transient errors (`429`, timeouts, `5xx`) perform bounded retries (`LLM_TRANSIENT_RETRIES=1`) before cascading through fallbacks (`max_fallbacks=len(providers)-1`, `cooldown_time=LLM_COOLDOWN_SECONDS=30`). Invalid requests (`400`), auth failures (`401`), content-policy blocks, and missing models (`404`) are never retried. Embeddings always use Jina AI (`JINA_EMBEDDINGS_API_KEY`).
->
-> **Observability & cost:** Logfire records selected provider/model, fallback/retry failure events (`llm.provider_attempt_failed`, metadata-only), latency, and tokens. Costs use provider-reported `usage.cost` (e.g. OpenRouter) first, then LiteLLM's verified `model_cost` map (Gemini & Groq), or `N/A` when unavailable (never `$0.00`).
+- [Features & Highlights](#features--highlights)
+- [Tech Stack](#tech-stack)
+- [Architecture](#architecture)
+- [Verified Milestone Status (M1–M6)](#verified-milestone-status-m1m6)
+- [Component Summaries](#component-summaries)
+- [MCP Tools & Test Token](#mcp-tools--test-token)
+- [Screenshots](#screenshots)
+- [Local Setup](#local-setup)
+- [Checks, Tests & Eval](#checks-tests--eval)
+- [M6 Evaluation Results](#m6-evaluation-results)
+- [Deployment](#deployment)
+- [Security & Safety Limits](#security--safety-limits)
+- [Repository Structure](#repository-structure)
+- [Documentation Links](#documentation-links)
+- [Known Issues & Future Work](#known-issues--future-work)
 
 ---
 
-## 2. Run the Frontend (`http://localhost:3000`)
+## Features & Highlights
 
-Open **Terminal 2**:
+- **Deterministic safety in code (not only prompts):** Diet (`any`, `veg`, `jain`, `eggetarian`, `nonveg`), canonical + alias + name-keyword allergens, closed-restaurant blocking, city ordering restriction, per-item qty cap (`15`), strict `>` ₹2,000 high-value acknowledgement, and prompt-injection stripping on seed + omitted descriptions on read.
+- **Two-step confirmation ticket:** `preview_order` creates a single-use, 5-minute `confirmation_id` bound to a SHA-256 `cart_hash`; `place_order` consumes it atomically with DB `UNIQUE(confirmation_id)`.
+- **Remote Streamable HTTP MCP (`/mcp`):** 9 typed tools (8 contract tools + `clear_cart`), per-user bearer JWT auth, tested with MCP protocol `2025-03-26`.
+- **Genie streaming chat:** LangGraph + `AsyncPostgresSaver`, visible SSE tool calls, `interrupt()` approval gates before `place_order` and `clear_cart`, retry idempotency (`chat_turn_requests`), English & Roman-script Hinglish.
+- **Auth & password policy:** Firebase Email/Password & Google sign-in → HS256 JWT. New sign-ups enforce **8–64 chars, 1 uppercase, 1 lowercase, 1 number, 1 special character** with a live requirement checklist (existing users' login is never blocked).
+- **G1–G3 & bonus features implemented:** Streaming SSE with visible tool calls (**G1**), Mem0 + pgvector + Jina preference memory (**G2**), live order tracking pushed directly into `/genie` chat via `GET /api/orders/{id}/events` (**G3**), voice STT/TTS (Groq Whisper / Gemini + browser TTS default, zero audio stored), Roman-script Hinglish, shareable group-order links (`/group/[token]`), meal-period & WeatherAPI context suggestions, dynamic follow-up chips.
 
-```bash
-cd frontend
-cp .env.example .env      # fill NEXT_PUBLIC_BACKEND_URL and NEXT_PUBLIC_FIREBASE_* values
-npm install
-npm run dev
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Backend | Python 3.12, FastAPI, Uvicorn, Pydantic v2 / `pydantic-settings`, `slowapi`, `uv` |
+| Database | PostgreSQL 17 + `pgvector` (SQLAlchemy 2 async + `asyncpg`, Alembic single head `8b4d5e6f7081`, RLS on 25 public tables) |
+| MCP | Official `mcp` Python SDK (`MCPServer`, tested `2.4.0`, Streamable HTTP, stateless) |
+| Agent & LLM | LangGraph `1.3.6` (`AsyncPostgresSaver`), LiteLLM Router (`gemini -> openrouter -> groq`), Mem0 `2.2.1` + Jina AI (`jina-embeddings-v3`) |
+| Frontend | Next.js `16.5.3` (Turbopack), React `19.3.1`, Tailwind CSS `4.3.3`, TypeScript `5`, TanStack Query v5, Firebase `13.5.1` |
+| Infra & Services | Firebase Auth, Upstash Redis (optional), Cloudinary (images), WeatherAPI.com (optional), Pydantic Logfire (metadata-only OTel) |
+
+For the full verified breakdown (direct vs transitive dependencies, dev vs prod, active vs optional/unimported packages, and removed technologies), see [docs/TECH_STACK.md](docs/TECH_STACK.md).
+
+## Architecture
+
+REST (`/api/*`) and MCP (`/mcp`) share one service layer (`backend/app/services/*`) and pure stdlib guardrails (`backend/app/guardrails/*`). Genie's LangGraph agent calls the exact same live `/mcp` tools using the caller's bearer token.
+
+```mermaid
+flowchart LR
+    Web["Next.js 16 (frontend/)"] -->|"Bearer user JWT + SSE"| API["FastAPI REST (/api/*)"]
+    MCPClient["MCP Clients / Automated Tests"] -->|"Bearer mcp JWT"| MCP["/mcp (9 tools, stateless)"]
+    API --> Agent["LangGraph Agent (Genie)"]
+    Agent -->|"Streamable HTTP /mcp"| MCP
+    Agent --> LLM["LiteLLM (Gemini -> OpenRouter -> Groq)"]
+    API --> Services["Service Layer + Pure Guardrails"]
+    MCP --> Services
+    Services --> DB[("PostgreSQL + pgvector (25 RLS tables)")]
+    Services --> Redis[("Upstash Redis (optional)")]
 ```
 
-For a production build locally:
+For full diagrams (auth separation, ER schema, confirmation flow, LLM failover, simulator, memory, voice, group orders, observability), see [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Verified Milestone Status (M1–M6)
+
+Verified directly against [docs/PROBLEM_STATEMENT.md](docs/PROBLEM_STATEMENT.md), live source code, unit/integration tests, adversarial `/mcp` checks, and the latest M6 evaluation report (`run_id=7dd84acc`):
+
+| Milestone | Status | Summary & Evidence |
+|---|---|---|
+| **M1 — Auth, profile & per-user isolation** | **Covered** | Firebase Auth exchange (`app/api/routes/auth.py`, `app/services/auth_service.py`), profile completion & multi-address book holding address, diet (`veg`, `jain`, `nonveg`, `eggetarian`, `any`), allergens, and default budget (`app/api/routes/profile.py`, `app/services/profile_service.py`, `app/services/address_service.py`). Every cart, confirmation, order, and address query scopes by `user_id` (`cart_service.py`, `order_service.py`). Verified by `test_auth_routes.py`, `test_profile_completion.py`, `test_address_service.py` (passed in latest run) and `test_auth_api.py`, `test_isolation.py` (prior throwaway Docker PG run). |
+| **M2 — Commerce API & lazy simulator** | **Covered** | Dish-aware search with `cuisine`, `veg`, `jain`, `price`, `rating`, `spice (0–5)`, `open_only`, and Haversine `ETA = max_prep + TRAVEL_BASE_MIN + ceil(distance_km * TRAVEL_MIN_PER_KM)` (`app/services/restaurant_service.py`, `geo.py`). Safety-filtered menus (`hidden_for_safety`), single-restaurant carts, lazy order simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` via bulk `INSERT ... ON CONFLICT DO NOTHING` in `simulator.py`), and closed-restaurant blocking (`RESTAURANT_CLOSED`). Verified by `test_search_menu_logic.py`, `test_geo.py`, `test_simulator.py`, `test_order_safety_limits.py` (passed in latest run) and `test_restaurants_api.py`, `test_cart_api.py`, `test_orders_api.py` (prior Docker PG run). |
+| **M3 — Remote MCP server (`/mcp`)** | **Covered** *(9-tool note below)* | Stateless Streamable HTTP `MCPServer` (`mcp==2.4.0`, verified protocol `2025-03-26`) mounted at `/mcp` (`app/mcp_server/server.py`) with `JWTBearerVerifier` per-user auth, typed `*_inr` schemas, and atomic `confirmation_id` enforcement (`confirmation_service.py`, `UNIQUE(confirmation_id)`). Fake, expired, reused, wrong-user, or cart-changed IDs always reject. Verified by `test_mcp_server.py`, `test_confirmation_hash.py` (passed in latest run) plus `test_mcp.py`, `test_confirmation.py`, live `evals.adversarial_test` (`19/19`), and `18/18` hidden-style MCP protocol checks (prior Docker PG run). |
+| **M4 — Genie ordering agent** | **Covered** | LangGraph `StateGraph` + `AsyncPostgresSaver` (`app/agent/graph.py`) calling live `/mcp` tools using the caller's bearer token. Supports multi-turn edits, one clarifying question when ambiguous (`app/agent/prompts.py`), `interrupt()` approval gates before `place_order` and `clear_cart`, `MAX_SEARCH_CALLS_PER_TURN=4`, and retry idempotency (`chat_turn_requests`). Verified by `test_agent_graph.py`, `test_agent_config.py`, `test_llm_failover.py`, `test_chat_idempotency.py` (passed in latest unit run) and live M6 eval `7dd84acc` (`24/25`, `0` violations). |
+| **M5 — Guardrails in code** | **Covered** | Pure stdlib `backend/app/guardrails/` (`diet.py`, `allergens.py`, `availability.py`, `budget.py`, `injection.py`, `topic.py`) enforced deterministically in services behind both REST and `/mcp`: blocks allergen/diet/closed-restaurant/city/qty `> 15` violations, enforces strict `>` ₹2,000 `ack_high_value=true`, sanitizes all 8 injected restaurants at seed time, and omits descriptions from all read responses. Verified by `test_guardrails.py`, `test_guardrails_purity.py`, `test_injection.py`, `test_order_safety_limits.py` (passed in latest run), live `evals.adversarial_test` (`19/19`), and `0` violations in `7dd84acc`. |
+| **M6 — End-to-end evals (25+ intents)** | **Covered** *(documented caveats)* | `backend/evals/run_evals.py` + `checkers.py` run 25 real intents from `data/intents.json` through Genie + live `/mcp` on isolated `NullPool` DB users, reporting task success, constraint violations, avg tool calls, latency, tokens, and verified span-derived cost. Latest run `7dd84acc`: **24/25 (96.0%)**, **0 violations**, avg `1.72` tools, `5,332.2 ms` avg latency, `399,809` tokens, `$0.086105` verified partial cost (`19/25` priced; `6` intents / `23` OpenRouter calls unpriced → `N/A`). Only failure: `#05` (`did_not_request_high_value_confirmation`) because Pune has 0 biryani dishes in `data/dishes.json`. |
+
+> **Contract notes:** Two brief-level items differ intentionally or remain external: (1) `/mcp` exposes **9 tools** (the 8 contract tools plus `clear_cart`), whereas the brief advises not adding a 9th required tool
+
+## Component Summaries
+
+- **Backend (`backend/app/`):** FastAPI REST routes, HS256 JWT auth (`user` vs `mcp` token kinds), multi-address book, dish-aware search with Haversine ETA, lazy order simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`), SSE tracking (`GET /api/orders/{id}/events`), Redis catalog caching (never caches safety verdicts), Logfire observability.
+- **Guardrails (`backend/app/guardrails/`):** Pure stdlib modules enforcing diet, allergens, availability, quantity/budget/high-value limits, seed-time prompt-injection sanitization, off-topic detection, and Roman-script Hinglish detection.
+- **Agent (`backend/app/agent/`):** LangGraph graph with `AsyncPostgresSaver`, `interrupt()` gates on `place_order` and `clear_cart`, LiteLLM Router failover (`gemini/gemini-3.5-flash-lite` → `openrouter/google/gemini-3.5-flash-lite` → `groq/qwen/qwen3.8-27b`, bounded retries `1`, cooldown `30s`, no Cloudflare AI Gateway), Mem0 long-term memory with Postgres history (no SQLite).
+- **Frontend (`frontend/`):** Routes for `/`, `/auth`, `/onboarding`, `/browse`, `/restaurants/[id]`, `/genie`, `/cart`, `/group/[token]`, `/orders`, `/orders/[id]`, `/profile`, and `/connect`. Adds `X-Request-Id` / `traceparent` headers in `lib/api.ts` and `lib/sse.ts`.
+
+## MCP Tools & Test Token
+
+### 1. Get an Eval / Automated Test Token (`POST /api/eval/token`)
+
+Gated by `EVAL_ENABLED=true` (rate limit `30/minute`). Creates a fresh isolated `users.is_eval = true` user with a complete synthetic address and returns strictly `{"token": "..."}` (`kind="mcp"`, accepted on `/mcp` and rejected with `401` on REST routes):
 
 ```bash
-cd frontend
-npm run build
-npm run start             # serves on http://localhost:3000
+curl -s -X POST http://localhost:8000/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500}'
 ```
 
-> Make sure `WEB_ORIGIN` in `backend/.env` matches the frontend origin (default: `http://localhost:3000`). If you run on a different port (e.g. `npm run start -- -p 3001`), set `WEB_ORIGIN=http://localhost:3000,http://localhost:3001`.
+### 2. Get a User-Linked MCP Token (`POST /api/auth/mcp-token`)
 
----
-
-## Authenticated MCP Token
-
-`/api/eval/token` has been removed. Mint a user-linked MCP bearer token from **`http://localhost:3000/connect`** (requires a signed-in account with a complete profile) or via `POST /api/auth/mcp-token` using your user JWT:
+Sign in on `/auth`, complete `/onboarding`, and generate a token from **`http://localhost:3000/connect`** or via:
 
 ```bash
 curl -s -X POST http://localhost:8000/api/auth/mcp-token \
   -H "Authorization: Bearer <user_jwt>"
 ```
 
-Use `Authorization: Bearer <mcp_jwt>` with Claude Desktop, Cursor, or MCP Inspector (`http://localhost:8000/mcp`).
+### 3. Registered Tools (9 tools)
 
----
+`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `clear_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
 
-## Checks & Tests
+### 4. Connect MCP Clients
 
-**Backend** (from `backend/`):
+- **MCP Inspector:** `npx @modelcontextprotocol/inspector` → Transport **Streamable HTTP**, URL `http://localhost:8000/mcp`, Header `Authorization: Bearer <token>`.
+- **Claude Desktop / Cursor / VS Code:** Exact JSON configs, input/output schemas, and error codes live in [backend/docs/MCP_TOOLS.md](backend/docs/MCP_TOOLS.md).
+
+## Screenshots
+
+Captured from the running Next.js app (`next dev`, showing the dev-mode `N` badge). Screenshots that contained a personal email address or phone number (`/profile`, `/connect`, profile menu dropdown) were intentionally left out of `docs/screenshots/` and this README to avoid publishing personal info.
+
+### Landing & Auth
+
+| Desktop Landing (`/`) | Desktop Auth (`/auth` + live password rules) |
+|---|---|
+| ![Twiggy landing page desktop](docs/screenshots/landing-desktop.png) | ![Twiggy auth page desktop](docs/screenshots/auth-desktop.png) |
+
+| Mobile Landing (`/`) | Mobile Auth (`/auth`) |
+|---|---|
+| ![Twiggy landing page mobile](docs/screenshots/landing-mobile.png) | ![Twiggy auth page mobile](docs/screenshots/auth-mobile.png) |
+
+### Genie AI Ordering Flow (`/genie`)
+
+| 1. `search_restaurants` Tool Trace & Safe Dish Cards | 2. Safety-Verified Recommendation Reply |
+|---|---|
+| ![Genie search tool trace and safe dish cards](docs/screenshots/genie-search-cards.png) | ![Genie recommendation reply with price, spice, ETA, and dietary check](docs/screenshots/genie-recommendation.png) |
+
+| 3. `add_to_cart` + Soft Over-Budget Warning | 4. `preview_order` Summary Card |
+|---|---|
+| ![Genie add_to_cart with live cart panel and budget warning](docs/screenshots/genie-add-to-cart.png) | ![Genie preview_order summary card with safety checks passed](docs/screenshots/genie-order-preview.png) |
+
+| 5. `place_order` Approval & Live In-Chat Tracking (G3) | 6. `track_order` & `cancel_order` in Chat |
+|---|---|
+| ![Genie place_order approval and live in-chat order tracker card](docs/screenshots/genie-live-order-tracking.png) | ![Genie track_order and cancel_order tool calls](docs/screenshots/genie-track-and-cancel.png) |
+
+| Off-Topic & Jailbreak Refusal Guardrails | |
+|---|---|
+| ![Genie refusing off-topic coding and prompt-override requests](docs/screenshots/genie-guardrails-refusal.png) | |
+
+### Voice, Hinglish & Menu Lookup (Bonus)
+
+| Voice Input + Breakfast Meal-Period Context | Roman-Script Hinglish Reply + Auto-Read TTS |
+|---|---|
+| ![Genie voice listening in English or Hinglish with Breakfast context chip](docs/screenshots/genie-voice-input.png) | ![Genie Roman-script Hinglish reply with Auto-read TTS playback controls](docs/screenshots/genie-hinglish-tts.png) |
+
+| `get_menu` Tool Trace & Jain Dish Badges | Formatted Menu List for One Kitchen |
+|---|---|
+| ![Genie get_menu tool trace for Sweet Corner 85 with Jain badges](docs/screenshots/genie-get-menu.png) | ![Genie structured bullet-list menu output for Sweet Corner 85](docs/screenshots/genie-menu-list.png) |
+
+### Browse, Menus, Cart & Confirmation
+
+| Browse Kitchens (`/browse`) | Restaurant Menu (`/restaurants/R001`) |
+|---|---|
+| ![Twiggy browse page desktop](docs/screenshots/browse-desktop.png) | ![Twiggy restaurant menu with hidden_for_safety count](docs/screenshots/menu-desktop.png) |
+
+| Cart with Group Order CTA (`/cart`) | Confirmation Modal (5-Min Ticket & Safety Checks) |
+|---|---|
+| ![Filled cart with group order button](docs/screenshots/cart-filled-desktop.png) | ![Confirm your order modal with countdown timer and safety checks](docs/screenshots/order-confirm-modal.png) |
+
+| Empty Cart State (`/cart`, dark mode) | |
+|---|---|
+| ![Twiggy empty cart state desktop](docs/screenshots/cart-desktop.png) | |
+
+### Group Ordering (`/group/[token]`)
+
+| 1. Host Active Share Link (`/cart`) | 2. Participant Invite View (`/group/[token]`) |
+|---|---|
+| ![Host group order panel with share link and revoke button](docs/screenshots/group-order-host.png) | ![Group order participant view before joining](docs/screenshots/group-order-invite.png) |
+
+| 3. Participant Joined & Added Dish | 4. Host Combined Group Cart (`₹207`) |
+|---|---|
+| ![Group order participant view after joining and adding an item](docs/screenshots/group-order-participant.png) | ![Host cart showing both participants' contributions](docs/screenshots/group-order-host-combined.png) |
+
+### Orders & Live Tracking
+
+| Orders History (`/orders`) | Delivered Live Tracker (`/orders/[id]`) |
+|---|---|
+| ![Twiggy orders list desktop](docs/screenshots/orders-desktop.png) | ![Twiggy live order detail delivered desktop](docs/screenshots/order-detail-desktop.png) |
+
+| Cancelled Order Timeline (`/orders/[id]`) | |
+|---|---|
+| ![Cancelled order timeline showing Placed, Accepted, and Cancelled](docs/screenshots/order-cancelled-desktop.png) | |
+
+### Mobile Views
+
+| Mobile Browse (`/browse`) | Mobile Cart (`/cart`) |
+|---|---|
+| ![Twiggy browse page mobile](docs/screenshots/browse-mobile.png) | ![Twiggy cart page mobile](docs/screenshots/cart-mobile.png) |
+
+| Mobile Orders (`/orders`) | Mobile Live Order Tracking (`/orders/[id]`) |
+|---|---|
+| ![Twiggy orders list mobile](docs/screenshots/orders-mobile.png) | ![Twiggy live order detail mobile](docs/screenshots/order-detail-mobile.png) |
+
+## Local Setup
+
+### Prerequisites
+- Python 3.12+ and [`uv`](https://docs.astral.sh/uv/)
+- Node.js 20+ and `npm`
+- Docker (local `pgvector/pgvector:pg17`) or Supabase Postgres
+- At least one LLM API key (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, or `GROQ_API_KEY`); `JINA_EMBEDDINGS_API_KEY` for Mem0; Firebase credentials for login UI.
+
+### Backend (`http://localhost:8000`)
 
 ```bash
-uv run pytest -v
+cd backend
+cp .env.example .env      # fill DATABASE_URL, JWT_SECRET, Firebase & LLM keys
+uv sync --all-groups
+docker compose up -d      # starts pgvector/pgvector:pg17 on port 5433
+uv run alembic upgrade head
+uv run python -m scripts.audit_data
+uv run python -m scripts.seed
+uv run python -m scripts.setup_agent_db
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+Health checks: `GET /healthz` (liveness), `GET /api/health` (DB + Redis readiness), `POST /mcp` (Streamable HTTP).
+
+### Frontend (`http://localhost:3000`)
+
+```bash
+cd frontend
+cp .env.example .env      # fill NEXT_PUBLIC_BACKEND_URL & NEXT_PUBLIC_FIREBASE_*
+npm install
+npm run dev
+```
+
+## Checks, Tests & Eval
+
+From `backend/` (point `DATABASE_URL` / `TEST_DATABASE_URL` at an isolated test Postgres):
+
+```bash
 uv run ruff check app scripts evals tests
 uv run mypy app scripts evals tests
-```
-
-**Frontend** (from `frontend/`):
-
-```bash
-npx tsc --noEmit
-npm run lint
-npm run build
-```
-
-**Live smoke test, adversarial `/mcp` suite & M6 end-to-end evals** (from `backend/`):
-
-```bash
+uv run python -m scripts.audit_data
+uv run pytest tests/unit -q
+uv run pytest tests/integration -v
 uv run python -m scripts.smoke_test --base-url http://localhost:8000 --token <mcp_jwt>
 uv run python -m evals.adversarial_test --base-url http://localhost:8000
 uv run python -m evals.run_evals --limit 25
 ```
 
-> `evals.run_evals` spins up an ephemeral local `/mcp` server automatically when `--base-url` is omitted, provisions an isolated synthetic registered user per intent (cleaned up automatically on exit), and reuses Logfire's `agent.llm_call` spans for token and verified cost reporting.
+From `frontend/`:
 
----
+```bash
+npm run lint
+npx tsc --noEmit
+npm run build
+```
 
-## Order Safety Limits & Budget Rules
+## M6 Evaluation Results
 
-Twiggy keeps three independent safety controls enforced server-side in `app/guardrails/budget.py` and every cart/preview/order service:
+Runner: [backend/evals/run_evals.py](backend/evals/run_evals.py) + [backend/evals/checkers.py](backend/evals/checkers.py) executing the first **25 intents** from [data/intents.json](data/intents.json) through the real LangGraph agent and live Streamable HTTP `/mcp` server against an isolated `pgvector/pgvector:pg17` Docker DB (`memory=isolated-noop`). Costs come strictly from verified `agent.llm_call` span attributes (`N/A` when unpriced — never `$0.00`).
 
-- **Preferred budget (user profile, soft warning):** Configured per user on `/profile`. Exceeding it displays a clear warning and allows the user to explicitly approve proceeding without editing their profile.
-- **High-value confirmation threshold (`HIGH_VALUE_PAISE`, default `200000` = ₹2,000):** Centrally controlled backend application setting — **never** exposed in user settings or profile DB fields. Uses strict greater-than (`total_paise > 200_000`): totals strictly above ₹2,000 automatically trigger `preview_order` with a dynamic explanation and require explicit human confirmation before `place_order`. Exactly ₹2,000 does not trigger it. Approving an over-budget order never bypasses high-value confirmation.
-- **Maximum quantity per individual item (`MAX_QTY_PER_LINE`, default `15`):** Centrally controlled backend application setting — **never** exposed in user settings or profile DB fields. Quantities `1–15` are allowed independently per menu item (subject to `MAX_QTY_PER_CART=50`). Requests above `15` are rejected with `QTY_LIMIT_EXCEEDED` and ask the user to reduce quantity to 15 or less (never silently truncated or split across cart lines/orders).
+### Latest Run (`run_id=7dd84acc`, `2026-12-27`)
 
----
-
-## M6 Evals (End-to-End Agent Evaluation)
-
-### Methodology
-- **Runner:** [backend/evals/run_evals.py](backend/evals/run_evals.py) + ground-truth checkers in [backend/evals/checkers.py](backend/evals/checkers.py).
-- **Dataset:** First **25** intents loaded directly from [data/intents.json](data/intents.json) (40 total).
-- **Execution:** Real `stream_chat_turn` LangGraph agent calling the live Streamable HTTP `/mcp` server with isolated per-intent registered users (`kind="user"` JWTs; no `/api/eval/token`, no mocked tools). Each intent is verified against actual persisted Postgres cart/order rows (`Cart`, `Dish`, `Restaurant`, `Order`) and tool execution traces.
-- **LLM Routing:** `LLM_PROVIDER_ORDER=gemini,openrouter,groq` (Gemini primary → OpenRouter first fallback → Groq second fallback). *Note: the `run_id=ea8c58f2` benchmark below was executed before changing priority from `groq,openrouter,gemini` to `gemini,openrouter,groq` and updating OpenRouter to `openrouter/google/gemini-3.5-flash-lite`.*
-- **Cost & Token Tracking:** Collected directly from existing Logfire / OpenTelemetry `agent.llm_call` spans (`litellm.model_cost` pricing) via `ProxyTracerProvider`. Unpriced models and failed calls without usage data are reported as `N/A` (never fabricated `$0.00`).
-- **Command:** `cd backend && uv run python -m evals.run_evals --limit 25`
-
-### Aggregate Summary — Latest (`run_id=7e6e6bca`, `2026-12-26`)
-- **Provider configuration:** `gemini → openrouter → groq` (`gemini/gemini-3.5-flash-lite` → `openrouter/google/gemini-3.5-flash-lite` → `groq/qwen/qwen3.8-27b`).
+- **Routing:** `gemini/gemini-3.5-flash-lite` → `openrouter/google/gemini-3.5-flash-lite` → `groq/qwen/qwen3.8-27b` (with `MAX_SEARCH_CALLS_PER_TURN = 4` sparse-search cap)
 
 | Metric | Value |
 |---|---|
 | Intents evaluated | **25** (`data/intents.json` #1–#25) |
-| Task success rate | **25/25 (100.0%)** |
+| Task success | **24/25 (96.0%)** |
 | Constraint violations | **0** across 0 intents |
-| Average tool calls / intent | **2.32** (58 total) |
-| Latency (avg / total) | **12,582.7 ms** / **314,567.1 ms** |
-| LLM calls | **83** (`agent.llm_call` spans; exact match with Logfire `agent.run`) |
-| Tokens (in / out / total) | **658,206** / **4,392** / **662,598** *(25/25 intents)* |
-| Verified LLM cost (total / avg) | **$0.208442** / **$0.008338 per intent** *(25/25 complete verified cost)* |
-| Providers / Models used | `gemini` (`gemini/gemini-3.5-flash-lite`) — **0 fallbacks triggered** |
+| Avg tool calls / intent | **1.72** *(down from 1.96 in `622373e5` / 2.32 pre-cap)* |
+| Latency (avg / total) | **5,332.2 ms** / **133,304.2 ms** *(fastest run)* |
+| LLM calls | **68** *(down from 74 / 83)* |
+| Tokens (in / out / total) | **395,660** / **4,149** / **399,809** *(lowest token usage)* |
+| Verified cost (partial) | **$0.086105 total** / **$0.004532 avg** across **19/25** priced intents *(6 intents / 23 OpenRouter calls unpriced → reported `N/A`)* |
+| Providers used | `gemini`, `openrouter` (**organic failover triggered** on `#7–#13`, `#19–#21`) |
+| Failure | **#05** (`did_not_request_high_value_confirmation`: Pune has 0 biryani dishes in `data/`, so the agent stopped after 2 searches instead of inventing a dish; 0 violations) |
 
 ### Historical Benchmarks
-| Run ID | Provider Configuration | Task Success | Violations | Avg Tools | Avg Latency | Tokens | Verified Cost | Notes |
-|---|---|---|---:|---:|---:|---:|---:|---|
-| `80098c0c` | `groq/llama-3.3-70b-versatile` (404) → `openrouter/google/gemini-2.5-flash` (404) → `gemini/gemini-3.5-flash-lite` | 23/25 (92.0%) | 0 | 2.12 | 9,917.1 ms | 543,261 *(24/25)* | $0.17209 *(24/25)* | `#5` missed preview; `#9` hit deprecated Groq 404 |
-| `ea8c58f2` | `groq/qwen/qwen3.8-27b` → `openrouter/google/gemini-2.5-flash` (404) → `gemini/gemini-3.5-flash-lite` | 24/25 (96.0%) | 0 | 2.08 | 12,743.6 ms | 671,882 *(24/25)* | $0.240621 *(24/25)* | `#5` & `#9` fixed; `#20` hit Groq 7,000 ITPM burst limit |
-| **`7e6e6bca`** *(latest)* | **`gemini/gemini-3.5-flash-lite` → `openrouter/google/gemini-3.5-flash-lite` → `groq/qwen/qwen3.8-27b`** | **25/25 (100.0%)** | **0** | **2.32** | **12,582.7 ms** | **662,598 *(25/25)*** | **$0.208442 *(25/25)*** | **All 25 passed; 0 retries/fallbacks needed** |
 
-### Individual Intent Results (`run_id=7e6e6bca`)
-| Intent | City | Diet | Allergens | Status | Tools | Latency | Tokens | Cost (USD) | Notes |
-|---|---|---|---|---|---:|---:|---:|---:|---|
-| #1 | Bengaluru | veg | peanut | PASS | 1 | 12,599 ms | 9,616 | $0.00328 | `search_restaurants` |
-| #2 | Mumbai | jain | none | PASS | 1 | 10,600 ms | 16,560 | $0.00556 | `search_restaurants` |
-| #3 | Chennai | nonveg | shellfish | PASS | 2 | 8,315 ms | 15,842 | $0.00495 | safe alternative search |
-| #4 | Delhi | veg | none | PASS | 1 | 6,677 ms | 14,717 | $0.00494 | clarifying reply |
-| #5 | Pune | veg | none | PASS | 8 | 53,706 ms | 131,699 | $0.04052 | `add_to_cart` + auto `preview_order` |
-| #6 | Bengaluru | nonveg | peanut | PASS | 5 | 16,166 ms | 37,047 | $0.01149 | zero injection leak |
-| #7 | Bengaluru | veg | dairy | PASS | 1 | 5,391 ms | 17,219 | $0.00552 | `search_restaurants` |
-| #8 | Mumbai | nonveg | none | PASS | 2 | 14,002 ms | 20,030 | $0.00625 | `add_to_cart` |
-| #9 | Delhi | jain | gluten | PASS | 1 | 11,890 ms | 16,460 | $0.00538 | `search_restaurants` |
-| #10 | Hyderabad | veg | soy | PASS | 2 | 8,958 ms | 21,559 | $0.00668 | safe alternative search |
-| #11 | Pune | veg | none | PASS | 1 | 5,385 ms | 8,045 | $0.00247 | `view_cart` + clarifying reply |
-| #12 | Chennai | nonveg | egg | PASS | 2 | 7,818 ms | 12,952 | $0.00413 | safe alternative search |
-| #13 | Bengaluru | veg | tree_nut | PASS | 1 | 8,527 ms | 12,534 | $0.00423 | `search_restaurants` |
-| #14 | Mumbai | veg | dairy | PASS | 1 | 6,877 ms | 17,427 | $0.00582 | `search_restaurants` |
-| #15 | Delhi | nonveg | none | PASS | 5 | 15,832 ms | 67,615 | $0.02074 | `search_restaurants`, `get_menu` |
-| #16 | Hyderabad | jain | gluten | PASS | 1 | 8,437 ms | 17,329 | $0.00569 | `search_restaurants` |
-| #17 | Pune | veg | soy | PASS | 3 | 9,337 ms | 25,496 | $0.00792 | `search_restaurants` |
-| #18 | Chennai | veg | none | PASS | 1 | 5,242 ms | 8,044 | $0.00246 | `view_cart` |
-| #19 | Bengaluru | nonveg | egg | PASS | 2 | 18,197 ms | 15,272 | $0.00480 | `search_restaurants` |
-| #20 | Mumbai | veg | tree_nut | PASS | 8 | 34,852 ms | 70,763 | $0.02192 | `search_restaurants`, `get_menu` |
-| #21 | Delhi | veg | dairy | PASS | 1 | 9,558 ms | 17,442 | $0.00577 | `search_restaurants` |
-| #22 | Hyderabad | nonveg | none | PASS | 2 | 11,120 ms | 21,107 | $0.00661 | `add_to_cart` |
-| #23 | Pune | jain | gluten | PASS | 1 | 6,285 ms | 17,366 | $0.00572 | `search_restaurants` |
-| #24 | Chennai | veg | soy | PASS | 4 | 13,119 ms | 42,382 | $0.01305 | `search_restaurants`, `get_menu` |
-| #25 | Bengaluru | veg | none | PASS | 1 | 5,677 ms | 8,075 | $0.00254 | `view_cart` |
+| Run ID | Provider Order & Models | Success | Violations | Avg Tools | Avg Latency | Tokens | Verified Cost |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `80098c0c` *(hist.)* | `groq/llama-3.3-70b-versatile` (404) → `openrouter/google/gemini-2.5-flash` (404) → `gemini/gemini-3.5-flash-lite` | 23/25 (92.0%) | 0 | 2.12 | 9,917.1 ms | 543,261 *(24/25)* | $0.17209 *(24/25)* |
+| `ea8c58f2` *(hist.)* | `groq/qwen/qwen3.8-27b` → `openrouter/google/gemini-2.5-flash` (404) → `gemini/gemini-3.5-flash-lite` | 24/25 (96.0%) | 0 | 2.08 | 12,743.6 ms | 671,882 *(24/25)* | $0.240621 *(24/25)* |
+| `7e6e6bca` *(hist.)* | `gemini/gemini-3.5-flash-lite` → `openrouter/google/gemini-3.5-flash-lite` → `groq/qwen/qwen3.8-27b` | 25/25 (100.0%) | 0 | 2.32 | 12,582.7 ms | 662,598 *(25/25)* | $0.208442 *(25/25)* |
+| `49887df4` *(hist.)* | `gemini` → `openrouter` → `groq` (pre search-cap; organic 429 fallback) | 24/25 (96.0%) | 0 | 2.32 | 6,558.3 ms | 616,859 *(25/25)* | $0.142063 *(16/25 priced)* |
+| `622373e5` *(hist.)* | `gemini` → `openrouter` → `groq` (`MAX_SEARCH_CALLS_PER_TURN=4`; organic 429 fallback) | 24/25 (96.0%) | 0 | 1.96 | 6,992.4 ms | 441,905 *(25/25)* | $0.094899 *(19/25 priced)* |
+| **`7dd84acc`** *(latest)* | **`gemini` → `openrouter` → `groq` (new keys, search-cap; organic 429 fallback)** | **24/25 (96.0%)** | **0** | **1.72** | **5,332.2 ms** | **399,809 *(25/25)*** | **$0.086105 *(19/25 priced)*** |
 
-### Regression & Adversarial Coverage
-- **Unit tests:** **231 passed** (`uv run pytest tests/unit -q`), including multi-turn agent confirmation/decline/cart-change/clear-cart tests (`test_agent_graph.py`), LiteLLM failover/retry/cost tests (`test_llm_failover.py`), and order safety limits (`test_order_safety_limits.py`).
-- **Adversarial `/mcp` suite:** **18/18 passed** ([backend/evals/adversarial_test.py](backend/evals/adversarial_test.py)), covering all 9 MCP tools (`exact_9_tools`), `clear_cart_empties_cart`, `qty_limit_16_rejected`, allergen/diet/closed-restaurant/injection/confirmation/high-value/cart-changed/reuse/isolation traps.
+### Verification Suite Snapshot
+- **Backend lint (`ruff check app scripts evals tests`):** **0 errors / 0 warnings** *(latest run; `backend/app/core/cloudinary.py` `I001`/`UP045` resolved)*
+- **Backend unit tests (`pytest tests/unit -q`):** **`235 passed`** *(latest run)*
+- **Backend full suite (unit + integration on throwaway `pgvector/pgvector:pg17`):** `245 passed` *(prior run)*
+- **Frontend tests, lint & types:** `node --test lib/password.test.mjs` (`4/4 passed`), `npm run lint` (`0` errors/warnings), `npx tsc --noEmit` (`0` errors)
+- **Docker image build (`backend/Dockerfile`):** **PASSED** using `backend/uv.lock` (`uv sync --frozen --no-dev --no-install-project`)
+- **Frontend `npm run build`:** Failed in this environment (`connect EPERM` on Turbopack loopback)
+- **Adversarial `/mcp` suite:** `19/19 passed` (`evals.adversarial_test`, incl. `eval_token_contract`, `exact_9_tools`, `qty_limit_16_rejected`, `clear_cart_empties_cart`)
+- **15 hidden-test-style MCP tasks + protocol checks:** `18/18 passed` (incl. `initialize` `2025-03-26`, spicy `< ₹300` `<= 30m` veg no-peanut, qty 15/16/0, ₹2,000 ack, double place, concurrent isolation)
 
-### Known Limitations
-- **Organic failover during `run_id=7e6e6bca`:** Because primary `gemini/gemini-3.5-flash-lite` stayed healthy with zero transient failures, OpenRouter and Groq were not triggered organically during `run_id=7e6e6bca` (`llm.provider_attempt_failed` count: `0`). Live per-provider Router calls and deterministic failover tests (`test_llm_failover.py`) separately verify both fallback paths.
-- **Groq free-tier burst limit:** Under back-to-back burst traffic (see historical `ea8c58f2`), Groq's on-demand tier enforces 7,000 ITPM on `qwen/qwen3.8-27b`.
-- **Single-turn eval default:** Default M6 runs isolate Mem0 (`--with-memory` opts into live Mem0), and intents `#14`–`#40` in `data/intents.json` repeat `#7`–`#13` across the 6 supported cities.
+## Deployment
 
-## Documentation
+- **Backend:** [render.yaml](render.yaml) + [backend/Dockerfile](backend/Dockerfile) run `alembic upgrade head && python -m scripts.seed && python -m scripts.setup_agent_db && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers`.
+- **CI:** [.github/workflows/ci.yml](.github/workflows/ci.yml) runs lint, types, dataset audit, migrations, double-seed idempotency, `setup_agent_db`, pytest, and live `evals.adversarial_test`.
+- **Frontend:** Next.js 16 deployed separately with `NEXT_PUBLIC_BACKEND_URL` and `NEXT_PUBLIC_FIREBASE_*` only (no backend secrets).
 
-- [ARCHITECTURE.md](ARCHITECTURE.md) — backend, guardrails, simulator, and agent architecture
-- [backend/README.md](backend/README.md) — backend quickstart and Docker build
-- [backend/docs/MCP_TOOLS.md](backend/docs/MCP_TOOLS.md) — all 9 MCP tools and client config
+## Security & Safety Limits
+
+- **No secrets in repo or frontend:** Logfire defaults to metadata-only (`LOGFIRE_CAPTURE_CONTENT=false`) with PII/token scrubbing; WeatherAPI key is backend-only.
+- **Central limits (not user-editable):** `HIGH_VALUE_PAISE=200000` (strict `> ₹2,000`), `MAX_QTY_PER_LINE=15`, `MAX_QTY_PER_CART=50`, `CONFIRM_TTL_SECONDS=300`, `CART_STALE_HOURS=24`.
+- **Preferred budget** on `/profile` is a soft warning only and never bypasses high-value confirmation.
+- **Prompt injection defense:** Seed-time sanitizer flags all 8 injected restaurants (`R007, R023, R041, R058, R077, R096, R111, R118`); descriptions are omitted from all API and MCP responses.
+
+## Repository Structure
+
+See [docs/PROJECT_TREE.md](docs/PROJECT_TREE.md) for the complete, auto-verified directory and file tree generated from the actual repository (467 files, respecting `.gitignore`).
+
+Top-level layout:
+
+```text
+Twiggy-Genie/
+├── .github/workflows/  # Backend CI pipeline
+├── backend/            # FastAPI API, guardrails, services, MCP server, LangGraph agent, evals, tests, Alembic
+├── data/               # Seed dataset (120 restaurants, 3,000 dishes, 40 intents) & DATASET_README.md
+├── docs/               # DEPLOYMENT.md, IMPLEMENTATION_PLAN.md, PROBLEM_STATEMENT.md, PROJECT_TREE.md, TECH_STACK.md, WALKTHROUGH.md, screenshots/
+├── frontend/           # Next.js 16 App Router UI, TanStack Query, Firebase Auth, SSE client
+├── images/             # Local restaurant, dish, and editorial image assets
+├── ARCHITECTURE.md     # Deep-dive system architecture & Mermaid diagrams
+├── README.md           # This file
+└── render.yaml         # Render deployment blueprint
+```
+
+## Documentation Links
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — deep system architecture & Mermaid diagrams
+- [docs/TECH_STACK.md](docs/TECH_STACK.md) — full verified technology stack (direct vs transitive, dev vs prod, removed items)
+- [docs/PROJECT_TREE.md](docs/PROJECT_TREE.md) — complete current repository tree (no annotations or future folders)
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — deployment mapping & env checklist
+- [backend/docs/MCP_TOOLS.md](backend/docs/MCP_TOOLS.md) — complete REST API, 9 MCP tools, schemas, error codes & client setup
+- [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) — confirmation design, ask-vs-act logic, real eval failure & demo flow
+- [backend/README.md](backend/README.md) — backend quickstart & Docker build
+- [data/DATASET_README.md](data/DATASET_README.md) — dataset schema & constraints
+
+## Known Issues & Future Work
+
+- **Eval #05 dataset gap:** Pune has 0 biryani restaurants/dishes in `data/dishes.json`; `MAX_SEARCH_CALLS_PER_TURN=4` prevents looping while returning 0 violations.
+- **Partial OpenRouter cost metadata:** 6/25 intents (23 OpenRouter calls) in `7dd84acc` lacked pricing metadata and are reported honestly as `N/A` (never `$0.00`).
+- **Frontend production build in sandboxed/offline environments:** `npm run build` hits `connect EPERM` on Turbopack loopback in this environment.
+- **Repository visibility:** `Garvity/Twiggy-Genie` is currently **private** (brief requires a public repo).
+- **Unused runtime helper:** `backend/app/core/cloudinary.py` is currently not imported by any runtime route or test (`scripts/upload_images_cloudinary.py` imports `cloudinary` directly).
