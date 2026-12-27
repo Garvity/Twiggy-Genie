@@ -21,6 +21,7 @@ import { GuardrailAlert } from "@/components/ui/guardrail-alert";
 import { PasswordRequirements } from "@/components/ui/password-requirements";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { isApiError } from "@/lib/errors";
+import { getFirebaseAuth } from "@/lib/firebase";
 import { PASSWORD_MAX_LENGTH, validateNewPassword } from "@/lib/password";
 import { cn } from "@/lib/utils";
 
@@ -103,6 +104,15 @@ function AuthPageInner() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const effectiveView: AuthView = pendingVerificationEmail ? "verify" : view;
+
+  useEffect(() => {
+    if (!firebaseConfigured) return;
+    try {
+      getFirebaseAuth();
+    } catch {
+      // Initialization errors surface via the existing alert banner when the user attempts sign-in.
+    }
+  }, [firebaseConfigured]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
