@@ -1,4 +1,4 @@
-name: Backend CI
+name: CI & Deploy
 
 on:
   push:
@@ -8,6 +8,7 @@ on:
 
 jobs:
   backend:
+    name: Backend Tests & Adversarial MCP
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -45,8 +46,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
-        run: uv sync --all-groups
+      - name: Install dependencies (frozen lockfile)
+        run: uv sync --frozen --all-groups
 
       - name: Lint and type check
         run: |
@@ -80,3 +81,72 @@ jobs:
           STATUS=$?
           kill $SERVER_PID || true
           exit $STATUS
+
+  backend-docker:
+    name: Backend Docker Build (Render)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build backend Docker image
+        run: docker build -f backend/Dockerfile -t twiggy-genie-api:ci .
+
+  frontend:
+    name: Frontend Lint, Types & Build (Vercel)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    env:
+      NEXT_PUBLIC_BACKEND_URL: https://example.invalid
+      NEXT_PUBLIC_FIREBASE_API_KEY: ci-placeholder
+      NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ci-placeholder.firebaseapp.com
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: ci-placeholder
+      NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: ci-placeholder.appspot.com
+      NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: "000000000000"
+      NEXT_PUBLIC_FIREBASE_APP_ID: 1:000000000000:web:ciplaceholder
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Run unit tests
+        run: node --test lib/password.test.mjs
+
+      - name: Build Next.js production bundle
+        run: npm run build
+
+  deploy-hooks:
+    name: Trigger Optional Deploy Hooks (main)
+    runs-on: ubuntu-latest
+    needs: [backend, backend-docker, frontend]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    env:
+      RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+
+    steps:
+      - name: Trigger Render deploy hook (if configured)
+        if: env.RENDER_DEPLOY_HOOK_URL != ''
+        run: curl -fsSL -X POST "$RENDER_DEPLOY_HOOK_URL" > /dev/null
+
+      - name: Trigger Vercel deploy hook (if configured)
+        if: env.VERCEL_DEPLOY_HOOK_URL != ''
+        run: curl -fsSL -X POST "$VERCEL_DEPLOY_HOOK_URL" > /dev/null
