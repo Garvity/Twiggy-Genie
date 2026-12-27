@@ -1,10 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Bike, CheckCircle2, Radio, XCircle } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { isApiError } from "@/lib/errors";
 import { formatRupees } from "@/lib/money";
+import {
+  isTerminalOrderStatus,
+  subscribeOrderEvents,
+} from "@/lib/order-tracking";
 import { streamSse } from "@/lib/sse";
 import type { OrderOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -16,8 +21,6 @@ const ORDER_STEPS = [
   { key: "OUT_FOR_DELIVERY", label: "On the way" },
   { key: "DELIVERED", label: "Delivered" },
 ] as const;
-
-const TERMINAL_STATUSES = new Set(["DELIVERED", "CANCELLED"]);
 
 interface LiveOrderTrackerProps {
   orderId: string;
@@ -43,49 +46,45 @@ export function LiveOrderTracker({
   const [eta, setEta] = useState<number | undefined>(etaMinutes);
   const [live, setLive] = useState(false);
 
-  const isTerminal = TERMINAL_STATUSES.has(status);
+  const onStatusChangeRef = useRef(onStatusChange);
+  const statusRef = useRef(initialStatus);
+  useEffect(() => {
+    onStatusChangeRef.current = onStatusChange;
+  }, [onStatusChange]);
+
+  const isTerminal = isTerminalOrderStatus(status);
 
   useEffect(() => {
-    if (!token || !orderId || TERMINAL_STATUSES.has(initialStatus)) return;
+    if (!token || !orderId || isTerminalOrderStatus(statusRef.current)) return;
     const controller = new AbortController();
 
-    async function subscribe() {
-      setLive(true);
-      try {
-        await streamSse(
-          `/api/orders/${encodeURIComponent(orderId)}/events?poll_seconds=2&max_ticks=60`,
-          {
-            method: "GET",
-            token,
-            signal: controller.signal,
-            onEvent: (ev) => {
-              if (ev.event !== "status") return;
-              try {
-                const parsed = JSON.parse(ev.data) as OrderOut;
-                setStatus(parsed.status);
-                setEta(parsed.eta_minutes);
-                onStatusChange?.(parsed.status, parsed.eta_minutes);
-                void queryClient.invalidateQueries({ queryKey: ["orders"] });
-                if (TERMINAL_STATUSES.has(parsed.status)) {
-                  setLive(false);
-                }
-              } catch {
-                // Ignore malformed SSE payload.
-              }
-            },
-          },
-        );
-      } catch {
-        // Silently degrade to last known status on network abort/error.
-      } finally {
-        setLive(false);
-      }
-    }
+    void subscribeOrderEvents<OrderOut>({
+      orderId,
+      token,
+      initialStatus: statusRef.current,
+      signal: controller.signal,
+      pollSeconds: 2,
+      maxTicks: 45,
+      streamFn: streamSse,
+      isFatalError: (err) => isApiError(err) && (err.status === 401 || err.status === 403 || err.status === 404),
+      onConnectionChange: (connected) => {
+        if (!controller.signal.aborted) {
+          setLive(connected);
+        }
+      },
+      onStatus: (parsed) => {
+        statusRef.current = parsed.status;
+        setStatus(parsed.status);
+        setEta(parsed.eta_minutes);
+        onStatusChangeRef.current?.(parsed.status, parsed.eta_minutes);
+        void queryClient.invalidateQueries({ queryKey: ["orders"] });
+      },
+    });
 
-    void subscribe();
-    return () => controller.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orderId, token, initialStatus]);
+    return () => {
+      controller.abort();
+    };
+  }, [orderId, token, queryClient]);
 
   const cancelled = status === "CANCELLED";
   const currentIdx = ORDER_STEPS.findIndex((s) => s.key === status);

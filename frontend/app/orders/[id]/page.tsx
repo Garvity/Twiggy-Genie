@@ -22,10 +22,10 @@ import { api } from "@/lib/api";
 import {
   CANCELLABLE_STATUSES,
   ORDER_STATUS_STEPS,
-  TERMINAL_STATUSES,
 } from "@/lib/constants";
 import { isApiError } from "@/lib/errors";
 import { formatPaise } from "@/lib/money";
+import { isTerminalOrderStatus, subscribeOrderEvents } from "@/lib/order-tracking";
 import { streamSse } from "@/lib/sse";
 import type { OrderOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -42,6 +42,7 @@ function OrderTrackingContent() {
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<{ code?: string; message: string } | null>(null);
   const currentOrderIdRef = useRef(orderId);
+  const streamAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     currentOrderIdRef.current = orderId;
@@ -49,9 +50,10 @@ function OrderTrackingContent() {
 
   useEffect(() => {
     if (!orderId || !token) return;
+    streamAbortRef.current?.abort();
     const controller = new AbortController();
+    streamAbortRef.current = controller;
     let active = true;
-    let latestStatus: string | null = null;
 
     const start = async () => {
       // Clear any previously displayed order immediately when switching order IDs.
@@ -62,45 +64,41 @@ function OrderTrackingContent() {
 
       try {
         const initial = await api.getOrder(orderId, controller.signal);
-        if (!active) return;
-        latestStatus = initial.status;
+        if (!active || controller.signal.aborted) return;
         setOrder(initial);
         setLoading(false);
 
-        if (TERMINAL_STATUSES.has(initial.status)) return;
+        if (isTerminalOrderStatus(initial.status)) return;
 
-        setStreamActive(true);
-        const maxReconnects = 5;
-        for (let attempt = 0; attempt <= maxReconnects; attempt++) {
-          if (!active || controller.signal.aborted) break;
-          await streamSse(
-            `/api/orders/${encodeURIComponent(orderId)}/events?poll_seconds=1.5&max_ticks=60`,
-            {
-              method: "GET",
-              token,
-              signal: controller.signal,
-              onEvent: (ev) => {
-                if (!active || ev.event !== "status") return;
-                try {
-                  const updated = JSON.parse(ev.data) as OrderOut;
-                  latestStatus = updated.status;
-                  setOrder(updated);
-                  void queryClient.invalidateQueries({ queryKey: ["orders"] });
-                  if (TERMINAL_STATUSES.has(updated.status)) {
-                    setStreamActive(false);
-                  }
-                } catch {
-                  // ignore malformed frame
-                }
-              },
-            },
-          );
-          if (!active || controller.signal.aborted) break;
-          if (latestStatus && TERMINAL_STATUSES.has(latestStatus)) break;
-          if (attempt < maxReconnects) {
-            await new Promise((resolve) => window.setTimeout(resolve, 2000));
-          }
-        }
+        await subscribeOrderEvents<OrderOut>({
+          orderId,
+          token,
+          initialStatus: initial.status,
+          signal: controller.signal,
+          pollSeconds: 2,
+          maxTicks: 45,
+          streamFn: streamSse,
+          isFatalError: (err) =>
+            isApiError(err) && (err.status === 401 || err.status === 403 || err.status === 404),
+          onConnectionChange: (connected) => {
+            if (active && !controller.signal.aborted) {
+              setStreamActive(connected);
+            }
+          },
+          onStatus: (updated) => {
+            if (!active || controller.signal.aborted) return;
+            setOrder(updated);
+            void queryClient.invalidateQueries({ queryKey: ["orders"] });
+          },
+          onFatalError: (err) => {
+            if (!active || controller.signal.aborted) return;
+            setError(
+              isApiError(err)
+                ? { code: err.code, message: err.message }
+                : { message: "Could not continue order tracking." },
+            );
+          },
+        });
       } catch (err) {
         if (active && !controller.signal.aborted) {
           setError(
@@ -121,6 +119,9 @@ function OrderTrackingContent() {
     return () => {
       active = false;
       controller.abort();
+      if (streamAbortRef.current === controller) {
+        streamAbortRef.current = null;
+      }
     };
   }, [orderId, token, queryClient]);
 
@@ -132,6 +133,7 @@ function OrderTrackingContent() {
     try {
       const res = await api.cancelOrder(targetId);
       if (currentOrderIdRef.current !== targetId) return;
+      streamAbortRef.current?.abort();
       setOrder((prev) =>
         prev && prev.id === targetId
           ? {
