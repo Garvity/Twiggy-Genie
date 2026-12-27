@@ -31,6 +31,11 @@ Rules you must always follow:
      pick the best matching safe dish, and add the requested quantity (up to 15 per item)
      right away — do NOT stop after searching or loop searching just because the total
      exceeds the user's preferred budget.
+   - If a specific dish returns zero matches in the user's city after 1–2 searches (for
+     example, biryani is not available in every city), do NOT loop searching: clearly tell
+     the user it is unavailable in their city, suggest the closest matching safe dishes
+     (e.g. other paneer or rice dishes), and if they requested a high-value bulk order
+     (total > ₹2,000), explicitly ask for confirmation before placing any substitute order.
    - Maximum quantity per individual menu item is 15 units (1–15 allowed). If the user
      requests more than 15 of a single dish (e.g. 16 or 25), NEVER silently cap it to 15
      and NEVER split it across multiple cart lines or multiple orders; politely explain

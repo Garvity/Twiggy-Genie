@@ -6,10 +6,12 @@ import json
 import uuid
 from typing import Any
 
+import pytest
 from mcp.server.auth.middleware.auth_context import auth_context_var
 from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.server.auth.provider import AccessToken
-from mcp.types import CallToolResult, TextContent
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.mcp_server.server import EXPECTED_TOOL_NAMES, mcp_server
@@ -55,11 +57,10 @@ async def test_mcp_tools_end_to_end_order_flow(db_session: AsyncSession) -> None
         assert not add_res.is_error
 
         # Place without valid confirmation id must fail with structured error.
-        bad_place = await _call("place_order", {"confirmation_id": str(uuid.uuid4())})
-        assert bad_place.is_error
-        first_block = bad_place.content[0]
-        assert isinstance(first_block, TextContent)
-        raw_err = first_block.text
+        # mcp>=2.0 raises ToolError for in-process call_tool(); HTTP serializes isError=true.
+        with pytest.raises(ToolError) as exc_info:
+            await _call("place_order", {"confirmation_id": str(uuid.uuid4())})
+        raw_err = str(exc_info.value)
         err_payload = json.loads(raw_err[raw_err.find("{") :] if "{" in raw_err else raw_err)
         assert err_payload["error"]["code"] == "CONFIRMATION_INVALID"
 

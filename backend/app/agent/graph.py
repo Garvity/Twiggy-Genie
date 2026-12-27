@@ -43,6 +43,10 @@ from app.services.profile_service import missing_profile_fields, profile_incompl
 
 logger = logging.getLogger(__name__)
 
+# Cap repeated search_restaurants calls inside a single turn so sparse/missing dishes
+# (e.g. "paneer biryani" in Pune) fail gracefully instead of looping indefinitely.
+MAX_SEARCH_CALLS_PER_TURN = 4
+
 
 async def _safe_remember(
     remember_fn: Any,
@@ -271,6 +275,33 @@ def build_agent_graph(
                                     "error": {
                                         "code": "USER_DECLINED",
                                         "message": "User declined clearing the cart.",
+                                    }
+                                }
+                            ),
+                            tool_call_id=call_id,
+                            name=name,
+                        )
+                    )
+                    continue
+
+            if name == "search_restaurants":
+                search_calls = int(stats.get("search_calls_turn", 0)) + 1
+                stats["search_calls_turn"] = search_calls
+                if search_calls > MAX_SEARCH_CALLS_PER_TURN:
+                    outputs.append(
+                        ToolMessage(
+                            content=json.dumps(
+                                {
+                                    "error": {
+                                        "code": "SEARCH_LIMIT_REACHED",
+                                        "message": (
+                                            "You have already searched the catalog several times "
+                                            "in this turn. Do not search again. Use the dishes "
+                                            "already returned, or clearly tell the user if the "
+                                            "exact requested dish is unavailable in their city "
+                                            "and offer the closest safe alternatives or ask to "
+                                            "confirm before proceeding."
+                                        ),
                                     }
                                 }
                             ),

@@ -35,8 +35,8 @@ jobs:
       JWT_SECRET: ci-only-secret-key-not-for-production
       PUBLIC_BASE_URL: http://localhost:8000
       WEB_ORIGIN: http://localhost:3000
-      EVAL_ENABLED: "true"
       ENFORCE_OPEN_HOURS: "false"
+      EVAL_ENABLED: "true"
 
     steps:
       - uses: actions/checkout@v4

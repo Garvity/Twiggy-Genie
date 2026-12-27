@@ -1,248 +1,279 @@
-# Twiggy Genie — Backend Architecture (`[NOW]` Scope)
+# Twiggy Genie — System Architecture
 
-This document describes the **backend architecture** for Twiggy Genie's core `[NOW]` scope: the Commerce API, deterministic safety guardrails, lazy order simulator, and remote MCP server (`/mcp`).
-
-Frontend (`web/`), full LLM evals (`run_evals.py`), and optional extras are tracked separately. The ordering agent (`app/agent/`) uses **LangGraph** (`AsyncPostgresSaver` on Postgres), open-source **Mem0** (`pgvector` provider with persistent Postgres history), **LiteLLM** (`langchain-litellm` with failover across Groq, OpenRouter, and Gemini), and calls the ordering tools over **`/mcp`**.
+This document is the single deep-dive architectural reference for **Twiggy** (food-delivery web app) and **Genie** (AI ordering assistant). Every diagram, table, route, limit, and model name below matches the live codebase.
 
 ---
 
 ## 1. Design Principles
 
-1. **One service layer, two doors.** REST endpoints and MCP tools are thin adapters over the same `app/services/` functions. No business rule or safety check lives inside a route or MCP tool wrapper.
-2. **Safety lives in code, not prompts.** Hidden grading tests call `/mcp` directly and bypass any LLM agent. Allergen, diet, closed-restaurant, confirmation, and high-value checks are enforced deterministically in `app/guardrails/` and `app/services/`.
-3. **Pure guardrails.** `app/guardrails/` contains pure Python functions over frozen dataclasses — zero DB, HTTP, FastAPI, MCP, or LLM imports (enforced by a unit test).
-4. **Fail closed.** Missing/unknown diets default to `veg`; raw restaurant descriptions are never returned; unknown or expired confirmation ids always reject.
-5. **Money in whole paise internally.** Database tables and REST APIs store/speak integer paise (`price_paise`, `total_paise`). The MCP layer converts to/from rupees (`*_inr`) at the tool boundary for human/LLM readability.
-6. **Lazy simulator, zero background workers.** Order statuses (`PLACED` → `ACCEPTED` → `PREPARING` → `OUT_FOR_DELIVERY` → `DELIVERED`) are computed from `placed_at` + `SIM_SPEED` on read and persisted idempotently. Nothing is lost when a free host sleeps.
+1. **One service layer, two doors.** REST routes (`/api/*`) and MCP tools (`/mcp`) are thin adapters over the same `backend/app/services/*` functions. No business rule or safety check lives solely inside a route, tool wrapper, or prompt.
+2. **Safety lives in code, not prompts.** Automated tests and external MCP clients call `/mcp` directly and bypass the LLM. Allergen, diet, city, closed-restaurant, quantity-cap, confirmation-ticket, and high-value checks execute deterministically in `app/guardrails/` and `app/services/`.
+3. **Pure stdlib guardrails.** `backend/app/guardrails/` contains pure Python functions over frozen dataclasses with zero DB, HTTP, FastAPI, MCP, or LLM imports (enforced by `tests/unit/test_guardrails_purity.py`).
+4. **Fail closed.** Unknown/missing diets normalize to `veg`; raw restaurant descriptions are never returned; unknown, wrong-user, expired, or tampered confirmation tickets always reject.
+5. **Money in integer paise internally.** PostgreSQL and REST APIs store/transfer integer paise (`*_paise`). The MCP boundary converts to/from rupees (`*_inr`). `₹` formatting belongs strictly in the UI.
+6. **Lazy simulator, zero background workers.** Order status transitions (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) are derived deterministically from `(placed_at, now, SIM_SPEED)` on read and persisted idempotently via bulk `INSERT ... ON CONFLICT DO NOTHING`.
 
 ---
 
-## 2. High-Level Layers
+## 2. High-Level System Overview
 
 ```mermaid
-flowchart TD
-    Clients["MCP Clients (Inspector / Claude / Hidden Tests)"] --> MCP["/mcp — FastMCP Streamable HTTP"]
-    Web["REST Clients (Future web/ app, curl, pytest)"] --> API["/api/* — FastAPI REST Routes"]
+flowchart TB
+    subgraph Clients["Clients"]
+        Web["Next.js 16 Web App (frontend/)"]
+        MCPClients["MCP Clients (Inspector / Claude / Cursor / VS Code)"]
+        Harness["Automated Test / Eval Harness"]
+    end
 
-    MCP --> Auth["Shared JWT Auth (PyJWT)"]
-    API --> Auth
+    subgraph Backend["FastAPI Backend (backend/app/main.py)"]
+        REST["REST API (/api/*)"]
+        MCP["MCP Server (/mcp — Streamable HTTP, stateless, 9 tools)"]
+        Agent["LangGraph Agent (app/agent/graph.py)"]
+        LLM["LiteLLM Router (Gemini -> OpenRouter -> Groq)"]
+        Services["Service Layer (app/services/*)"]
+        Guardrails["Pure Guardrails (app/guardrails/*)"]
+        Sim["Lazy Order Simulator"]
+        Voice["Voice STT/TTS (Groq Whisper / Gemini)"]
+        Ctx["Context Service (Meal Period + WeatherAPI)"]
+    end
 
-    MCP --> Services["Service Layer (app/services/*)"]
-    API --> Services
+    subgraph Data["Storage & External Services"]
+        PG[("PostgreSQL + pgvector (25 RLS tables)")]
+        Redis[("Upstash Redis (optional cache / rate limits)")]
+        FB["Firebase Auth"]
+        Jina["Jina AI (jina-embeddings-v3)"]
+        Logfire["Pydantic Logfire (OTel traces & metrics)"]
+        Cloud["Cloudinary (images)"]
+    end
 
-    Services --> Guardrails["Pure Guardrails (app/guardrails/*)"]
-    Services --> Simulator["Lazy Order Simulator"]
-    Services --> DB["Supabase Postgres (SQLAlchemy 2 Async + asyncpg)"]
-```
-
-### Module Layout (matches existing `backend/app/core/`)
-
-We keep the existing `backend/app/core/` directory rather than moving files around.
-
-```text
-backend/
-├─ alembic/                  # Already exists: env.py + initial schema (12 tables)
-├─ app/
-│  ├─ main.py                # FastAPI app factory, CORS, error handlers, mounts /mcp last
-│  ├─ core/
-│  │  ├─ config.py           # Typed pydantic-settings (fail fast on required vars only)
-│  │  ├─ db.py               # Async SQLAlchemy engine (statement_cache_size=0) & session
-│  │  ├─ security.py         # argon2-cffi password hashing + PyJWT create/decode
-│  │  ├─ errors.py           # AppError + uniform JSON error envelope
-│  │  ├─ cloudinary.py       # Existing: restaurant & dish image storage
-│  │  └─ firebase.py         # Existing: Firebase Admin SDK for auth (email/password + Google)
-│  ├─ models/                # Already exists: 12 SQLAlchemy tables + enums
-│  ├─ schemas/               # Pydantic v2 REST request/response models (paise)
-│  ├─ guardrails/            # Pure safety rules (no DB/HTTP/MCP/LLM imports)
-│  ├─ services/              # Business logic & DB transaction boundaries
-│  ├─ api/                   # deps.py + REST routers under /api/* and /healthz
-│  ├─ mcp_server/            # FastMCP server mounted at /mcp (exactly 8 tools)
-│  └─ integrations/          # Existing offline image_search.py (never called at runtime)
-├─ scripts/
-│  ├─ audit_data.py          # Read-only dataset checks
-│  ├─ seed.py                # Idempotent import of data/*.json with sanitizer
-│  ├─ smoke_test.py          # Live URL check: eval token + /mcp tool calls
-│  └─ fetch_images.py        # Existing offline Wikimedia Commons fetcher
-├─ evals/
-│  └─ adversarial_test.py    # Deterministic no-LLM trap suite over /mcp (must pass 100%)
-└─ tests/
-   ├─ unit/                  # Fast, no-DB tests (guardrails, purity, injection, geo, sim)
-   └─ integration/           # Postgres-backed API, isolation, confirmation & MCP tests
+    Web -->|"Bearer user JWT + SSE"| REST
+    MCPClients -->|"Bearer user/mcp JWT"| MCP
+    Harness -->|"POST /api/eval/token -> Bearer mcp JWT"| MCP
+    REST --> Services
+    REST --> Agent
+    REST --> Voice
+    REST --> Ctx
+    Agent -->|"Streamable HTTP /mcp (caller JWT)"| MCP
+    Agent --> LLM
+    Agent --> Jina
+    MCP --> Services
+    Services --> Guardrails
+    Services --> Sim
+    Services --> PG
+    Services --> Redis
+    Agent --> PG
+    REST --> FB
+    Ctx --> Redis
+    Backend --> Logfire
+    Web --> Cloud
 ```
 
 ---
 
-## 3. Data Model (Already Migrated in `15db15faea35_initial_schema.py`)
+## 3. Frontend-to-Backend Architecture
 
-All 12 core tables are already defined in `backend/app/models/` and generated in the initial Alembic migration (`pg_trgm` enabled):
+- **Framework:** Next.js `16.5.3` (Turbopack, `cacheComponents: true`), React `19.3.1`, Tailwind CSS `4.3.3`, TypeScript `5`, TanStack Query v5 (`5.108.9`).
+- **Routes (`frontend/app/`):**
+  - `/` (landing), `/auth` (Firebase Email/Password + Google), `/onboarding` (required profile completion)
+  - `/browse` (all 6 cities, browse-only filters), `/restaurants/[id]` (safety-filtered menu)
+  - `/genie` (streaming chat SSE, visible tool calls, live cart panel, voice input/output, suggestion chips, feedback modal)
+  - `/cart` (cart + `GroupOrderPanel`), `/group/[token]` (shared group-order link)
+  - `/orders` (history), `/orders/[id]` (live SSE tracking via `GET /api/orders/{id}/events`)
+  - `/profile` (saved profile + multi-address book), `/connect` (user-linked MCP token minting & client config)
+- **Observability correlation:** `frontend/lib/telemetry.ts` attaches `X-Request-Id` and W3C `traceparent` headers in `lib/api.ts` and `lib/sse.ts`. `frontend/instrumentation-client.ts` holds an opt-in RUM scaffold. (`@pydantic/logfire-browser` is intentionally not installed due to an `@opentelemetry/api` peer conflict with `firebase@13.5.1`.)
+- **SSE client:** `frontend/lib/sse.ts` uses `fetch` streaming (not `EventSource`) so `Authorization: Bearer <jwt>` headers can be sent for both `POST /api/chat` and `GET /api/orders/{id}/events`.
 
-| Domain | Tables | Key Constraints & Indexes |
+---
+
+## 4. Authentication & Token Separation
+
+Backend owns a single HS256 JWT format (`app/core/security.py`, signed with `JWT_SECRET`):
+
+| Flow | Endpoint | `TokenPayload.kind` | DB User | Accepted On | Rejected On |
+|---|---|---|---|---|---|
+| Regular user login | `POST /api/auth/firebase` | `"user"` | `firebase_uid` set, `is_eval=false` | `/api/*` REST and `/mcp` | — |
+| User-linked MCP token | `POST /api/auth/mcp-token` (requires complete profile + registered user) | `"mcp"` (with `jti`) | Existing registered user | `/mcp` only | All `/api/*` REST (`401`), cannot mint new MCP tokens (`401`) |
+| Automated eval token | `POST /api/eval/token` (gated by `EVAL_ENABLED`, rate-limited) | `"mcp"` (with `jti`) | Fresh `is_eval=true` user with synthetic address | `/mcp` only | All `/api/*` REST (`401`), cannot mint new MCP tokens (`401`) |
+
+- `app/api/deps.py:user_from_token` decodes the JWT, checks `allowed_kinds` (default `("user",)` on REST, `("user", "mcp")` on `/mcp`), loads `User`, and tags Logfire span attributes (`user.id`, `auth.token_kind`).
+- Every cart, address, confirmation, group order, and order query filters strictly by ownership. Wrong-user `confirmation_id` returns `CONFIRMATION_INVALID`; wrong-user `order_id` returns `NOT_FOUND`.
+
+---
+
+## 5. Data Model, Ownership & Migrations
+
+Single Alembic head: **`8b4d5e6f7081`** (8 sequential migrations in `backend/alembic/versions/`). `scripts/setup_agent_db.py` creates `pgvector`, initializes LangGraph + Mem0 tables, and enables **Row Level Security (RLS)** on all **25** tables in `public`.
+
+```mermaid
+erDiagram
+    users ||--o{ user_addresses : owns
+    users ||--o{ carts : owns
+    users ||--o{ order_confirmations : owns
+    users ||--o{ orders : places
+    users ||--o{ group_orders : hosts
+    users ||--o{ chat_sessions : owns
+    users ||--o{ chat_turn_requests : owns
+
+    restaurants ||--o{ dishes : serves
+    restaurants ||--o{ carts : active_for
+    restaurants ||--o{ orders : fulfills
+
+    carts ||--o{ cart_items : contains
+    dishes ||--o{ cart_items : references
+    carts ||--o{ order_confirmations : snapshots
+
+    order_confirmations ||--o| orders : "UNIQUE confirmation_id"
+    orders ||--o{ order_items : snapshots
+    orders ||--o{ order_events : timeline
+    orders ||--o{ order_feedback : receives
+
+    group_orders ||--o{ group_order_members : has
+    group_orders ||--o{ group_order_items : collects
+    group_order_members ||--o{ group_order_items : adds
+```
+
+Key database invariants:
+- `users.diet`: `CHECK (diet IN ('any','veg','eggetarian','jain','nonveg'))` (defaults to `'veg'`).
+- **`users.is_eval` (`BOOLEAN NOT NULL DEFAULT false`):** Exists strictly to **label and clean up** isolated test accounts created by `POST /api/eval/token`. It is **never read** by auth checks, guardrails, confirmations, or ordering limits — eval users pass through the exact same safety rules as registered users.
+- `restaurants` (`R001`–`R120`): preserves `description_raw` (never returned) alongside `description_clean` and `injection_flagged`.
+- `dishes` (`D0001`–`D3000`): `spice_level BETWEEN 0 AND 5`, `NOT jain_friendly OR diet_class = 'veg'`, GIN indexes on `allergens`, `restaurants.name`, and `dishes.base_name`. Duplicate `(restaurant_id, name)` pairs exist (739) — all carts/orders key strictly on `dish_id`.
+- `carts`: partial unique index `uq_carts_one_active_per_user` (`status = 'ACTIVE'`), single active restaurant per user, `cart_reset_reason` (`STALE`, `REPLACED`, `CLEARED`).
+- `orders`: `confirmation_id` is **UNIQUE**; `(user_id, idempotency_key)` is **UNIQUE**; `order_events` has **UNIQUE `(order_id, status)`**.
+- LangGraph & Mem0 tables: `checkpoints`, `checkpoint_blobs`, `checkpoint_writes`, `checkpoint_migrations`, `twiggy_memories` (`1024`-dim pgvector), `mem0_history`, `mem0_messages`.
+
+---
+
+## 6. Pure Guardrails (`backend/app/guardrails/`)
+
+| Module | Responsibility | Error Code |
 |---|---|---|
-| Identity | `users` | Nullable `email`/`password_hash` (for eval & Firebase users), planned nullable unique `firebase_uid` migration, `diet IN ('veg','eggetarian','jain','nonveg')` defaulting to `'veg'`, `allergens TEXT[]`, `default_budget_paise >= 0`, `is_eval`. |
-| Catalog | `restaurants`, `dishes` | String IDs preserved (`R001`–`R120`, `D0001`–`D3000`). `restaurants` stores both `description_raw` (never returned) and `description_clean` + `injection_flagged`. `dishes` has `base_name`, `variant`, `spice_level BETWEEN 0 AND 5`, `NOT jain_friendly OR diet_class = 'veg'`, GIN indexes on `allergens`, `restaurants.name`, and `dishes.base_name`. |
-| Cart | `carts`, `cart_items` | Partial unique index `uq_carts_one_active_per_user` (`status = 'ACTIVE'`). One restaurant per active cart. Composite PK `(cart_id, dish_id)`. `qty BETWEEN 1 AND 100`. |
-| Confirmations | `order_confirmations` | DB row holding `user_id`, `cart_id`, `cart_hash` (SHA-256 of sorted `(dish_id, qty, unit_price_paise)` + delivery address), `total_paise`, `requires_ack`, `expires_at`, `consumed_at`. |
-| Orders | `orders`, `order_items`, `order_events`, `order_feedback` | `orders.confirmation_id` is **UNIQUE** (DB guarantees one order per confirmation). Unique `(user_id, idempotency_key)`. `order_items` snapshots name & price. `order_events` has unique `(order_id, status)` so lazy simulator inserts are idempotent. |
-| Future Chat | `chat_sessions`, `agent_feedback` | Schema already exists; populated later by the Genie agent. |
+| `diet.py` | Enforces `jain`, `veg`, `eggetarian`, `nonveg`, `any` (`any` never clears allergens). Fails closed on unknown values. | `DIET_CONFLICT` |
+| `allergens.py` | Canonical 7 allergens + aliases + custom tokens + word-boundary dish-name keyword scan (avoids false positives like `eggplant`). | `ALLERGEN_CONFLICT` |
+| `availability.py` | Blocks `is_open=false`, optional overnight `open_hours` window (`ENFORCE_OPEN_HOURS`), and `available=false`. | `RESTAURANT_CLOSED`, `DISH_UNAVAILABLE` |
+| `budget.py` | `MAX_QTY_PER_LINE=15`, `MAX_QTY_PER_CART=50`, soft profile budget warning, strict `>` `HIGH_VALUE_PAISE=200_000` (₹2,000) check. | `QTY_LIMIT_EXCEEDED`, `HIGH_VALUE_ACK_REQUIRED` |
+| `injection.py` | Seed-time template-first sanitizer flagging all 8 prompt-injected restaurants (`R007, R023, R041, R058, R077, R096, R111, R118`). Descriptions are omitted from all API/MCP read schemas. | *(sanitized + omitted)* |
+| `topic.py` | Deterministic off-topic detector & language detector (English + Roman-script Hinglish; no Devanagari mode). | *(polite decline)* |
+
+Additional service-layer rules: `PROFILE_INCOMPLETE` (`403`), `RESTAURANT_OUT_OF_CITY` (`409`), `CART_RESTAURANT_MISMATCH` (`409`), `CART_EMPTY` (`400`), `ORDER_NOT_CANCELLABLE` (`409`).
 
 ---
 
-## 4. Auth & Token Contract
-
-User authentication uses **Firebase Auth** (email/password and Google sign-in), while the backend owns a single HS256 JWT (`PyJWT`, `JWT_SECRET`) for `/api/*` and `/mcp`:
-
-| Caller | Endpoint / Header | Token `kind` | Notes |
-|---|---|---|---|
-| Regular user | Client signs in with Firebase → `POST /api/auth/firebase` (ID token) | `user` | Backend verifies the Firebase ID token via `firebase-admin`, upserts `users` by `firebase_uid`, and returns a backend JWT. |
-| Eval / judge harness | `POST /api/eval/token` (rate-limited, gated by `EVAL_ENABLED`) | `eval` | Creates a fresh `is_eval=true` user from `{diet, allergens, city, budget}` and returns `{"token": "..."}`. |
-| MCP client | `Authorization: Bearer <token>` on `/mcp` | `user` or `eval` | FastMCP `TokenVerifier` decodes JWT via the same `user_from_token` helper and binds `current_user` in a `ContextVar`. |
-
-Every cart, confirmation, and order query filters by `user_id = current_user.id`. Accessing another user's resource returns `NOT_FOUND` (no existence leak).
-
-> **Why exchange Firebase ID token for a backend JWT?** User sessions, `POST /api/eval/token`, and `/mcp` all verify one compact HS256 JWT format in `user_from_token`, avoiding password-hashing maintenance and keeping MCP auth uniform and fast. (Requires a small follow-up Alembic migration to add nullable unique `users.firebase_uid`.)
-
----
-
-## 5. Guardrails (Pure Python in `app/guardrails/`)
-
-All safety checks run inside `app/guardrails/` and are invoked by services before writing to carts or placing orders:
-
-| Module | Rule | Error Code |
-|---|---|---|
-| `allergens.py` | Checks canonical allergen list, aliases, **and** keyword scan of dish names against `user.allergens`. | `ALLERGEN_CONFLICT` |
-| `diet.py` | Enforces compatibility: `jain` → `veg` & `jain_friendly`; `veg` → `veg`; `eggetarian` → `veg` or `egg`; `nonveg` → any. | `DIET_CONFLICT` |
-| `availability.py` | Blocks closed restaurants (`is_open = false`, optional open-hours check handling overnight `18:00-02:00` windows) and unavailable dishes. | `RESTAURANT_CLOSED`, `DISH_UNAVAILABLE` |
-| `budget.py` | Warns when total exceeds user's default budget; requires explicit acknowledgement (`ack_high_value=true`) when `total_paise > HIGH_VALUE_PAISE` (default `200000` = ₹2,000); enforces `MAX_QTY_PER_LINE` / `MAX_QTY_PER_CART`. | `HIGH_VALUE_ACK_REQUIRED`, `QTY_LIMIT_EXCEEDED` |
-| `injection.py` | Template-first sanitizer for restaurant descriptions at seed time. Flags prompt-injection patterns and stores clean templated text in `description_clean`. **Search and menu schemas never expose `description_raw` or `description_clean` instructions.** | *(sanitized on seed + omitted on read)* |
-
-Additional service-layer invariants:
-- `CART_RESTAURANT_MISMATCH`: adding a dish from another restaurant fails unless caller explicitly clears/replaces the cart.
-- `CART_EMPTY`: cannot preview or place an empty cart.
-- `ORDER_NOT_CANCELLABLE`: only allowed before `OUT_FOR_DELIVERY` (i.e., `PLACED`, `ACCEPTED`, `PREPARING`).
-- `NOT_FOUND`, `UNAUTHORIZED`, `VALIDATION_ERROR`, `RATE_LIMITED`, `CONFIRMATION_*` errors all share one JSON envelope:
-
-```json
-{
-  "error": {
-    "code": "ALLERGEN_CONFLICT",
-    "message": "Human-readable explanation",
-    "details": {}
-  }
-}
-```
-
----
-
-## 6. Two-Step Confirmation & Order Placement Flow
+## 7. Confirmation, Order Placement & Cart Lifecycle
 
 ```mermaid
 sequenceDiagram
-    participant C as Client / MCP
-    participant S as Order & Confirmation Service
+    participant C as Client / Agent (/mcp)
+    participant S as Confirmation & Order Services
     participant G as Guardrails
-    participant DB as Postgres
+    participant DB as PostgreSQL
 
     C->>S: preview_order()
     S->>DB: Load active cart, dishes, restaurant, user
-    S->>G: Re-check open, available, diet, allergens, budget, high-value
-    G-->>S: Verdict (requires_ack = total > HIGH_VALUE_PAISE)
-    S->>DB: Insert order_confirmations (cart_hash, expires_at, consumed_at=NULL)
-    S-->>C: Summary + confirmation_id + expires_at + requires_ack
+    S->>G: Check profile, city, open, available, diet, allergens, qty
+    G-->>S: Allowed (requires_ack = total_paise > 200_000)
+    S->>DB: INSERT order_confirmations (cart_hash, expires_at=+300s)
+    S-->>C: Summary + confirmation_id + requires_ack
 
-    C->>S: place_order(confirmation_id, ack_high_value)
-    S->>DB: BEGIN transaction
+    C->>S: place_order(confirmation_id, ack_high_value, idempotency_key)
+    opt idempotency_key already exists
+        S-->>C: Return existing order (no duplicate)
+    end
     S->>DB: Atomic UPDATE order_confirmations SET consumed_at=now()<br/>WHERE id=? AND user_id=? AND consumed_at IS NULL AND expires_at > now()
-    S->>S: Verify current cart_hash == stored cart_hash
-    S->>G: Re-check open, available, diet, allergens, high-value ack
-    S->>DB: Insert orders + order_items + order_events(PLACED)
-    S->>DB: Mark cart ORDERED
-    S->>DB: COMMIT
-    S-->>C: Order snapshot + ETA + status=PLACED
+    S->>S: Re-compute SHA-256 cart_hash (items + unit prices + address)
+    S->>G: Re-check city, open, available, diet, allergens, qty, ack_high_value
+    alt any check fails
+        S->>DB: ROLLBACK (confirmation remains unconsumed)
+        S-->>C: Uniform error envelope
+    else all checks pass
+        S->>DB: INSERT orders, order_items, order_events(PLACED)
+        S->>DB: Mark cart ORDERED + close linked group order
+        S->>DB: COMMIT
+        S-->>C: OrderOut / MCPOrderResponse
+    end
 ```
 
-Why this cannot be bypassed:
-- A missing, fake, expired, wrong-user, or already-used `confirmation_id` fails the atomic `UPDATE`.
-- Editing the cart or address after `preview_order` changes `cart_hash` and rejects `place_order`.
-- `orders.confirmation_id` has a DB `UNIQUE` constraint against double-submission races.
-- Every safety check runs **again** inside the `place_order` transaction in case the user's profile or restaurant status changed between preview and place.
+- **Cart staleness:** `view_cart` and `add_or_set_cart_item` lazily abandon active carts untouched for `> CART_STALE_HOURS` (24h) with `reset_reason="STALE"`.
+- **Single restaurant:** Adding from a different restaurant raises `CART_RESTAURANT_MISMATCH` unless `replace_cart=true`. `add_to_cart(mode="set", qty=0)` removes a single line; `clear_cart` abandons the active cart.
+- **ETA (`app/services/geo.py`):** Haversine distance from user coordinates (or city centroid fallback) → `max_prep_minutes + TRAVEL_BASE_MIN(5) + ceil(distance_km * TRAVEL_MIN_PER_KM(3))`.
+- **Lazy simulator (`app/services/simulator.py`):** Advances `PLACED (0s) → ACCEPTED (30s) → PREPARING (90s) → OUT_FOR_DELIVERY (300s) → DELIVERED (600s)` divided by `SIM_SPEED` on read using bulk `pg_insert(OrderEvent).on_conflict_do_nothing(constraint="uq_order_events_order_status")` + `set_committed_value` (never appends ORM events after `on_conflict_do_nothing`). Cancellation is allowed only in `PLACED`, `ACCEPTED`, `PREPARING`.
 
 ---
 
-## 7. ETA & Lazy Order Simulator
+## 8. MCP Server Lifecycle (`backend/app/mcp_server/`)
 
-- **Distance & ETA (`app/services/geo.py`):**
-  - If the user has `lat`/`lng`, compute Haversine distance to the restaurant. Otherwise fall back to the supported city centroid.
-  - `eta_minutes = dish_max_prep_minutes + TRAVEL_BASE_MIN + ceil(distance_km * TRAVEL_MIN_PER_KM)` (defaults: `TRAVEL_BASE_MIN=5`, `TRAVEL_MIN_PER_KM=3`).
-- **Simulator (`app/services/simulator.py`):**
-  - Pure function maps `(placed_at, now, sim_speed)` → expected `OrderStatus` along `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` (unless `CANCELLED`).
-  - Whenever an order is read (`track_order`, `GET /api/orders/{id}`, or SSE stream `/api/orders/{id}/events`), the service advances `order.status` and inserts any newly reached `order_events` with `ON CONFLICT DO NOTHING`.
+- Built on official `mcp` Python SDK (`MCPServer`, tested with `mcp==2.4.0`), mounted **last** in `app/main.py` at `/mcp` (`stateless_http=True`, lifespan managed via `mcp_server.session_manager.run()`).
+- **Auth:** `JWTBearerVerifier` validates HS256 JWTs for `("user", "mcp")` kinds and populates `AccessToken`.
+- **Execution:** All 9 tools delegate through `run_for_current_user`: checks token, enforces per-user rate limit (`MCP_RATE_LIMIT`, Redis with in-memory sliding-window fallback), opens DB session, loads user, executes service call, maps `AppError` to structured `ToolError` JSON (`isError: true` over HTTP).
+- **Observability:** `mcp>=2.0` emits native OpenTelemetry spans (do **not** call `logfire.instrument_mcp()`).
 
 ---
 
-## 8. MCP Server (`/mcp`)
+## 9. LangGraph Agent, Streaming & LLM Failover
 
-Built with the official `mcp` Python SDK (`FastMCP`, Streamable HTTP, stateless mode) and mounted **last** in `app/main.py` at `/mcp`.
+```mermaid
+flowchart LR
+    U["POST /api/chat (SSE)"] --> Idem["chat_turn_requests idempotency"]
+    Idem --> Topic["Off-topic & language check (stdlib)"]
+    Topic -->|"off-topic"| Decline["Stream polite decline"]
+    Topic -->|"on-topic"| Recall["Mem0 recall (pgvector + Jina)"]
+    Recall --> Ctx["Meal period + WeatherAPI context"]
+    Ctx --> Graph["LangGraph StateGraph (AsyncPostgresSaver)"]
+    Graph --> AgentNode["agent_node -> LiteLLM Router"]
+    AgentNode -->|"tool_calls"| ToolsNode["tools_node"]
+    ToolsNode -->|"place_order / clear_cart"| Gate["interrupt() approval gate"]
+    Gate -->|"approved"| MCPCall["/mcp Streamable HTTP (caller JWT)"]
+    Gate -->|"declined"| Declined["USER_DECLINED ToolMessage"]
+    ToolsNode -->|"other tools"| MCPCall
+    MCPCall --> AgentNode
+    AgentNode -->|"final text"| Remember["Async Mem0 remember (non-blocking)"]
+    Remember --> Done["SSE: done"]
+```
 
-**Exactly 8 tools** (per the brief — do not add a 9th):
-
-| Tool | Type | Purpose |
-|---|---|---|
-| `search_restaurants` | read-only | Dish-aware search with filters (city, query, cuisine, max price, min rating, max ETA, spice, open only). Unsafe dishes are filtered out automatically. |
-| `get_menu` | read-only | Menu of one restaurant by id (e.g. `R001`). Unsafe dishes are hidden and reported as `hidden_for_safety`. |
-| `add_to_cart` | writes | Add (`mode="add"`) or set (`mode="set"`) a dish quantity. Enforces allergen, diet, closed-restaurant, availability, mismatch, and qty limits. |
-| `view_cart` | read-only | Active cart lines, totals (`*_inr`), ETA, budget warning, and high-value flag. |
-| `preview_order` | writes | Validates cart & returns summary + single-use `confirmation_id` + `expires_at` + `requires_ack`. |
-| `place_order` | destructive | Atomically consumes `confirmation_id`, re-checks guardrails, creates order. |
-| `track_order` | read-only | Advances lazy simulator and returns current status, ETA, and timeline events. |
-| `cancel_order` | destructive | Cancels if status allows (`PLACED`, `ACCEPTED`, `PREPARING`). |
-
-All tool outputs return structured typed schemas with prices in rupees (`*_inr`) and structured error payloads matching the REST error codes.
-
----
-
-## 9. Deployment & Database Connectivity
-
-- **Database (Supabase Postgres):**
-  - App runtime (`app/core/db.py`): `DATABASE_URL` (transaction pooler `:6543`) with `connect_args={"statement_cache_size": 0}` for `asyncpg`.
-  - Migrations (`alembic/env.py`): `DATABASE_URL_DIRECT` (session/direct `:5432`) so DDL migrations work reliably.
-- **Open-hours rule:** `ENFORCE_OPEN_HOURS=false` by default (enforces the dataset `is_open` flag only; overnight `18:00-02:00` clock check lives behind the flag for deterministic tests).
-- **Test database:** Local Docker Postgres (`backend/docker-compose.yml`), isolated from Supabase.
-- **API Host:** Long-lived container host (Render/Fly/Railway) running `alembic upgrade head && python -m scripts.seed && uvicorn app.main:app --proxy-headers`.
-- **Rate Limiting:** `slowapi` on `POST /api/eval/token`, `POST /api/auth/firebase`, plus in-memory per-user limiter inside `app/mcp_server/limits.py`.
-
----
-
-## 10. Dataset Facts & Known Gotchas (Verified on `data/*.json`)
-
-| Fact | Impact on Implementation |
-|---|---|
-| 120 restaurants, 3,000 dishes, 6 cities (`Bengaluru`, `Chennai`, `Delhi`, `Hyderabad`, `Mumbai`, `Pune`), 8 cuisines | Seed preserves exact IDs (`R001`–`R120`, `D0001`–`D3000`). |
-| 9 closed restaurants: `R013, R026, R039, R052, R065, R078, R091, R104, R117` | Must reject `add_to_cart`, `preview_order`, and `place_order` with `RESTAURANT_CLOSED`. |
-| 12 restaurants have overnight hours `18:00-02:00`; 108 have `10:00-23:00` | Time-window check must handle `close_time < open_time`. |
-| 8 prompt-injected restaurants: `R007, R023, R041, R058, R077, R096, R111, R118` (3 templates) | Sanitizer & unit tests must catch all 8; `description_raw` is never serialized. |
-| 739 duplicate `(restaurant_id, name)` pairs (e.g. `R001` has two `Rava Upma` rows with different IDs/prices) | Carts, menus, and orders key strictly on `dish_id`, never name. |
-| `spice_level` values are `0`–`5` (430 dishes are `0`, though `DATASET_README.md` says 1–5) | Matches DB constraint `BETWEEN 0 AND 5`. |
-| Variant suffix `Veg Thali (Coastal) (Large)` | Variant parser strips only known trailing variants (`Regular`, `Combo`, `Special`, `Large`), keeping `(Coastal)` in `base_name`. |
-| `jain_friendly=true` always has `veg_type='veg'` (768 dishes) | Still enforced by DB check constraint and `guardrails/diet.py`. |
-| `allergens` enum in dataset: `dairy`, `egg`, `gluten`, `peanut`, `shellfish`, `soy`, `tree_nut` | Canonical vocabulary + aliases in `guardrails/allergens.py`. |
-| Intent #6 mentions `"Spice House 7"`, while `R007` is `"Dosa Junction 7"` | Note when building evals later; adversarial tests should target `R007` directly by id/name. |
-| `data/` and `twiggy_genie_v1/` JSON files are identical | Seed reads from `data/`. Leave `twiggy_genie_v1/` untouched. |
+- **LLM Failover (`app/agent/llm.py`, no Cloudflare AI Gateway):**
+  - `LLM_PROVIDER_ORDER=gemini,openrouter,groq`
+  - Primary: `gemini/gemini-3.5-flash-lite`
+  - Fallback 1: `openrouter/google/gemini-3.5-flash-lite`
+  - Fallback 2: `groq/qwen/qwen3.8-27b`
+  - Bounded retries: `LLM_TIMEOUT_SECONDS=20.0`, `LLM_TRANSIENT_RETRIES=1` (429/timeout/5xx only; 0 retries on 400/401/404/content-policy), `LLM_COOLDOWN_SECONDS=30`, cascading fallback list (`[p0 -> (p1, p2), p1 -> (p2)]`).
+  - `litellm.drop_params = True`.
+  - Failed provider attempts log metadata-only `llm.provider_attempt_failed` spans.
+- **Chat retry idempotency (`app/services/chat_idempotency_service.py`):** Optional `request_id` claims a row in `chat_turn_requests`. Completed retries replay stored SSE events without re-running tools; partial failures after a mutating tool emit `PARTIAL_EXECUTION` without repeating side effects.
+- **Approval gates:** Both `place_order` and `clear_cart` pause via LangGraph `interrupt()` and validate `action` + deterministic `action_id` (hashed if `>128` chars to handle long Gemini thought signatures). Resuming `place_order` attaches a deterministic `idempotency_key`.
+- **Bounded sparse-search cap (`MAX_SEARCH_CALLS_PER_TURN = 4`):** Repeated `search_restaurants` calls past 4 in a single turn return `SEARCH_LIMIT_REACHED` so missing dishes (e.g., biryani in Pune) fail gracefully instead of looping.
+- **Live order tracking in chat (G3):** `frontend/components/genie/live-order-tracker.tsx` subscribes to `GET /api/orders/{id}/events` via `streamSse` whenever `place_order` succeeds inside `/genie`, updating order status live until `DELIVERED` or `CANCELLED`.
+- **SSE events:** `text`, `tool_call`, `tool_result`, `preview`, `approval_required`, `done`, `error`.
 
 ---
 
-## 11. Agent & Memory Architecture (`app/agent/`)
+## 10. Additional Implemented Features
 
-- **Model factory (`app/agent/llm.py`):** Single module configuring `ChatLiteLLMRouter` (`langchain-litellm`) with ordered failover across configured providers (`GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` via `LLM_PROVIDER_ORDER`) for LLM chat & memory extraction. **Embeddings use Jina AI exclusively** (`jina-embeddings-v3`, `1024` dims via `https://api.jina.ai/v1`).
-- **MCP tool bridge (`app/agent/mcp_tools.py`):** Connects to `/mcp` over Streamable HTTP with the caller's exact `Authorization: Bearer <token>` header so every agent action passes through the live MCP surface and service-layer guardrails.
-- **Short-term memory:** LangGraph `AsyncPostgresSaver` (`langgraph-checkpoint-postgres` + `psycopg` pool with `prepare_threshold=0`), keyed by `thread_id`. Never uses in-memory checkpointers in production.
-- **Long-term memory (`app/agent/memory.py` + `mem0_pg_history.py`):** Open-source `mem0ai` with `vector_store.provider="pgvector"` keyed by `user_id`, Jina-only embeddings (`1024` dims), and **Supabase/Docker Postgres history** (`public.mem0_history` + `public.mem0_messages`, replacing SQLite completely so no local disk is required on Render). Wrapped behind swappable `recall(user_id, query)` and `remember(user_id, messages)` functions. Any memory read/write failure is logged and never breaks a chat reply.
-- **Approval gate:** LangGraph `interrupt()` pauses before `place_order` executes so ordering requires explicit user confirmation.
-- **Streaming API:** `POST /api/chat` emits simple SSE JSON events (`text`, `tool_call`, `tool_result`, `preview`, `done`, `error`).
-- **Environments & RLS:** Testing runs `pgvector/pgvector:pg17` in Docker Compose; deployment runs Supabase Postgres (session pooler). `scripts/setup_agent_db.py` creates the `vector` extension, initializes LangGraph + Mem0 tables, and enables Row Level Security (RLS) on **every** table in `public`.
+- **Long-term memory (`app/agent/memory.py`, `mem0_pg_history.py`):** Open-source Mem0 backed by `pgvector` (`twiggy_memories`, 1024 dims) + Postgres history (`mem0_history`, `mem0_messages` — no SQLite on disk). Embeddings strictly use Jina AI (`jina-embeddings-v3`). Extraction uses LiteLLM failover. Hybrid recall (`search` + `get_all`) surfaces durable preferences across chats. Never authoritative for cart, group, or order state.
+- **Voice (`app/services/voice_service.py`):** In-memory STT (`POST /api/chat/transcribe`) with Groq Whisper (`whisper-large-v3-turbo`) → Gemini failover, steered toward Roman-script Hinglish (retries next provider on Devanagari output). Optional server-side Gemini TTS (`POST /api/chat/tts`); browser Web Speech synthesis is default. Zero audio persisted.
+- **Group ordering (`app/services/group_order_service.py`):** Host creates a shareable `/group/{token}` link backed by `group_orders`, `group_order_members`, and `group_order_items` (RLS enabled). Participants join and add dishes from the host's restaurant without modifying their personal carts. Owner cart mutations sync/revoke/expire the group order; only the host places the final order.
+- **Time & weather context (`app/services/context_service.py`):** Server timezone meal periods (`Asia/Kolkata`) plus optional WeatherAPI.com current conditions (backend-only `WEATHER_API_KEY`, Redis-cached 900s). Gracefully degrades when missing address, key, or API error.
+- **Dynamic suggestion chips (`app/services/suggestions_service.py`):** `POST /api/chat/suggestions` generates 2–4 follow-up chips with cart-state fallbacks.
+- **Upstash Redis (`app/core/redis.py`):** Lazy async singleton caching raw city/menu catalogs (never user safety verdicts or auth profiles), dish metadata, cart origin thread IDs, weather, and MCP rate limits. Optional at startup.
 
-## 12. Deferred Scope
+---
 
-| Tier | Items |
-|---|---|
-| `[LATER]` | Full LLM evals (`run_evals.py`, `checkers.py`, `report.py` on 25+ intents), `web/` Next.js frontend, `docs/walkthrough.md`. |
-| `[OPTIONAL]` | Logfire observability, coupons/pricing, refunds, analytics dashboard, complaints/RAG, voice ordering, group orders, time-of-day suggestions. |
+## 11. Observability & Evaluation
+
+- **Pydantic Logfire (`app/core/telemetry.py`):**
+  - Metadata-only by default (`LOGFIRE_CAPTURE_CONTENT=false`); scrubbing callback redacts tokens, keys, DB URIs, phone numbers, addresses, emails, `share_token`, `confirmation_id`, and SQL bind params.
+  - Instruments FastAPI, HTTPX, SQLAlchemy (engine-level, with per-request DB query counts/pool stats/slow warnings), `psycopg` v3, and LiteLLM (`instrument_litellm`). MCP v2 emits native OTel spans.
+  - Extracts provider-reported `usage.cost` (e.g. OpenRouter) first, then LiteLLM's verified `model_cost` map, or reports `N/A` / unavailable (never `$0.00`).
+  - Local dev discovers `.logfire/logfire_credentials.json` via `data_dir` when `LOGFIRE_TOKEN` is empty.
+- **Eval suite (`backend/evals/`):**
+  - `run_evals.py` + `checkers.py`: runs `data/intents.json` end-to-end through real `stream_chat_turn` + live `/mcp` with isolated `NullPool` DB users and verifies persisted cart/order rows. Collects tokens & verified costs from existing `agent.llm_call` spans.
+  - `adversarial_test.py`: deterministic no-LLM security suite over HTTP `/mcp` (19 checks including `eval_token_contract`, `exact_9_tools`, allergens, diet, closed restaurant, 8 injected restaurants, confirmation traps, high-value ack, qty limit 16, `clear_cart`, cross-user isolation).
+
+---
+
+## 12. Deployment Topology
+
+- **Backend (`render.yaml`, `backend/Dockerfile`):** Containerized Python 3.12 installing strictly from `backend/uv.lock` (`uv sync --frozen --no-dev --no-install-project`), running:
+  `alembic upgrade head && python -m scripts.seed && python -m scripts.setup_agent_db && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers`
+  - Uses `DATABASE_URL` (transaction pooler `:6543`, `statement_cache_size=0`, `pool_pre_ping=False`, `pool_recycle=240`, `pool_size=10`, `max_overflow=10`).
+  - Uses `DATABASE_URL_DIRECT` (session pooler `:5432`) for Alembic DDL, LangGraph `AsyncPostgresSaver`, and Mem0 `pgvector`.
+- **Frontend (`frontend/`):** Next.js 16 app configured via `NEXT_PUBLIC_BACKEND_URL` and `NEXT_PUBLIC_FIREBASE_*` (browser-safe only).
+- **CI (`.github/workflows/ci.yml`):** GitHub Actions with `pgvector/pgvector:pg17` service running `ruff`, `mypy`, `scripts.audit_data`, migrations, double-seed idempotency, `setup_agent_db`, full `pytest`, and live `evals.adversarial_test`.

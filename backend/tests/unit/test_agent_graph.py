@@ -1022,3 +1022,81 @@ async def test_clear_cart_long_gemini_call_id_round_trips_confirm() -> None:
     )
     assert cleared == 1
     assert any(name == "tool_result" and data["name"] == "clear_cart" for name, data in turn2)
+
+
+async def test_search_restaurants_capped_per_turn() -> None:
+    from app.agent.graph import MAX_SEARCH_CALLS_PER_TURN
+
+    invocations = 0
+
+    async def _fake_search(query: str = "") -> str:
+        nonlocal invocations
+        invocations += 1
+        return json.dumps({"city": "Pune", "total": 0, "results": [], "query": query})
+
+    class _LoopingSearchModel:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def bind_tools(self, _tools: list[Any]) -> _LoopingSearchModel:
+            return self
+
+        async def ainvoke(self, _messages: list[Any]) -> AIMessage:
+            self.calls += 1
+            if self.calls <= MAX_SEARCH_CALLS_PER_TURN + 1:
+                return AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "id": f"call_search_{self.calls}",
+                            "name": "search_restaurants",
+                            "args": {"query": "paneer biryani"},
+                        }
+                    ],
+                )
+            return AIMessage(content="Paneer biryani is not available in Pune.")
+
+    tool = StructuredTool.from_function(
+        coroutine=_fake_search,
+        name="search_restaurants",
+        description="Search restaurants",
+    )
+    user = User(
+        id=uuid.uuid4(),
+        name="Garv",
+        address="FC Road, Pune",
+        city="Pune",
+        diet="veg",
+        allergens=[],
+        default_budget_paise=50_000,
+    )
+
+    async def _noop_recall(_uid: str, _q: str) -> list[str]:
+        return []
+
+    async def _noop_remember(_uid: str, _msgs: list[dict[str, str]]) -> bool:
+        return True
+
+    events = _parse_sse(
+        [
+            ev
+            async for ev in stream_chat_turn(
+                user=user,
+                bearer_token="tok",
+                thread_id="thread-search-cap",
+                message="order 10 paneer biryanis",
+                model=_LoopingSearchModel(),
+                tools=[tool],
+                checkpointer=InMemorySaver(),
+                recall_fn=_noop_recall,
+                remember_fn=_noop_remember,
+            )
+        ]
+    )
+    assert invocations == MAX_SEARCH_CALLS_PER_TURN
+    assert any(
+        name == "tool_result"
+        and data["name"] == "search_restaurants"
+        and data["result"].get("error", {}).get("code") == "SEARCH_LIMIT_REACHED"
+        for name, data in events
+    )

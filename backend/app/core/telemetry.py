@@ -104,10 +104,6 @@ _PHONE_RE = re.compile(r"(?<!\d)(?:\+91[\s\-]?)?[6-9]\d{9}(?!\d)")
 _WHITESPACE_RE = re.compile(r"\s+")
 _SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._\-]{1,128}$")
 
-# Active pool checkout start timestamps keyed by connection id().
-_checkout_starts: dict[int, float] = {}
-_checkout_lock = threading.Lock()
-
 
 @dataclass
 class RequestTelemetry:
@@ -123,7 +119,6 @@ class RequestTelemetry:
     db_max_query_ms: float = 0.0
     db_slow_query_count: int = 0
     db_error_count: int = 0
-    db_pool_checkout_ms: float = 0.0
     query_fingerprints: Counter[str] = field(default_factory=Counter)
 
 
@@ -192,13 +187,6 @@ def scrub_callback(match: Any) -> Any:
     except Exception:
         return "[REDACTED]"
     return None
-
-
-def _transform_scrubbed_string(string_val: Any) -> str:
-    raw = getattr(string_val, "value", None)
-    if not isinstance(raw, str):
-        return ""
-    return _scrub_string(raw)
 
 
 def _find_logfire_config_dir() -> Path | None:
@@ -379,7 +367,7 @@ def _instrument_libraries(logfire_mod: Any, *, cfg: Settings) -> None:
         logger.warning("Failed to instrument httpx: %s", type(exc).__name__)
 
     try:
-        # Target psycopg v3 explicitly (psycopg2-binary is also installed for legacy tooling).
+        # Target psycopg v3 explicitly (used by LangGraph PostgresSaver & Mem0 history).
         logfire_mod.instrument_psycopg("psycopg", enable_commenter=False)
     except Exception as exc:
         logger.warning("Failed to instrument psycopg: %s", type(exc).__name__)
@@ -488,16 +476,6 @@ def instrument_sqlalchemy_engine(async_engine: AsyncEngine, *, cfg: Settings = s
             type(exc).__name__ if exc is not None else "Unknown",
             stmt,
         )
-
-    @event.listens_for(sync_engine.pool, "checkout")
-    def _on_pool_checkout(dbapi_conn: Any, _conn_rec: Any, _conn_proxy: Any) -> None:
-        with _checkout_lock:
-            _checkout_starts[id(dbapi_conn)] = time.perf_counter()
-
-    @event.listens_for(sync_engine.pool, "checkin")
-    def _on_pool_checkin(dbapi_conn: Any, _conn_rec: Any) -> None:
-        with _checkout_lock:
-            _checkout_starts.pop(id(dbapi_conn), None)
 
     _sqlalchemy_listeners_attached = True
 

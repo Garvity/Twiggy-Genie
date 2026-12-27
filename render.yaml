@@ -18,8 +18,6 @@ services:
         sync: false
       - key: WEB_ORIGIN
         sync: false
-      - key: EVAL_ENABLED
-        value: "true"
       - key: ENFORCE_OPEN_HOURS
         value: "false"
       - key: SIM_SPEED
@@ -30,6 +28,8 @@ services:
         value: "15"
       - key: CONFIRM_TTL_SECONDS
         value: "300"
+      - key: EVAL_ENABLED
+        value: "true"
       - key: FIREBASE_SERVICE_ACCOUNT_JSON
         sync: false
       - key: CLOUDINARY_CLOUD_NAME

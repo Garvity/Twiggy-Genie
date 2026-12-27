@@ -13,8 +13,16 @@ from app.core.errors import AppError
 from app.core.firebase import verify_firebase_id_token
 from app.core.security import create_access_token, decode_access_token
 from app.core.telemetry import set_request_user_context, start_span
-from app.guardrails import ErrorCode, status_for_code
+from app.guardrails import (
+    ErrorCode,
+    normalize_allergens,
+    normalize_diet,
+    status_for_code,
+)
 from app.models import User
+from app.schemas.auth import EvalTokenRequest
+from app.schemas.common import rupees_to_paise
+from app.services.geo import city_centroid, normalize_city
 from app.services.profile_service import require_complete_profile
 
 FirebaseVerifier = Callable[[str], dict[str, Any]]
@@ -77,6 +85,7 @@ async def exchange_firebase_token(
             diet="veg",
             allergens=[],
             default_budget_paise=50_000,
+            is_eval=False,
         )
         session.add(user)
     elif name_raw and user.name == "Guest":
@@ -109,3 +118,37 @@ def create_user_mcp_token(user: User) -> tuple[str, datetime, int]:
         span.set_attribute("auth.token_kind", "mcp")
         span.set_attribute("auth.ttl_seconds", expires_in_seconds)
         return token, expires_at, expires_in_seconds
+
+
+async def create_eval_user_and_token(
+    session: AsyncSession,
+    payload: EvalTokenRequest,
+) -> tuple[str, User]:
+    """Create a fresh isolated eval user and return an MCP-scoped bearer token."""
+    city = normalize_city(payload.city) or "Bengaluru"
+    coords = (
+        (payload.lat, payload.lng)
+        if payload.lat is not None and payload.lng is not None
+        else city_centroid(city)
+    )
+    address = (payload.address or "").strip() or f"Eval Delivery Address, {city}"
+    user = User(
+        firebase_uid=None,
+        email=None,
+        password_hash=None,
+        name=(payload.name or "Eval User").strip()[:120] or "Eval User",
+        address=address,
+        city=city,
+        lat=coords[0] if coords else None,
+        lng=coords[1] if coords else None,
+        diet=normalize_diet(payload.diet),
+        allergens=list(normalize_allergens(payload.allergens)),
+        default_budget_paise=rupees_to_paise(payload.budget),
+        is_eval=True,
+    )
+    session.add(user)
+    await session.commit()
+    await session.refresh(user)
+
+    token = create_access_token(user.id, kind="mcp")
+    return token, user

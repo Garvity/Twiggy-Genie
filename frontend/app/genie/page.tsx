@@ -41,6 +41,7 @@ import {
   extractDishesFromToolResult,
 } from "@/components/genie/chat-dish-cards";
 import { FeedbackModal } from "@/components/genie/feedback-modal";
+import { LiveOrderTracker } from "@/components/genie/live-order-tracker";
 import { OrderPreviewModal } from "@/components/orders/order-preview-modal";
 import { useAddToCart, useCart, useRemoveFromCart } from "@/components/hooks/use-cart";
 import { useVoiceInput } from "@/components/hooks/use-voice-input";
@@ -106,6 +107,15 @@ type ChatEntry =
       requiresHighValueAck: boolean;
       totalInr?: number;
       status: "pending" | "approved" | "declined";
+    }
+  | {
+      id: string;
+      kind: "order_status";
+      orderId: string;
+      restaurantName?: string;
+      status: string;
+      totalInr?: number;
+      etaMinutes?: number;
     }
   | {
       id: string;
@@ -252,7 +262,7 @@ function ToolTraceRow({
 }
 
 function GenieContent() {
-  const { profile } = useAuth();
+  const { profile, token } = useAuth();
   const queryClient = useQueryClient();
   const { data: cart } = useCart();
   const contextQuery = useQuery({
@@ -631,6 +641,34 @@ function GenieContent() {
           }
           if (name === "place_order" || name === "cancel_order") {
             void queryClient.invalidateQueries({ queryKey: ["orders"] });
+            if (name === "place_order" && !toolErr && result && typeof result === "object") {
+              const ord = result as Record<string, unknown>;
+              const orderId = typeof ord.id === "string" ? ord.id : "";
+              if (orderId) {
+                const restName =
+                  typeof ord.restaurant_name === "string" ? ord.restaurant_name : undefined;
+                const ordStatus = typeof ord.status === "string" ? ord.status : "PLACED";
+                const ordTotal = typeof ord.total_inr === "number" ? ord.total_inr : undefined;
+                const ordEta = typeof ord.eta_minutes === "number" ? ord.eta_minutes : undefined;
+                updateThreadEntries(displayThreadId, (entries) => {
+                  if (entries.some((e) => e.kind === "order_status" && e.orderId === orderId)) {
+                    return entries;
+                  }
+                  return [
+                    ...entries,
+                    {
+                      id: `ord-${orderId}`,
+                      kind: "order_status",
+                      orderId,
+                      restaurantName: restName,
+                      status: ordStatus,
+                      totalInr: ordTotal,
+                      etaMinutes: ordEta,
+                    },
+                  ];
+                });
+              }
+            }
           }
           if (name === "clear_cart" && !toolErr) {
             turnHadClearCart = true;
@@ -2042,6 +2080,33 @@ function GenieContent() {
                         </p>
                       )}
                     </div>
+                  );
+                }
+
+                if (entry.kind === "order_status") {
+                  return (
+                    <LiveOrderTracker
+                      key={entry.id}
+                      orderId={entry.orderId}
+                      token={token}
+                      restaurantName={entry.restaurantName}
+                      initialStatus={entry.status}
+                      totalInr={entry.totalInr}
+                      etaMinutes={entry.etaMinutes}
+                      onStatusChange={(nextStatus, nextEta) => {
+                        updateThreadEntries(activeThreadId, (entries) =>
+                          entries.map((item) =>
+                            item.id === entry.id && item.kind === "order_status"
+                              ? {
+                                  ...item,
+                                  status: nextStatus,
+                                  etaMinutes: nextEta ?? item.etaMinutes,
+                                }
+                              : item,
+                          ),
+                        );
+                      }}
+                    />
                   );
                 }
 

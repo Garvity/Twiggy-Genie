@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 DietLiteral = Literal["any", "veg", "jain", "eggetarian", "nonveg"]
 
@@ -32,3 +32,24 @@ class McpTokenResponse(BaseModel):
     user_id: uuid.UUID
     expires_at: datetime
     expires_in_seconds: int
+
+
+class EvalTokenRequest(BaseModel):
+    """Matches the automated evaluation POST /api/eval/token contract."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    diet: DietLiteral = "veg"
+    allergens: list[str] = Field(default_factory=list)
+    city: str = "Bengaluru"
+    budget: float = Field(default=500, ge=0)
+    address: str | None = None
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    name: str | None = None
+
+
+class EvalTokenResponse(BaseModel):
+    """Strictly returns {"token": "..."} per the automated test contract."""
+
+    token: str

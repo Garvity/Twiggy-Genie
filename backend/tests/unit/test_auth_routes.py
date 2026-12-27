@@ -88,12 +88,58 @@ def client(fake_session: _FakeSession) -> Any:
         app.dependency_overrides.clear()
 
 
-def test_eval_token_endpoint_is_removed(client: TestClient) -> None:
+def test_eval_token_endpoint_creates_isolated_mcp_token(
+    client: TestClient,
+    fake_session: _FakeSession,
+) -> None:
+    res = client.post(
+        "/api/eval/token",
+        json={
+            "diet": "eggetarian",
+            "allergens": ["Peanuts", "Tree Nuts"],
+            "city": "Bangalore",
+            "budget": 500,
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert set(body.keys()) == {"token"}
+    payload = decode_access_token(body["token"])
+    assert payload.kind == "mcp"
+    created = fake_session.users[payload.user_id]
+    assert created.is_eval is True
+    assert created.diet == "eggetarian"
+    assert created.allergens == ["peanut", "tree_nut"]
+    assert created.city == "Bengaluru"
+    assert created.address is not None
+    assert created.default_budget_paise == 50_000
+    # Eval MCP token is rejected on REST routes and cannot mint another MCP token.
+    assert (
+        client.get("/api/profile", headers={"Authorization": f"Bearer {body['token']}"}).status_code
+        == 401
+    )
+    assert (
+        client.post(
+            "/api/auth/mcp-token",
+            headers={"Authorization": f"Bearer {body['token']}"},
+        ).status_code
+        == 401
+    )
+
+
+def test_eval_token_endpoint_respects_eval_enabled_flag(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.api.routes import eval as eval_route
+
+    monkeypatch.setattr(eval_route.settings, "eval_enabled", False)
     res = client.post(
         "/api/eval/token",
         json={"diet": "veg", "city": "Bengaluru", "budget": 500},
     )
-    assert res.status_code in (404, 405)
+    assert res.status_code == 403
+    assert res.json()["error"]["code"] == "FORBIDDEN"
 
 
 def test_mcp_token_requires_authenticated_user(client: TestClient) -> None:

@@ -2,15 +2,15 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    UV_SYSTEM_PYTHON=1
+    PATH="/app/backend/.venv/bin:$PATH"
 
 WORKDIR /app
 
 RUN pip install --no-cache-dir uv
 
-COPY backend/pyproject.toml /app/backend/pyproject.toml
+COPY backend/pyproject.toml backend/uv.lock /app/backend/
 WORKDIR /app/backend
-RUN uv pip install --no-cache -r pyproject.toml
+RUN uv sync --frozen --no-dev --no-install-project
 
 COPY backend/alembic.ini /app/backend/alembic.ini
 COPY backend/alembic /app/backend/alembic

@@ -1,6 +1,11 @@
 """Shared Pydantic schemas for REST responses and requests."""
 
-from app.schemas.auth import FirebaseExchangeRequest, McpTokenResponse
+from app.schemas.auth import (
+    EvalTokenRequest,
+    EvalTokenResponse,
+    FirebaseExchangeRequest,
+    McpTokenResponse,
+)
 from app.schemas.cart import CartAddRequest, CartLineOut, CartOut
 from app.schemas.common import ErrorDetail, ErrorEnvelope, paise_to_rupees, rupees_to_paise
 from app.schemas.menu import MenuOut
@@ -28,6 +33,8 @@ __all__ = [
     "DishOut",
     "ErrorDetail",
     "ErrorEnvelope",
+    "EvalTokenRequest",
+    "EvalTokenResponse",
     "FirebaseExchangeRequest",
     "McpTokenResponse",
     "MenuOut",

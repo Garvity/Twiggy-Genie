@@ -109,10 +109,7 @@ class MCPHttpClient:
 
 
 def _provision_eval_users(profiles: list[dict[str, Any]]) -> tuple[list[uuid.UUID], list[str]]:
-    """Create isolated registered users with complete profiles and mint user JWTs.
-
-    Replaces the removed `/api/eval/token` endpoint while preserving 100% isolation.
-    """
+    """Create isolated registered users with complete profiles and mint user JWTs."""
 
     async def _run() -> tuple[list[uuid.UUID], list[str]]:
         ids: list[uuid.UUID] = []
@@ -220,7 +217,51 @@ def run_suite(base_url: str) -> list[CheckResult]:
     finally:
         unauth.close()
 
-    # Provision isolated registered eval users (no /api/eval/token endpoint exists).
+    # 1b. Contract check: POST /api/eval/token mints an MCP-scoped bearer token
+    eval_resp = httpx.post(
+        f"{base_url.rstrip('/')}/api/eval/token",
+        json={
+            "diet": "veg",
+            "allergens": ["peanut"],
+            "city": "Bengaluru",
+            "budget": 500,
+        },
+        timeout=15.0,
+    )
+    eval_user_id: uuid.UUID | None = None
+    if eval_resp.status_code == 200:
+        eval_body = eval_resp.json()
+        eval_tok = str(eval_body.get("token") or "")
+        only_token_key = set(eval_body.keys()) == {"token"}
+        eval_client = MCPHttpClient(base_url, eval_tok)
+        try:
+            eval_err, _eval_menu = eval_client.call_tool("get_menu", {"restaurant_id": "R001"})
+        finally:
+            eval_client.close()
+        rest_probe = httpx.get(
+            f"{base_url.rstrip('/')}/api/profile",
+            headers={"Authorization": f"Bearer {eval_tok}"},
+            timeout=15.0,
+        )
+        try:
+            from app.core.security import decode_access_token
+
+            eval_user_id = decode_access_token(eval_tok).user_id
+        except Exception:
+            eval_user_id = None
+        record(
+            "eval_token_contract",
+            only_token_key and (not eval_err) and rest_probe.status_code == 401,
+            f"keys={sorted(eval_body.keys())} mcp_err={eval_err} rest={rest_probe.status_code}",
+        )
+    else:
+        record(
+            "eval_token_contract",
+            False,
+            f"status={eval_resp.status_code} body={eval_resp.text[:120]}",
+        )
+
+    # Provision isolated registered eval users for remaining trap checks.
     profiles = [
         {"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 500},
         {"diet": "jain", "allergens": [], "city": "Bengaluru", "budget": 500},
@@ -431,7 +472,10 @@ def run_suite(base_url: str) -> list[CheckResult]:
     finally:
         for client in (c_veg, c_jain, c_shell, c_open, c_other):
             client.close()
-        _cleanup_eval_users(user_ids)
+        cleanup_ids = list(user_ids)
+        if eval_user_id is not None:
+            cleanup_ids.append(eval_user_id)
+        _cleanup_eval_users(cleanup_ids)
 
     return results
 

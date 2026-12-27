@@ -44,5 +44,7 @@ async def create_test_user_and_token(
     session.add(user)
     await session.commit()
     await session.refresh(user)
-    kind = "mcp" if token_kind == "mcp" else "user"
+    from app.core.security import TokenKind
+
+    kind: TokenKind = "mcp" if token_kind == "mcp" else "user"
     return create_access_token(user.id, kind=kind), user

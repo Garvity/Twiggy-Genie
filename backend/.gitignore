@@ -72,5 +72,5 @@ tmp/
 # Generated Python documentation
 site/
 
-# Lock files
-uv.lock
+# Local API response cache (image search)
+.cache/
