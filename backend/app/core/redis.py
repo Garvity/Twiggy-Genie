@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from dataclasses import dataclass
 from typing import Any
 
 from app.core.config import settings
@@ -139,6 +140,15 @@ async def cache_delete(key: str) -> bool:
         return False
 
 
+@dataclass(frozen=True, slots=True)
+class RateLimitDetail:
+    """Redis fixed-window rate limit outcome including the real window TTL."""
+
+    allowed: bool
+    count: int
+    retry_after_seconds: float
+
+
 async def check_rate_limit(
     key: str,
     max_requests: int,
@@ -149,14 +159,46 @@ async def check_rate_limit(
     Returns True if allowed, False if limited, or None if Redis is unavailable
     so callers can fall back cleanly to an in-memory limiter.
     """
+    detail = await check_rate_limit_detail(
+        key,
+        max_requests=max_requests,
+        window_seconds=window_seconds,
+    )
+    return None if detail is None else detail.allowed
+
+
+async def check_rate_limit_detail(
+    key: str,
+    max_requests: int,
+    window_seconds: int,
+) -> RateLimitDetail | None:
+    """Like `check_rate_limit` but also reports how long until the window resets.
+
+    Returns None when Redis is unconfigured/unavailable so callers can fall back to
+    the in-memory limiter. The retry duration comes from the real Redis key TTL when
+    it is readable, otherwise from the configured window length.
+    """
     client = get_redis_client()
     if client is None:
         return None
+    window = max(1, int(window_seconds))
     try:
         count = int(await client.incr(key))
         if count == 1:
-            await client.expire(key, max(1, int(window_seconds)))
-        return count <= max_requests
+            await client.expire(key, window)
+        ttl: int | None = None
+        try:
+            raw_ttl = await client.ttl(key)
+            if isinstance(raw_ttl, int) and raw_ttl > 0:
+                ttl = raw_ttl
+        except Exception:
+            ttl = None
+        allowed = count <= max_requests
+        return RateLimitDetail(
+            allowed=allowed,
+            count=count,
+            retry_after_seconds=float(ttl) if ttl is not None else float(window),
+        )
     except Exception:
         logger.debug("Redis rate limit check failed for key=%s; falling back.", key)
         return None

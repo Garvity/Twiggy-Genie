@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     mcp_token_ttl_seconds: int = 86400
     mcp_token_rate_limit: str = "20/minute"
     mcp_rate_limit: str = "120/minute"
+    # Per-user budgets for the Genie chat stream and its follow-up suggestion chips.
+    chat_rate_limit: str = "60/minute"
+    chat_suggestions_rate_limit: str = "120/minute"
     eval_enabled: bool = True
     eval_rate_limit: str = "30/minute"
 
