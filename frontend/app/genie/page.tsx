@@ -1632,23 +1632,30 @@ function GenieContent() {
             </h1>
             <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-tertiary-container text-on-tertiary-container border border-border-ink text-[11px] font-bold">
               <Sparkles className="w-3 h-3" />
-              AI Assistant that makes ordering food easier
+              Genie AI Assistant
             </span>
             {chatContext && (
-              <span
-                className="hidden xl:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface-lowest text-on-surface-variant border border-outline-variant text-[11px] font-medium"
-                title={
-                  chatContext.weather
-                    ? `${chatContext.weather.condition_text} near ${chatContext.weather.location_name}`
-                    : chatContext.meal_hint
-                }
-              >
-                <CloudSun className="w-3 h-3 text-primary" />
-                {chatContext.meal_label}
-                {chatContext.weather
-                  ? ` · ${Math.round(chatContext.weather.temp_c)}°C ${chatContext.weather.condition_text}`
-                  : ""}
-              </span>
+              <>
+                <span
+                  className="hidden xl:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface-lowest text-on-surface-variant border border-outline-variant text-[11px] font-medium"
+                  title={chatContext.meal_hint}
+                >
+                  <Clock className="w-3 h-3 text-primary" />
+                  {chatContext.meal_label}
+                </span>
+                {chatContext.weather && (
+                  <span
+                    className="hidden xl:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-surface-lowest text-on-surface-variant border border-outline-variant text-[11px] font-medium"
+                    title={`${chatContext.weather.condition_text} near ${chatContext.weather.location_name} · ${chatContext.weather.food_hint}`}
+                  >
+                    <CloudSun className="w-3 h-3 text-primary" />
+                    {Math.round(chatContext.weather.temp_c)}°C {chatContext.weather.condition_text}{" "}
+                    <span className="text-on-surface-variant/70">
+                      · {chatContext.weather.location_name}
+                    </span>
+                  </span>
+                )}
+              </>
             )}
           </div>
 
@@ -1726,13 +1733,26 @@ function GenieContent() {
               </div>
               {chatContext && (
                 <div className="flex flex-wrap justify-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-low border border-outline-variant text-[12px] font-medium text-on-surface-variant">
-                    <CloudSun className="w-3.5 h-3.5 text-primary" />
+                  <span
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-low border border-outline-variant text-[12px] font-medium text-on-surface-variant"
+                    title={chatContext.meal_hint}
+                  >
+                    <Clock className="w-3.5 h-3.5 text-primary" />
                     {chatContext.meal_label} ({chatContext.local_time})
-                    {chatContext.weather
-                      ? ` · ${Math.round(chatContext.weather.temp_c)}°C, ${chatContext.weather.condition_text}`
-                      : ""}
                   </span>
+                  {chatContext.weather && (
+                    <span
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-low border border-outline-variant text-[12px] font-medium text-on-surface-variant"
+                      title={chatContext.weather.food_hint}
+                    >
+                      <CloudSun className="w-3.5 h-3.5 text-primary" />
+                      {Math.round(chatContext.weather.temp_c)}°C, {chatContext.weather.condition_text}
+                      {" "}
+                      <span className="text-on-surface-variant/70">
+                        · {chatContext.weather.location_name}
+                      </span>
+                    </span>
+                  )}
                 </div>
               )}
               <div className="flex flex-wrap justify-center gap-2">
