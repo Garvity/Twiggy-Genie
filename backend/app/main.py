@@ -12,6 +12,7 @@ from app.api.routes import (
     chat,
     group_orders,
     health,
+    maps,
     menu,
     orders,
     profile,
@@ -87,6 +88,7 @@ def create_app() -> FastAPI:
     application.include_router(group_orders.router)
     application.include_router(orders.router)
     application.include_router(chat.router)
+    application.include_router(maps.router)
 
     @application.get("/")
     async def root() -> dict[str, str]:

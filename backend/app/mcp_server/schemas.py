@@ -45,6 +45,7 @@ class MCPRestaurant(BaseModel):
     is_open: bool
     price_band: int
     distance_km: float | None = None
+    road_distance_km: float | None = None
     eta_minutes: int | None = None
     image_url: str | None = None
 
@@ -195,6 +196,7 @@ def map_restaurant(r: RestaurantSummary) -> MCPRestaurant:
         is_open=r.is_open,
         price_band=r.price_band,
         distance_km=r.distance_km,
+        road_distance_km=r.road_distance_km,
         eta_minutes=r.eta_minutes,
         image_url=r.image_url,
     )

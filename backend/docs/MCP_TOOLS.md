@@ -85,7 +85,7 @@ All REST endpoints under `/api/*` (except `/api/health`, `/api/auth/firebase`, a
 | Addresses | `PATCH /api/profile/addresses/{address_id}` | `user` JWT | Update saved address |
 | Addresses | `DELETE /api/profile/addresses/{address_id}` | `user` JWT | Delete saved address (`204`) |
 | Addresses | `POST /api/profile/addresses/{address_id}/select` | `user` JWT | Select default address & sync active profile location |
-| Catalog | `GET /api/restaurants` | `user` JWT | Dish-aware search with filters (browse-only `diet_filter`, `city=all` allowed). Paginated: `limit` (1–120, default `20`), `offset` (default `0`), `max_dishes_per_restaurant` (1–50, default `5`). Response adds `offset`, `limit`, `has_more`, `next_offset` and per-result `matching_dishes_total` |
+| Catalog | `GET /api/restaurants` | `user` JWT | Dish-aware search with filters (browse-only `diet_filter`, `city=all` allowed). Paginated: `limit` (1–120, default `20`), `offset` (default `0`), `max_dishes_per_restaurant` (1–50, default `5`). Response adds `offset`, `limit`, `has_more`, `next_offset`, per-result `matching_dishes_total` and `road_distance_km` (routed driving km; `distance_km` stays straight-line) |
 | Catalog | `POST /api/restaurants/dishes/lookup` | `user` JWT | Batch-fetch dish metadata & Cloudinary image URLs (max `60` ids per request) |
 | Menu | `GET /api/restaurants/{restaurant_id}/menu` | `user` JWT | Safety-filtered menu (`hidden_for_safety` count). Optional `limit` (1–200) + `offset`; omitting `limit` returns the full menu. Response adds `total_dishes`, `offset`, `limit`, `has_more`, `next_offset` |
 | Cart | `GET /api/cart` | `user` JWT | Active cart (lazy stale expiry at `CART_STALE_HOURS=24`) |
@@ -111,6 +111,8 @@ All REST endpoints under `/api/*` (except `/api/health`, `/api/auth/firebase`, a
 | Chat / Genie | `POST /api/chat/feedback` | `user` JWT | Thumbs up (`+1`) / down (`-1`) feedback (`201`) |
 | Voice | `POST /api/chat/transcribe` | `user` JWT | In-memory STT (Groq Whisper → Gemini, Roman-script Hinglish) |
 | Voice | `POST /api/chat/tts` | `user` JWT | Optional server-side Gemini TTS WAV audio (default: browser TTS) |
+| Maps | `GET /api/maps/search` | `user` JWT | Address/locality autocomplete for the map picker (`q`, optional `city`, `limit` 1–10). Proxies the geocoder so the server key stays backend-only; returns `[]` rather than an error when the provider is unavailable |
+| Maps | `GET /api/maps/reverse` | `user` JWT | Resolve `lat`/`lng` to a readable address (`null` when unknown) |
 
 ---
 

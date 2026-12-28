@@ -116,7 +116,8 @@ Phase 0: Contracts, Limits & Dataset Audit Rules
   - `injection.py` — template-first seed-time sanitizer and prompt-injection detector.
   - `topic.py` — deterministic off-topic detector and Roman-script Hinglish language detector.
   - `__init__.py` — `dish_safety_verdict()` and public re-exports.
-- `backend/app/services/geo.py` — city aliases, centroids across the 6 supported cities, Haversine distance, and ETA formula (`max_prep_minutes + TRAVEL_BASE_MIN + ceil(distance_km * TRAVEL_MIN_PER_KM)`).
+- `backend/app/services/geo.py` — city aliases, centroids across the 6 supported cities, Haversine distance, and ETA: `dish prep + ceil(routed travel duration) + ETA_HANDLING_BUFFER_MINUTES` (falls back to straight-line distance at `ROUTING_FALLBACK_SPEED_KMH` when routing is unavailable).
+- `backend/app/services/mapping_service.py` — Geoapify geocoding, reverse geocoding and routing with a key-free Photon fallback, Redis caching, in-flight deduplication and a free-tier guard (5 req/s, 3,000 credits/day); fail-open everywhere.
 
 **Implementation order:**
 1. Implement `codes.py` and `types.py`.
@@ -215,13 +216,13 @@ Phase 0: Contracts, Limits & Dataset Audit Rules
 - Schemas (`backend/app/schemas/{restaurant,menu,cart,order}.py`) — **never** expose `description_raw` or `description_clean`.
 - Services (`backend/app/services/`):
   - `facts.py` — ORM-to-guardrail frozen dataclass adapters.
-  - `restaurant_service.py` — dish-aware search (city, query, cuisine, price, rating, ETA, spice, veg/jain, open-only; browse-only filters across all 6 cities; closed kitchens sorted last; optional Redis caching for raw catalog data only).
-  - `menu_service.py` — safety-filtered menu returning `hidden_for_safety` count.
+  - `restaurant_service.py` — dish-aware search (city, query, cuisine, price, rating, ETA, spice, veg/jain, open-only; browse-only filters across all 6 cities; closed kitchens sorted last; optional Redis caching for raw catalog data only). Paginated with `limit`/`offset` (max 120) and a configurable `max_dishes_per_restaurant`; returns `total`, `has_more`, `next_offset` and per-result `matching_dishes_total`. Routed driving distance/duration fills `road_distance_km` and the ETA, while `distance_km` stays straight-line.
+  - `menu_service.py` — safety-filtered menu returning `hidden_for_safety` count, with optional `limit`/`offset` pagination (`total_dishes`, `has_more`, `next_offset`); omitting `limit` keeps the full menu.
   - `cart_service.py` — one active cart per user, lazy 24h staleness expiry (`reset_reason="STALE"`), single-restaurant enforcement (`CART_RESTAURANT_MISMATCH` unless `replace_cart=true`), `mode="set", qty=0` line removal, full guardrail re-check on read and write, city ordering restriction (`RESTAURANT_OUT_OF_CITY`).
   - `confirmation_service.py` — `create_order_preview()`, SHA-256 `cart_hash` over `(restaurant_id, sorted items + unit prices, address snapshot)`, 300s expiry, atomic `consume_confirmation_atomic()`.
   - `simulator.py` — lazy transition calculation (`PLACED` 0s → `ACCEPTED` 30s → `PREPARING` 90s → `OUT_FOR_DELIVERY` 300s → `DELIVERED` 600s divided by `SIM_SPEED`), bulk `INSERT ... ON CONFLICT DO NOTHING` + `set_committed_value`, `can_cancel()`.
   - `order_service.py` — transactional `place_order()` (checks `idempotency_key`, atomically consumes ticket, verifies `cart_hash`, re-runs every guardrail and `ack_high_value`, rolls back on error so ticket stays unconsumed), `get_order()`, `list_orders()`, `cancel_order()`.
-- Routes: `backend/app/api/routes/{restaurants,menu,cart,orders}.py` (including `GET /api/orders/{order_id}/events` SSE stream pushing status updates until terminal state).
+- Routes: `backend/app/api/routes/{restaurants,menu,cart,orders}.py` (including `GET /api/orders/{order_id}/events` SSE stream pushing status updates until terminal state) and `routes/maps.py` (`GET /api/maps/search`, `GET /api/maps/reverse`).
 
 **Implementation order:**
 1. Build schemas and `facts.py`.
@@ -245,7 +246,7 @@ Phase 0: Contracts, Limits & Dataset Audit Rules
 **Scope:**
 - `backend/app/mcp_server/`:
   - `auth.py` — `JWTBearerVerifier` accepting `("user", "mcp")` HS256 JWTs.
-  - `limits.py` — per-user rate limiter (`MCP_RATE_LIMIT`, default `120/minute`, Upstash Redis with in-memory sliding-window fallback).
+  - `limits.py` — re-exports the shared limiter from `core/rate_limit.py` (`MCP_RATE_LIMIT`, default `120/minute`, Upstash Redis with in-memory sliding-window fallback), the same implementation used by the chat endpoints.
   - `runtime.py` — `run_for_current_user()` wrapper opening DB session, loading user, enforcing rate limit, and mapping `AppError` to structured `ToolError` JSON (`isError: true` over HTTP).
   - `schemas.py` — typed MCP input/output models converting paise ↔ rupees (`*_inr`).
   - `tools/restaurant_tools.py` (`search_restaurants`).
@@ -318,7 +319,7 @@ Phase 0: Contracts, Limits & Dataset Audit Rules
   - `MAX_SEARCH_CALLS_PER_TURN = 4` returning structured `SEARCH_LIMIT_REACHED` so missing dishes never trigger unbounded search loops.
   - Streams structured SSE events (`text`, `tool_call`, `tool_result`, `preview`, `approval_required`, `done`, `error`).
 - `backend/app/services/chat_idempotency_service.py` — `chat_turn_requests` replay on retried `request_id` and `PARTIAL_EXECUTION` safeguard after mutating tools.
-- `backend/app/api/routes/chat.py` — `POST /api/chat` SSE endpoint.
+- `backend/app/api/routes/chat.py` — `POST /api/chat` SSE endpoint. Per-account rate limits via `core/rate_limit.py`: `CHAT_RATE_LIMIT` (`60/minute`) on the stream and an independent `CHAT_SUGGESTIONS_RATE_LIMIT` (`120/minute`) on `/api/chat/suggestions`; 429s return `Retry-After` + `X-RateLimit-*`, and SSE provider errors are classified as `RATE_LIMITED` / `LLM_QUOTA_EXHAUSTED` / `AGENT_ERROR` / `STREAM_ERROR`.
 
 **Implementation order:**
 1. Verify configured provider models via live probe.
@@ -340,11 +341,11 @@ Phase 0: Contracts, Limits & Dataset Audit Rules
 **Objective:** Build the complete Twiggy & Genie UI consuming frozen REST and SSE contracts with strict password rules, visible tool traces, live cart, and in-chat live order tracking.
 
 **Scope:**
-- Core libraries (`frontend/lib/`): `api.ts`, `sse.ts` (`fetch` ReadableStream supporting `Authorization` headers), `telemetry.ts` (`X-Request-Id` + `traceparent`), `firebase.ts`, `password.ts` (8–64 chars, uppercase, lowercase, number, special char), `money.ts`, `types.ts`, `constants.ts`, `errors.ts`, `utils.ts`.
+- Core libraries (`frontend/lib/`): `api.ts`, `sse.ts` (`fetch` ReadableStream supporting `Authorization` headers), `telemetry.ts` (`X-Request-Id` + `traceparent`), `firebase.ts`, `password.ts` (8–64 chars, uppercase, lowercase, number, special char), `money.ts`, `types.ts`, `constants.ts`, `errors.ts`, `utils.ts`, `geo.ts` (coordinate validation), `address.ts` (reverse-geocode merge), `distance.ts` (road vs straight-line labels), `chat-dishes.ts`, `order-tracking.ts`, `thread-groups.ts`, `speech.ts`.
 - Client observability scaffold: `frontend/instrumentation-client.ts`.
 - Providers & shared layout (`frontend/components/`): `app-providers.tsx`, `auth-provider.tsx`, `theme-provider.tsx`, `app-shell.tsx`, `profile-menu.tsx`, `require-auth.tsx`, `password-requirements.tsx`, `menu-filter-panel.tsx`, `order-preview-modal.tsx`, `dish-image.tsx`, `genie-markdown.tsx`, `safety-badges.tsx`, `guardrail-alert.tsx`, `replace-cart-modal.tsx`, `profile-required-banner.tsx`.
-- Profile components (`frontend/components/profile/`): `address-modal.tsx`, `allergen-selector.tsx`, `profile-preview-card.tsx`, `saved-addresses-section.tsx`.
-- Genie components (`frontend/components/genie/`): `chat-dish-cards.tsx`, `live-order-tracker.tsx` (subscribes to `GET /api/orders/{id}/events` inside `/genie`), `feedback-modal.tsx`.
+- Profile components (`frontend/components/profile/`): `address-modal.tsx`, `location-picker.tsx` (Leaflet map + coordinates), `allergen-selector.tsx`, `profile-preview-card.tsx`, `saved-addresses-section.tsx`.
+- Genie components (`frontend/components/genie/`): `chat-dish-cards.tsx` (local Show more / Show less expansion), `live-order-tracker.tsx` (subscribes to `GET /api/orders/{id}/events` inside `/genie`), `chat-error-card.tsx` (retry countdown), `feedback-modal.tsx`.
 - Routes (`frontend/app/`):
   - `/` (landing), `/auth` (Firebase Email/Password + Google, live password checklist on sign-up/reset, unrestricted login for existing users), `/onboarding` (required profile setup).
   - `/browse` (all 6 cities + browse-only filters), `/restaurants/[id]` (safety-filtered menu with `hidden_for_safety` count).
@@ -372,7 +373,8 @@ Phase 0: Contracts, Limits & Dataset Audit Rules
 **Objective:** Layer G2 and bonus features cleanly behind optional configuration so disabling any key never breaks core ordering or `/mcp`.
 
 **Scope:**
-- **Upstash Redis (`backend/app/core/redis.py`):** Lazy async singleton caching raw city/menu catalogs (never user safety verdicts or auth profiles), dish metadata, cart origin thread IDs, weather, and MCP rate limits.
+- **Upstash Redis (`backend/app/core/redis.py`):** Lazy async singleton caching raw city/menu catalogs (never user safety verdicts or auth profiles), dish metadata, cart origin thread IDs, weather, geocoding results, routed trips, and rate-limit windows for MCP and chat.
+- **Map-picked addresses & routed ETA (`app/services/mapping_service.py`, `app/api/routes/maps.py`, `frontend/components/profile/location-picker.tsx`):** Leaflet picker (search, click, draggable pin, device geolocation) with manually editable, validated latitude/longitude; `/api/maps/search` and `/api/maps/reverse` proxy the geocoder so the server key stays backend-only; routing is quota-guarded and fail-open, and order ETA is snapshotted at placement.
 - **Long-term preference memory — G2 (`backend/app/agent/memory.py`, `mem0_pg_history.py`):** Open-source Mem0 backed by `pgvector` (`twiggy_memories`, 1024 dims) + PostgreSQL history tables (`mem0_history`, `mem0_messages`), Jina AI (`jina-embeddings-v3`) embeddings, and LiteLLM failover extraction. Hybrid recall (`search` + `get_all`). Strictly advisory — never source of truth for cart, group, or order state.
 - **Group ordering (`backend/app/services/group_order_service.py`, `routes/group_orders.py`, `frontend/components/cart/group-order-panel.tsx`, `frontend/app/group/[token]/page.tsx`):** Shareable link allowing participants to contribute dishes to the host's cart without touching their personal carts; host places the single order.
 - **Time & weather context (`backend/app/services/context_service.py`):** `Asia/Kolkata` meal periods plus optional WeatherAPI.com current conditions (backend-only `WEATHER_API_KEY`, Redis-cached 900s).

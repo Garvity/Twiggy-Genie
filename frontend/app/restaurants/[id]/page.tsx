@@ -27,6 +27,7 @@ import { RequireAuth } from "@/components/ui/require-auth";
 import { DietDot, SafetyChip, SpiceMeter } from "@/components/ui/safety-badges";
 import { api } from "@/lib/api";
 import { DIET_LABEL, formatAllergenName, isSameCity } from "@/lib/constants";
+import { formatDistanceLabel } from "@/lib/distance";
 import { isApiError } from "@/lib/errors";
 import { formatPaise } from "@/lib/money";
 import type { DietLiteral, DishOut } from "@/lib/types";
@@ -243,8 +244,8 @@ function RestaurantMenuContent() {
             </p>
             <p className="text-[12px] font-mono text-on-surface-variant">
               {restaurant.eta_minutes ? `ETA ${restaurant.eta_minutes} min` : "ETA unavailable"}
-              {restaurant.distance_km !== null
-                ? ` · ${restaurant.distance_km.toFixed(1)} km`
+              {formatDistanceLabel(restaurant).text
+                ? ` · ${formatDistanceLabel(restaurant).text}`
                 : ""}
               {" · "}
               {"₹".repeat(Math.max(1, Math.min(4, restaurant.price_band)))}

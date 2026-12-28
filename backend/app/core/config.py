@@ -52,8 +52,8 @@ class Settings(BaseSettings):
     max_qty_per_line: int = 15
     max_qty_per_cart: int = 50
     enforce_open_hours: bool = False
-    travel_min_per_km: int = 3
-    travel_base_min: int = 5
+    # Buffer added on top of prep + travel time for hand-off between kitchen and rider.
+    eta_handling_buffer_minutes: int = 5
     sim_speed: float = 1.0
 
     # --- cloudinary (optional at startup; used for restaurant & dish images) ---
@@ -101,6 +101,26 @@ class Settings(BaseSettings):
 
     # --- Group ordering ---
     group_order_ttl_minutes: int = 120
+
+    # --- Mapping & routing (Geoapify: backend geocoding/routing, browser tiles) ---
+    # GEOAPIFY_API_KEY is server-only and never sent to the browser. The frontend uses a
+    # separate, origin-restricted NEXT_PUBLIC_GEOAPIFY_API_KEY for map tiles only.
+    geoapify_api_key: str = ""
+    geoapify_base_url: str = "https://api.geoapify.com"
+    # Key-free Photon (OSM) fallback so address search works without a Geoapify key.
+    geocoder_fallback_enabled: bool = True
+    geocode_timeout_seconds: float = 3.0
+    geocode_cache_ttl_seconds: int = 86400
+    routing_enabled: bool = True
+    routing_timeout_seconds: float = 2.0
+    routing_cache_ttl_seconds: int = 21600
+    routing_max_restaurants_per_request: int = 12
+    # Geoapify free tier: 5 requests/second and 3,000 credits/day (1 credit per route).
+    routing_max_requests_per_second: int = 5
+    routing_daily_credit_budget: int = 3000
+    # Used only when routing is unavailable: straight-line km at a conservative
+    # urban speed, so browsing still shows an ETA instead of failing.
+    routing_fallback_speed_kmh: float = 20.0
 
     # --- WeatherAPI.com context (backend-only key; never exposed to frontend) ---
     weather_api_key: str = ""

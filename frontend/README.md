@@ -1,5 +1,16 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Environment
+
+Copy [`.env.example`](.env.example) to `.env`. Only browser-safe `NEXT_PUBLIC_*` values belong here:
+
+- `NEXT_PUBLIC_BACKEND_URL` — FastAPI base URL.
+- `NEXT_PUBLIC_FIREBASE_*` — Firebase web app config.
+- `NEXT_PUBLIC_VOICE_TTS_MODE` — `browser` (default) or `server`.
+- `NEXT_PUBLIC_GEOAPIFY_API_KEY` — optional map tiles for the address picker, restricted to your web origin; when empty the picker uses public OpenStreetMap tiles.
+
+Geocoding and routing happen on the backend (`GEOAPIFY_API_KEY`), so no server key is ever exposed here.
+
 ## Getting Started
 
 First, run the development server:

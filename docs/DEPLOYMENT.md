@@ -34,7 +34,8 @@ This document summarizes how the current repository is configured for deployment
 - `PUBLIC_BASE_URL` and `WEB_ORIGIN` — deployed backend URL and allowed frontend CORS origin.
 - `FIREBASE_SERVICE_ACCOUNT_JSON` — service account JSON for Firebase Admin ID-token verification.
 - At least one LLM provider key (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, or `GROQ_API_KEY`); default order `LLM_PROVIDER_ORDER=gemini,openrouter,groq`.
-- Optional: `JINA_EMBEDDINGS_API_KEY` (Mem0 embeddings), `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN`, `WEATHER_API_KEY`, `CLOUDINARY_*`, `LOGFIRE_TOKEN`, `EVAL_ENABLED` (`true` to enable `POST /api/eval/token`).
+- Optional: `JINA_EMBEDDINGS_API_KEY` (Mem0 embeddings), `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN`, `WEATHER_API_KEY`, `GEOAPIFY_API_KEY` (address search + routed ETA), `CLOUDINARY_*`, `LOGFIRE_TOKEN`, `EVAL_ENABLED` (`true` to enable `POST /api/eval/token`).
+- Without `GEOAPIFY_API_KEY`, address search falls back to the key-free Photon geocoder and delivery ETA uses a straight-line estimate; set `GEOCODER_FALLBACK_ENABLED=false` to disable the fallback entirely.
 
 See [backend/.env.example](../backend/.env.example) for the complete list and defaults.
 
@@ -45,5 +46,6 @@ Set only browser-safe variables from [frontend/.env.example](../frontend/.env.ex
 - `NEXT_PUBLIC_BACKEND_URL` — deployed backend base URL (no trailing slash).
 - `NEXT_PUBLIC_FIREBASE_*` — Firebase web app config.
 - `NEXT_PUBLIC_VOICE_TTS_MODE` — optional (`browser` default).
+- `NEXT_PUBLIC_GEOAPIFY_API_KEY` — optional, map tiles only; create it in the Geoapify dashboard restricted to your web origin. When empty the picker falls back to public OpenStreetMap tiles (development / low volume).
 
-Never place backend API keys, `JWT_SECRET`, `WEATHER_API_KEY`, or Logfire backend write tokens in frontend environment variables.
+Never place backend API keys, `JWT_SECRET`, `WEATHER_API_KEY`, `GEOAPIFY_API_KEY`, or Logfire backend write tokens in frontend environment variables.

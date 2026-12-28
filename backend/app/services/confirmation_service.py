@@ -174,7 +174,7 @@ async def create_order_preview(
         delivery_fee_paise=cart_out.delivery_fee_paise,
         discount_paise=cart_out.discount_paise,
         total_paise=cart_out.total_paise,
-        eta_minutes=cart_out.eta_minutes or settings.travel_base_min,
+        eta_minutes=cart_out.eta_minutes or settings.eta_handling_buffer_minutes,
         address_snapshot=addr_snapshot,
         requires_ack=needs_ack,
         exceeds_budget=over_budget,

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.models import User, UserAddress
 from app.schemas.address import AddressCreate, AddressOut, AddressUpdate
-from app.services.geo import city_centroid, normalize_city
+from app.services.geo import city_centroid, city_state, normalize_city
 
 
 def to_address_out(address: UserAddress) -> AddressOut:
@@ -30,6 +30,7 @@ def to_address_out(address: UserAddress) -> AddressOut:
         lng=address.lng,
         is_default=address.is_default,
         display_address=address.format_display(),
+        state=city_state(address.city),
     )
 
 

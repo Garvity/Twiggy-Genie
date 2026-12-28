@@ -31,6 +31,7 @@ import {
   SUPPORTED_CITIES,
 } from "@/lib/constants";
 import { isApiError } from "@/lib/errors";
+import { formatDistanceLabel } from "@/lib/distance";
 import { formatPaise, rupeesToPaise } from "@/lib/money";
 import type { DietLiteral, DishOut, RestaurantSearchResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -490,8 +491,8 @@ function BrowseContent() {
                 <div className="mt-auto px-4 py-2.5 bg-surface-low border-t border-outline-variant flex items-center justify-between text-[12px]">
                   <span className="text-on-surface-variant font-mono">
                     {restaurant.eta_minutes ? `${restaurant.eta_minutes} min` : "—"}
-                    {restaurant.distance_km !== null
-                      ? ` · ${restaurant.distance_km.toFixed(1)} km`
+                    {formatDistanceLabel(restaurant).text
+                      ? ` · ${formatDistanceLabel(restaurant).text}`
                       : ""}
                     {" · "}
                     {"₹".repeat(Math.max(1, Math.min(4, restaurant.price_band)))}

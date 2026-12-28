@@ -7,6 +7,7 @@ import uuid
 from collections import defaultdict
 
 from app.models import Dish, Restaurant, User
+from app.services.geo import RouteEstimate
 from app.services.menu_service import build_menu_out
 from app.services.restaurant_service import filter_and_rank_restaurants
 from scripts.seed import build_dish_rows, build_restaurant_rows
@@ -113,3 +114,44 @@ def test_menu_hides_unsafe_dishes_and_counts_them() -> None:
         assert dish.diet_class == "veg"
         assert dish.jain_friendly is True
         assert "dairy" not in dish.allergens
+
+
+def test_routed_trip_replaces_travel_time_and_is_reported_separately() -> None:
+    """A routed duration drives the ETA; distance_km stays straight-line."""
+    restaurants, dishes_by_r = _load_catalog()
+    user = _make_user(city="Bengaluru", diet="nonveg")
+
+    baseline = filter_and_rank_restaurants(restaurants, dishes_by_r, user, limit=3)
+    target = baseline.results[0]
+    assert target.restaurant.road_distance_km is None
+
+    routed = filter_and_rank_restaurants(
+        restaurants,
+        dishes_by_r,
+        user,
+        limit=3,
+        routes={
+            target.restaurant.id: RouteEstimate(distance_km=9.0, duration_minutes=27.0)
+        },
+    )
+    enriched = next(
+        item for item in routed.results if item.restaurant.id == target.restaurant.id
+    )
+    assert enriched.restaurant.road_distance_km == 9.0
+    assert enriched.restaurant.distance_km == target.restaurant.distance_km
+    assert enriched.restaurant.eta_minutes is not None
+    assert target.restaurant.eta_minutes is not None
+    assert enriched.restaurant.eta_minutes >= target.restaurant.eta_minutes
+
+
+def test_missing_route_keeps_the_fallback_eta() -> None:
+    restaurants, dishes_by_r = _load_catalog()
+    user = _make_user(city="Bengaluru", diet="nonveg")
+
+    baseline = filter_and_rank_restaurants(restaurants, dishes_by_r, user, limit=3)
+    with_empty_routes = filter_and_rank_restaurants(
+        restaurants, dishes_by_r, user, limit=3, routes={}
+    )
+    assert [i.restaurant.eta_minutes for i in baseline.results] == [
+        i.restaurant.eta_minutes for i in with_empty_routes.results
+    ]

@@ -33,6 +33,7 @@
 - **Rate limits with real retry hints:** `POST /api/chat` and `POST /api/chat/suggestions` have independent per-account budgets (`CHAT_RATE_LIMIT`, `CHAT_SUGGESTIONS_RATE_LIMIT`), keyed by user id so a new thread never resets them. 429s return `Retry-After` + `X-RateLimit-*` (exposed via CORS) and MCP `RATE_LIMITED` errors carry `retry_after_seconds`, calculated from the actual Redis key TTL. Provider failures are classified as `RATE_LIMITED`, `LLM_QUOTA_EXHAUSTED`, `AGENT_ERROR` or `STREAM_ERROR` — raw provider text and keys are never sent to the client.
 - **Ambiguous dish disambiguation:** when the same dish name was shown from two or more restaurants (e.g. *Chilli Paneer* across several kitchens), `add_to_cart` is refused deterministically with `AMBIGUOUS_DISH_RESTAURANT` and the candidate restaurants + ratings, so Genie asks which one instead of guessing. It stays silent when all matches come from one restaurant, when the user named a restaurant, or when they asked for the highest rated one (ordinal replies like "the first one" or "option 2" also resolve).
 - **Agent efficiency & cost control:** one persistent LiteLLM `Router` per configuration so provider cooldown survives across turns, a compacted prompt context (old tool payloads shrink but keep dish/cart/confirmation ids), and an explicit `recursion_limit = 28`.
+- **Map-picked delivery location & routed ETA:** the address form has a Leaflet picker (search, click, draggable pin, optional device geolocation) plus editable latitude/longitude with validation, and the picked point drives the user's effective coordinates. `GET /api/maps/search` and `/api/maps/reverse` proxy the geocoder so the server key never reaches the browser. Delivery ETA is `dish prep + Geoapify's routed travel duration + ETA_HANDLING_BUFFER_MINUTES(5)`, cached in Redis, guarded by a 5 req/s window and 3,000 credits/day budget, and falling back to a straight-line estimate when routing is unavailable. Order ETA is snapshotted at placement and never recalculated.
 
 ## Tech Stack
 
@@ -43,7 +44,7 @@
 | MCP | Official `mcp` Python SDK (`MCPServer`, tested `2.4.0`, Streamable HTTP, stateless) |
 | Agent & LLM | LangGraph `1.3.6` (`AsyncPostgresSaver`), LiteLLM Router (`gemini -> openrouter -> groq`), Mem0 `2.2.1` + Jina AI (`jina-embeddings-v3`) |
 | Frontend | Next.js `16.5.3` (Turbopack), React `19.3.1`, Tailwind CSS `4.3.3`, TypeScript `5`, TanStack Query v5, Firebase `13.5.1` |
-| Infra & Services | Firebase Auth, Upstash Redis (caching), Cloudinary (images), WeatherAPI.com (weather context), Pydantic Logfire (metadata-only OTel) |
+| Infra & Services | Firebase Auth, Upstash Redis (caching), Cloudinary (images), WeatherAPI.com (weather context), Geoapify (map tiles, geocoding, routing) + Leaflet, Pydantic Logfire (metadata-only OTel) |
 
 For the full verified breakdown (direct vs transitive dependencies, dev vs prod, active vs optional/unimported packages, and removed technologies), see [docs/TECH_STACK.md](docs/TECH_STACK.md).
 
@@ -73,7 +74,7 @@ Verified directly against [docs/PROBLEM_STATEMENT.md](docs/PROBLEM_STATEMENT.md)
 | Milestone | Status | Summary & Evidence |
 |---|---|---|
 | **M1 — Auth, profile & per-user isolation** | **Covered** | Firebase Auth exchange (`app/api/routes/auth.py`, `app/services/auth_service.py`), profile completion & multi-address book holding address, diet (`veg`, `jain`, `nonveg`, `eggetarian`, `any`), allergens, and default budget (`app/api/routes/profile.py`, `app/services/profile_service.py`, `app/services/address_service.py`). Every cart, confirmation, order, and address query scopes by `user_id` (`cart_service.py`, `order_service.py`). Verified by `test_auth_routes.py`, `test_profile_completion.py`, `test_address_service.py` (passed in latest run) and `test_auth_api.py`, `test_isolation.py` (prior throwaway Docker PG run). |
-| **M2 — Commerce API & lazy simulator** | **Covered** | Dish-aware search with `cuisine`, `veg`, `jain`, `price`, `rating`, `spice (0–5)`, `open_only`, and Haversine `ETA = max_prep + TRAVEL_BASE_MIN + ceil(distance_km * TRAVEL_MIN_PER_KM)` (`app/services/restaurant_service.py`, `geo.py`). Safety-filtered menus (`hidden_for_safety`), single-restaurant carts, lazy order simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` via bulk `INSERT ... ON CONFLICT DO NOTHING` in `simulator.py`), and closed-restaurant blocking (`RESTAURANT_CLOSED`). Verified by `test_search_menu_logic.py`, `test_geo.py`, `test_simulator.py`, `test_order_safety_limits.py` (passed in latest run) and `test_restaurants_api.py`, `test_cart_api.py`, `test_orders_api.py` (prior Docker PG run). |
+| **M2 — Commerce API & lazy simulator** | **Covered** | Dish-aware search with `cuisine`, `veg`, `jain`, `price`, `rating`, `spice (0–5)`, `open_only`, and `ETA = dish_prep + Geoapify routed duration + ETA_HANDLING_BUFFER_MINUTES` with a Haversine/speed fallback when routing is unavailable (`app/services/restaurant_service.py`, `geo.py`, `mapping_service.py`). Safety-filtered menus (`hidden_for_safety`), single-restaurant carts, lazy order simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED` via bulk `INSERT ... ON CONFLICT DO NOTHING` in `simulator.py`), and closed-restaurant blocking (`RESTAURANT_CLOSED`). Verified by `test_search_menu_logic.py`, `test_geo.py`, `test_simulator.py`, `test_order_safety_limits.py` (passed in latest run) and `test_restaurants_api.py`, `test_cart_api.py`, `test_orders_api.py` (prior Docker PG run). |
 | **M3 — Remote MCP server (`/mcp`)** | **Covered** *(9-tool note below)* | Stateless Streamable HTTP `MCPServer` (`mcp==2.4.0`, verified protocol `2025-03-26`) mounted at `/mcp` (`app/mcp_server/server.py`) with `JWTBearerVerifier` per-user auth, typed `*_inr` schemas, and atomic `confirmation_id` enforcement (`confirmation_service.py`, `UNIQUE(confirmation_id)`). Fake, expired, reused, wrong-user, or cart-changed IDs always reject. Verified by `test_mcp_server.py`, `test_confirmation_hash.py` (passed in latest run) plus `test_mcp.py`, `test_confirmation.py`, live `evals.adversarial_test` (`19/19`), and `18/18` hidden-style MCP protocol checks (prior Docker PG run). |
 | **M4 — Genie ordering agent** | **Covered** | LangGraph `StateGraph` + `AsyncPostgresSaver` (`app/agent/graph.py`) calling live `/mcp` tools using the caller's bearer token. Supports multi-turn edits, one clarifying question when ambiguous (`app/agent/prompts.py` plus the deterministic `app/agent/ambiguity.py` gate for a dish shown at several restaurants), `interrupt()` approval gates before `place_order` and `clear_cart`, `MAX_SEARCH_CALLS_PER_TURN=4`, and retry idempotency (`chat_turn_requests`). Verified by `test_agent_graph.py`, `test_agent_config.py`, `test_llm_failover.py`, `test_chat_idempotency.py` (passed in latest unit run) and live M6 eval `7dd84acc` (`24/25`, `0` violations). |
 | **M5 — Guardrails in code** | **Covered** | Pure stdlib `backend/app/guardrails/` (`diet.py`, `allergens.py`, `availability.py`, `budget.py`, `injection.py`, `topic.py`) enforced deterministically in services behind both REST and `/mcp`: blocks allergen/diet/closed-restaurant/city/qty `> 15` violations, enforces strict `>` ₹2,000 `ack_high_value=true`, sanitizes all 8 injected restaurants at seed time, and omits descriptions from all read responses. Verified by `test_guardrails.py`, `test_guardrails_purity.py`, `test_injection.py`, `test_order_safety_limits.py` (passed in latest run), live `evals.adversarial_test` (`19/19`), and `0` violations in `7dd84acc`. |
@@ -259,8 +260,9 @@ Templates live in [backend/.env.example](backend/.env.example) and [frontend/.en
 | **Caching (Upstash Redis)** | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `REDIS_CACHE_TTL_SECONDS` | Caches city catalogs, menus, dish metadata, weather snapshots, and cart-origin thread IDs. |
 | **Images (Cloudinary)** | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Hosts restaurant and dish imagery. |
 | **Weather Context** | `WEATHER_API_KEY`, `WEATHER_API_BASE_URL`, `WEATHER_CACHE_TTL_SECONDS` | Backend-only WeatherAPI.com key for live weather-aware suggestions (`GET /api/chat/context`). |
+| **Mapping & Routing** | `GEOAPIFY_API_KEY`, `GEOAPIFY_BASE_URL`, `GEOCODER_FALLBACK_ENABLED`, `GEOCODE_TIMEOUT_SECONDS`, `GEOCODE_CACHE_TTL_SECONDS`, `ROUTING_ENABLED`, `ROUTING_TIMEOUT_SECONDS`, `ROUTING_CACHE_TTL_SECONDS`, `ROUTING_MAX_RESTAURANTS_PER_REQUEST`, `ROUTING_MAX_REQUESTS_PER_SECOND`, `ROUTING_DAILY_CREDIT_BUDGET`, `ROUTING_FALLBACK_SPEED_KMH`, `ETA_HANDLING_BUFFER_MINUTES` | Server-only Geoapify key for address search, reverse geocoding and routed ETA. Without a key, search falls back to the key-free Photon geocoder and ETA uses a distance-based estimate. Free-tier guard defaults: 5 req/s, 3,000 credits/day. |
 | **Observability (Logfire)** | `LOGFIRE_ENABLED`, `LOGFIRE_SEND_TO_LOGFIRE`, `LOGFIRE_TOKEN`, `LOGFIRE_CAPTURE_CONTENT` | Metadata-only OpenTelemetry tracing (`LOGFIRE_CAPTURE_CONTENT=false` by default). |
-| **Ordering & Simulator** | `HIGH_VALUE_PAISE`, `MAX_QTY_PER_LINE`, `MAX_QTY_PER_CART`, `CONFIRM_TTL_SECONDS`, `CART_STALE_HOURS`, `SIM_SPEED`, `TRAVEL_BASE_MIN`, `TRAVEL_MIN_PER_KM`, `GROUP_ORDER_TTL_MINUTES` | Server-controlled limits and ETA-synced simulation tuning (all have safe defaults). |
+| **Ordering & Simulator** | `HIGH_VALUE_PAISE`, `MAX_QTY_PER_LINE`, `MAX_QTY_PER_CART`, `CONFIRM_TTL_SECONDS`, `CART_STALE_HOURS`, `SIM_SPEED`, `ENFORCE_OPEN_HOURS`, `GROUP_ORDER_TTL_MINUTES` | Server-controlled limits and ETA-synced simulation tuning (all have safe defaults). ETA settings live in the Mapping & Routing row. |
 
 #### Frontend (`frontend/.env`)
 
@@ -274,6 +276,7 @@ Templates live in [backend/.env.example](backend/.env.example) and [frontend/.en
 | `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | Required for auth UI. Firebase messaging sender ID. |
 | `NEXT_PUBLIC_FIREBASE_APP_ID` | Required for auth UI. Firebase Web app ID. |
 | `NEXT_PUBLIC_VOICE_TTS_MODE` | Voice output mode: `browser` (default) or `server`. |
+| `NEXT_PUBLIC_GEOAPIFY_API_KEY` | Optional map tiles for the address picker. Browser-safe but origin-restricted in the Geoapify dashboard. When empty the picker falls back to public OpenStreetMap tiles (dev/small scale). Geocoding and routing stay server-side. |
 | `NEXT_PUBLIC_LOGFIRE_BASE_URL`, `NEXT_PUBLIC_LOGFIRE_TOKEN` | Browser RUM config (restricted Frontend Application token only). |
 
 ## Checks, Tests & Eval
@@ -333,9 +336,9 @@ Runner: [backend/evals/run_evals.py](backend/evals/run_evals.py) + [backend/eval
 
 ### Verification Suite Snapshot
 - **Backend lint (`ruff check app scripts evals tests`):** **0 errors / 0 warnings** *(latest run; `backend/app/core/cloudinary.py` `I001`/`UP045` resolved)*
-- **Backend unit tests (`pytest tests/unit -q`):** **`299 passed`** *(latest local run)*
+- **Backend unit tests (`pytest tests/unit -q`):** **`333 passed`** *(latest local run)*
 - **Backend full suite (unit + integration on throwaway `pgvector/pgvector:pg17`):** `245 passed` *(prior run)*
-- **Frontend tests, lint & types:** `node --test lib/*.test.mjs` (`47/47 passed`), `npm run lint` (`0` errors/warnings), `npx tsc --noEmit` (`0` errors)
+- **Frontend tests, lint & types:** `node --test lib/*.test.mjs` (`66/66 passed`), `npm run lint` (`0` errors/warnings), `npx tsc --noEmit` (`0` errors)
 - **Docker image build (`backend/Dockerfile`):** **PASSED** using `backend/uv.lock` (`uv sync --frozen --no-dev --no-install-project`)
 - **Frontend `npm run build`:** Failed in this environment (`connect EPERM` on Turbopack loopback)
 - **Adversarial `/mcp` suite:** `19/19 passed` (`evals.adversarial_test`, incl. `eval_token_contract`, `exact_9_tools`, `qty_limit_16_rejected`, `clear_cart_empties_cart`)
@@ -350,14 +353,14 @@ Runner: [backend/evals/run_evals.py](backend/evals/run_evals.py) + [backend/eval
 
 ## Security & Safety Limits
 
-- **No secrets in repo or frontend:** Logfire defaults to metadata-only (`LOGFIRE_CAPTURE_CONTENT=false`) with PII/token scrubbing; WeatherAPI key is backend-only.
+- **No secrets in repo or frontend:** Logfire defaults to metadata-only (`LOGFIRE_CAPTURE_CONTENT=false`) with PII/token scrubbing; the WeatherAPI and Geoapify server keys are backend-only (the browser only gets an origin-restricted `NEXT_PUBLIC_GEOAPIFY_API_KEY` for map tiles).
 - **Central limits (not user-editable):** `HIGH_VALUE_PAISE=200000` (strict `> ₹2,000`), `MAX_QTY_PER_LINE=15`, `MAX_QTY_PER_CART=50`, `CONFIRM_TTL_SECONDS=300`, `CART_STALE_HOURS=24`.
 - **Preferred budget** on `/profile` is a soft warning only and never bypasses high-value confirmation.
 - **Prompt injection defense:** Seed-time sanitizer flags all 8 injected restaurants (`R007, R023, R041, R058, R077, R096, R111, R118`); descriptions are omitted from all API and MCP responses.
 
 ## Repository Structure
 
-See [docs/PROJECT_TREE.md](docs/PROJECT_TREE.md) for the complete, auto-verified directory and file tree generated from the actual repository (493 files, respecting `.gitignore`).
+See [docs/PROJECT_TREE.md](docs/PROJECT_TREE.md) for the complete, auto-verified directory and file tree generated from the actual repository (505 files, respecting `.gitignore`).
 
 Top-level layout:
 

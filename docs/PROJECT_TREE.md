@@ -38,6 +38,7 @@ Twiggy-Genie/
 │   │   │   │   ├── eval.py
 │   │   │   │   ├── group_orders.py
 │   │   │   │   ├── health.py
+│   │   │   │   ├── maps.py
 │   │   │   │   ├── menu.py
 │   │   │   │   ├── orders.py
 │   │   │   │   ├── profile.py
@@ -100,6 +101,7 @@ Twiggy-Genie/
 │   │   │   ├── chat.py
 │   │   │   ├── common.py
 │   │   │   ├── group_order.py
+│   │   │   ├── maps.py
 │   │   │   ├── menu.py
 │   │   │   ├── order.py
 │   │   │   ├── profile.py
@@ -116,6 +118,7 @@ Twiggy-Genie/
 │   │   │   ├── feedback_service.py
 │   │   │   ├── geo.py
 │   │   │   ├── group_order_service.py
+│   │   │   ├── mapping_service.py
 │   │   │   ├── menu_service.py
 │   │   │   ├── order_service.py
 │   │   │   ├── profile_service.py
@@ -175,6 +178,8 @@ Twiggy-Genie/
 │   │   │   ├── test_guardrails_purity.py
 │   │   │   ├── test_injection.py
 │   │   │   ├── test_llm_failover.py
+│   │   │   ├── test_mapping_service.py
+│   │   │   ├── test_maps_routes.py
 │   │   │   ├── test_mcp_server.py
 │   │   │   ├── test_money.py
 │   │   │   ├── test_order_events_sse.py
@@ -307,6 +312,7 @@ Twiggy-Genie/
 │   │   ├── profile/
 │   │   │   ├── address-modal.tsx
 │   │   │   ├── allergen-selector.tsx
+│   │   │   ├── location-picker.tsx
 │   │   │   ├── profile-preview-card.tsx
 │   │   │   └── saved-addresses-section.tsx
 │   │   ├── providers/
@@ -325,13 +331,19 @@ Twiggy-Genie/
 │   │       ├── safety-badges.tsx
 │   │       └── theme-toggle.tsx
 │   ├── lib/
+│   │   ├── address.test.mjs
+│   │   ├── address.ts
 │   │   ├── api.ts
 │   │   ├── chat-dishes.test.mjs
 │   │   ├── chat-dishes.ts
 │   │   ├── constants.ts
+│   │   ├── distance.test.mjs
+│   │   ├── distance.ts
 │   │   ├── errors.test.mjs
 │   │   ├── errors.ts
 │   │   ├── firebase.ts
+│   │   ├── geo.test.mjs
+│   │   ├── geo.ts
 │   │   ├── money.ts
 │   │   ├── order-tracking.test.mjs
 │   │   ├── order-tracking.ts

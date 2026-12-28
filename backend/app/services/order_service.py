@@ -36,6 +36,7 @@ from app.services.confirmation_service import (
 )
 from app.services.facts import current_local_time, dish_to_facts, restaurant_to_facts, user_to_facts
 from app.services.geo import estimate_eta_minutes
+from app.services.mapping_service import road_route_for_user
 from app.services.profile_service import (
     require_complete_profile,
     require_restaurant_in_user_city,
@@ -216,15 +217,23 @@ async def place_order(
         await session.rollback()
         _raise_code(ack_verdict.code, ack_verdict.reason, ack_verdict.details)
 
+    route = await road_route_for_user(
+        user_lat=user.lat,
+        user_lng=user.lng,
+        user_city=user.city,
+        restaurant_lat=restaurant.lat,
+        restaurant_lng=restaurant.lng,
+    )
     eta_minutes, _dist = estimate_eta_minutes(
         prep_minutes=max_prep,
         restaurant_lat=restaurant.lat,
         restaurant_lng=restaurant.lng,
         user_lat=user.lat,
         user_lng=user.lng,
-        travel_base_min=settings.travel_base_min,
-        travel_min_per_km=settings.travel_min_per_km,
         fallback_city=user.city or restaurant.city,
+        route=route,
+        handling_buffer_minutes=settings.eta_handling_buffer_minutes,
+        fallback_speed_kmh=settings.routing_fallback_speed_kmh,
     )
 
     order = Order(

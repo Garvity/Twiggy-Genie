@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 EARTH_RADIUS_KM = 6371.0
 
@@ -17,6 +18,23 @@ CITY_CENTROIDS: dict[str, tuple[float, float]] = {
 }
 
 SUPPORTED_CITIES: frozenset[str] = frozenset(CITY_CENTROIDS)
+
+# Indian state for each supported city (anti-clockwise; used for address display).
+CITY_STATES: dict[str, str] = {
+    "Bengaluru": "Karnataka",
+    "Chennai": "Tamil Nadu",
+    "Delhi": "Delhi",
+    "Hyderabad": "Telangana",
+    "Mumbai": "Maharashtra",
+    "Pune": "Maharashtra",
+}
+
+
+def city_state(city: str | None) -> str:
+    """Return the state for a supported city (empty when unknown)."""
+    canonical = normalize_city(city)
+    return CITY_STATES.get(canonical or "", "")
+
 
 CITY_ALIASES: dict[str, str] = {
     "bengaluru": "Bengaluru",
@@ -83,6 +101,14 @@ def resolve_user_coords(
     return city_centroid(city)
 
 
+@dataclass(frozen=True, slots=True)
+class RouteEstimate:
+    """A routed road trip: provider distance plus its real driving duration."""
+
+    distance_km: float
+    duration_minutes: float
+
+
 def estimate_eta_minutes(
     *,
     prep_minutes: int,
@@ -90,15 +116,34 @@ def estimate_eta_minutes(
     restaurant_lng: float,
     user_lat: float | None,
     user_lng: float | None,
-    travel_base_min: int = 5,
-    travel_min_per_km: int = 3,
     fallback_city: str | None = None,
+    route: RouteEstimate | None = None,
+    handling_buffer_minutes: int = 5,
+    fallback_speed_kmh: float = 20.0,
 ) -> tuple[int, float | None]:
-    """Compute (eta_minutes, distance_km) using prep time + travel time."""
-    coords = resolve_user_coords(lat=user_lat, lng=user_lng, city=fallback_city)
-    if coords is None:
-        return prep_minutes + travel_base_min, None
+    """Compute (eta_minutes, straight_line_distance_km).
 
-    distance_km = haversine_km(restaurant_lat, restaurant_lng, coords[0], coords[1])
-    travel_minutes = travel_base_min + math.ceil(distance_km * travel_min_per_km)
-    return prep_minutes + travel_minutes, round(distance_km, 2)
+    ETA = dish preparation time + travel time + handling buffer.
+
+    Travel time comes from the routing provider's own driving duration (`route`)
+    when available. When routing is unavailable (no key, timeout, rate limit,
+    quota) we fall back to the straight-line distance converted at a conservative
+    urban speed, so browsing never fails. The returned distance is always the
+    straight-line one, so a great-circle figure is never shown as a road distance.
+    """
+    coords = resolve_user_coords(lat=user_lat, lng=user_lng, city=fallback_city)
+    straight_km: float | None = None
+    if coords is not None:
+        straight_km = round(
+            haversine_km(restaurant_lat, restaurant_lng, coords[0], coords[1]), 2
+        )
+
+    if route is not None:
+        travel_minutes = math.ceil(max(0.0, route.duration_minutes))
+    elif straight_km is not None:
+        travel_minutes = math.ceil(straight_km / fallback_speed_kmh * 60)
+    else:
+        travel_minutes = 0
+
+    eta = prep_minutes + travel_minutes + max(0, handling_buffer_minutes)
+    return eta, straight_km

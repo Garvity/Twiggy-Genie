@@ -246,3 +246,122 @@ def test_address_routes_require_auth() -> None:
         ).status_code
         == 401
     )
+
+
+async def test_map_selected_coordinates_are_persisted_and_synced() -> None:
+    """Coordinates picked on the map are stored and become the effective user location."""
+    user = _make_user()
+    db = _FakeAddressSession()
+
+    created = await create_address(
+        db,  # type: ignore[arg-type]
+        user,
+        AddressCreate(
+            label="Home",
+            flat_no="4B",
+            area="HSR Layout",
+            city="Bengaluru",
+            phone="+91 9876543210",
+            lat=12.9121,
+            lng=77.6446,
+        ),
+    )
+
+    assert created.lat == 12.9121
+    assert created.lng == 77.6446
+    assert created.state == "Karnataka"
+    # The active address drives the effective user coordinates used for ETA.
+    assert user.lat == 12.9121
+    assert user.lng == 77.6446
+
+
+async def test_switching_the_default_address_updates_effective_coordinates() -> None:
+    user = _make_user()
+    db = _FakeAddressSession()
+
+    home = await create_address(
+        db,  # type: ignore[arg-type]
+        user,
+        AddressCreate(
+            label="Home",
+            flat_no="101",
+            area="Koramangala",
+            city="Bengaluru",
+            phone="+91 9876543210",
+            lat=12.9352,
+            lng=77.6245,
+        ),
+    )
+    work = await create_address(
+        db,  # type: ignore[arg-type]
+        user,
+        AddressCreate(
+            label="Work",
+            flat_no="9",
+            area="Whitefield",
+            city="Bengaluru",
+            phone="+91 9876543210",
+            lat=12.9698,
+            lng=77.7500,
+        ),
+    )
+    assert (user.lat, user.lng) == (12.9352, 77.6245)  # first address is default
+
+    await select_address(db, user, work.id)  # type: ignore[arg-type]
+
+    assert (user.lat, user.lng) == (12.9698, 77.7500)
+    assert home.lat == 12.9352  # the other address keeps its own pin
+
+
+async def test_editing_an_address_updates_its_coordinates() -> None:
+    user = _make_user()
+    db = _FakeAddressSession()
+
+    home = await create_address(
+        db,  # type: ignore[arg-type]
+        user,
+        AddressCreate(
+            label="Home",
+            flat_no="101",
+            area="Koramangala",
+            city="Bengaluru",
+            phone="+91 9876543210",
+            lat=12.9352,
+            lng=77.6245,
+        ),
+    )
+
+    updated = await update_address(
+        db,  # type: ignore[arg-type]
+        user,
+        home.id,
+        AddressUpdate(lat=12.9784, lng=77.6408),
+    )
+
+    assert updated.lat == 12.9784
+    assert updated.lng == 77.6408
+    assert user.lat == 12.9784
+    assert user.lng == 77.6408
+
+
+async def test_missing_coordinates_fall_back_to_the_city_centroid() -> None:
+    """Existing users without explicit pin coordinates keep working."""
+    user = _make_user()
+    db = _FakeAddressSession()
+
+    created = await create_address(
+        db,  # type: ignore[arg-type]
+        user,
+        AddressCreate(
+            label="Home",
+            flat_no="7",
+            area="Indiranagar",
+            city="Bengaluru",
+            phone="+91 9876543210",
+        ),
+    )
+
+    assert created.lat is not None and created.lng is not None
+    # Centroid of Bengaluru, not the user's exact house.
+    assert round(created.lat, 2) == 12.97
+    assert round(created.lng, 2) == 77.59
