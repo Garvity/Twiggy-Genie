@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
   Clock,
@@ -32,8 +32,13 @@ import {
 } from "@/lib/constants";
 import { isApiError } from "@/lib/errors";
 import { formatPaise, rupeesToPaise } from "@/lib/money";
-import type { DietLiteral, DishOut } from "@/lib/types";
+import type { DietLiteral, DishOut, RestaurantSearchResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+/** Restaurants requested per page. */
+const BROWSE_PAGE_SIZE = 36;
+/** Dishes revealed before the user expands the grid. */
+const BROWSE_DISH_PAGE_SIZE = 24;
 
 function BrowseContent() {
   const { profile } = useAuth();
@@ -76,7 +81,7 @@ function BrowseContent() {
       open_only: availabilityFilter === "open" ? true : undefined,
       closed_only: availabilityFilter === "closed" ? true : undefined,
       diet: browseDiet,
-      limit: 36,
+      limit: BROWSE_PAGE_SIZE,
     }),
     [
       city,
@@ -96,11 +101,41 @@ function BrowseContent() {
     ? `${profile.id}:${profile.diet}:${[...profile.allergens].sort().join(",")}`
     : "";
 
-  const { data, isLoading, error } = useQuery({
+  const {
+    data,
+    isLoading,
+    error,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
     queryKey: ["restaurants", safetyKey, searchParams],
-    queryFn: () => api.searchRestaurants(searchParams),
+    queryFn: ({ pageParam }) =>
+      api.searchRestaurants({ ...searchParams, offset: pageParam as number }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage) =>
+      lastPage.has_more && typeof lastPage.next_offset === "number"
+        ? lastPage.next_offset
+        : undefined,
     enabled: Boolean(profile) && !profileIncomplete,
   });
+
+  // Filters/sort/diet changes start a fresh result set, so restart dish expansion too.
+  const filterSignature = useMemo(
+    () => JSON.stringify(searchParams),
+    [searchParams],
+  );
+  const [dishExpansion, setDishExpansion] = useState({
+    key: filterSignature,
+    count: BROWSE_DISH_PAGE_SIZE,
+  });
+  const visibleDishCount =
+    dishExpansion.key === filterSignature ? dishExpansion.count : BROWSE_DISH_PAGE_SIZE;
+  const setVisibleDishCount = (count: number) =>
+    setDishExpansion({ key: filterSignature, count });
+
+  const pages = useMemo(() => data?.pages ?? [], [data]);
+  const totalRestaurants = pages[0]?.total ?? 0;
 
   const dietDiffersFromProfile = Boolean(profile && browseDiet !== profile.diet);
   const activeFilterCount =
@@ -112,8 +147,22 @@ function BrowseContent() {
     (availabilityFilter !== "all" ? 1 : 0) +
     (dietDiffersFromProfile ? 1 : 0);
 
-  const dishes = useMemo(() => {
-    if (!data?.results) return [];
+  /** Restaurants accumulated across loaded pages, de-duplicated by restaurant id. */
+  const restaurantItems = useMemo(() => {
+    const seen = new Set<string>();
+    const out: RestaurantSearchResult[] = [];
+    for (const page of pages) {
+      for (const item of page.results) {
+        if (seen.has(item.restaurant.id)) continue;
+        seen.add(item.restaurant.id);
+        out.push(item);
+      }
+    }
+    return out;
+  }, [pages]);
+
+  const allDishes = useMemo(() => {
+    const seen = new Set<string>();
     const flattened: Array<{
       dish: DishOut;
       restaurantName: string;
@@ -121,8 +170,10 @@ function BrowseContent() {
       eta: number | null;
       isOpen: boolean;
     }> = [];
-    for (const item of data.results) {
+    for (const item of restaurantItems) {
       for (const dish of item.matching_dishes) {
+        if (seen.has(dish.id)) continue;
+        seen.add(dish.id);
         flattened.push({
           dish,
           restaurantName: item.restaurant.name,
@@ -132,12 +183,17 @@ function BrowseContent() {
         });
       }
     }
-    return flattened.slice(0, 24);
-  }, [data]);
+    return flattened;
+  }, [restaurantItems]);
+
+  const dishes = useMemo(
+    () => allDishes.slice(0, visibleDishCount),
+    [allDishes, visibleDishCount],
+  );
 
   const totalHidden = useMemo(
-    () => (data?.results ?? []).reduce((sum, r) => sum + (r.hidden_for_safety || 0), 0),
-    [data],
+    () => restaurantItems.reduce((sum, r) => sum + (r.hidden_for_safety || 0), 0),
+    [restaurantItems],
   );
 
   const handleAddDish = async (dish: DishOut, restaurantName: string, replaceCart = false) => {
@@ -352,9 +408,10 @@ function BrowseContent() {
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-headline font-semibold text-[22px] leading-7">
             Restaurants
-            {data && (
+            {pages.length > 0 && (
               <span className="ml-2 font-sans text-[13px] font-medium text-on-surface-variant">
-                {data.total} kitchen{data.total === 1 ? "" : "s"}
+                Showing {restaurantItems.length} of {totalRestaurants} kitchen
+                {totalRestaurants === 1 ? "" : "s"}
               </span>
             )}
           </h2>
@@ -369,7 +426,7 @@ function BrowseContent() {
               />
             ))}
           </div>
-        ) : (data?.results.length ?? 0) === 0 ? (
+        ) : restaurantItems.length === 0 ? (
           <div className="rounded-2xl bg-surface-lowest border-[1.5px] border-border-ink p-8 text-center space-y-2">
             <p className="font-headline text-[20px] font-semibold">No matching kitchens</p>
             <p className="text-[13px] text-on-surface-variant">
@@ -378,7 +435,7 @@ function BrowseContent() {
           </div>
         ) : (
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {data!.results.map(({ restaurant, hidden_for_safety }) => {
+            {restaurantItems.map(({ restaurant, hidden_for_safety }) => {
               const outOfCity = !isSameCity(profile?.city, restaurant.city);
               return (
               <Link
@@ -454,6 +511,21 @@ function BrowseContent() {
             })}
           </div>
         )}
+
+        {hasNextPage && (
+          <div className="flex justify-center pt-1">
+            <button
+              type="button"
+              onClick={() => void fetchNextPage()}
+              disabled={isFetchingNextPage}
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-surface-lowest border-[1.5px] border-border-ink paper-card-sm text-[13px] font-semibold hover:bg-surface-low cursor-pointer disabled:opacity-50"
+            >
+              {isFetchingNextPage
+                ? "Loading more kitchens..."
+                : `Load more restaurants (${Math.max(0, totalRestaurants - restaurantItems.length)} left)`}
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Safe dishes grid */}
@@ -469,7 +541,9 @@ function BrowseContent() {
               </p>
             </div>
             <span className="text-[12px] font-mono text-secondary font-medium">
-              {dishes.length} shown
+              Showing {dishes.length} of {allDishes.length} loaded dish
+              {allDishes.length === 1 ? "" : "es"}
+              {hasNextPage ? " · load more kitchens for more" : ""}
             </span>
           </div>
 
@@ -551,6 +625,34 @@ function BrowseContent() {
               );
             })}
           </div>
+
+          {(dishes.length < allDishes.length ||
+            visibleDishCount > BROWSE_DISH_PAGE_SIZE) && (
+            <div className="flex flex-wrap justify-center gap-2 pt-1">
+              {dishes.length < allDishes.length && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setVisibleDishCount(
+                      Math.min(allDishes.length, visibleDishCount + BROWSE_DISH_PAGE_SIZE),
+                    )
+                  }
+                  className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-surface-lowest border-[1.5px] border-border-ink paper-card-sm text-[13px] font-semibold hover:bg-surface-low cursor-pointer"
+                >
+                  Show more dishes ({allDishes.length - dishes.length} more)
+                </button>
+              )}
+              {visibleDishCount > BROWSE_DISH_PAGE_SIZE && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleDishCount(BROWSE_DISH_PAGE_SIZE)}
+                  className="px-4 py-2 rounded-full bg-surface-low border border-border-ink text-[12px] font-semibold hover:bg-surface-container cursor-pointer"
+                >
+                  Show less
+                </button>
+              )}
+            </div>
+          )}
         </section>
       )}
 

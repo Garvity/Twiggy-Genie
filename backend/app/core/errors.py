@@ -17,6 +17,23 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 logger = logging.getLogger(__name__)
 
 
+def _slowapi_retry_after(exc: RateLimitExceeded) -> int | None:
+    """Best-effort retry window (seconds) for a SlowAPI limit like '30 per 1 minute'."""
+    limit = getattr(exc, "limit", None)
+    raw = getattr(limit, "limit", None)
+    if raw is None:
+        return None
+    try:
+        _count, _, window = str(raw).partition(" per ")
+        amount_str, _, unit = window.strip().partition(" ")
+        amount = max(1, int(amount_str))
+        unit = unit.strip().rstrip("s").lower()
+        seconds = {"second": 1, "minute": 60, "hour": 3600, "day": 86400}.get(unit)
+        return amount * seconds if seconds else None
+    except (TypeError, ValueError):
+        return None
+
+
 def _tag_span_error(code: str, status_code: int, exc: Exception | None = None) -> None:
     span = trace.get_current_span()
     if span is None or not span.is_recording():
@@ -61,6 +78,24 @@ class AppError(Exception):
         self.details = details or {}
 
 
+def _rate_limit_headers(details: dict[str, Any]) -> dict[str, str]:
+    """Build Retry-After / X-RateLimit-* headers from rate-limit error details."""
+    headers: dict[str, str] = {}
+    retry_after = details.get("retry_after_seconds")
+    if isinstance(retry_after, (int, float)) and retry_after > 0:
+        headers["Retry-After"] = str(max(1, int(round(float(retry_after)))))
+    limit = details.get("limit")
+    if isinstance(limit, int):
+        headers["X-RateLimit-Limit"] = str(limit)
+    remaining = details.get("remaining")
+    if isinstance(remaining, int):
+        headers["X-RateLimit-Remaining"] = str(max(0, remaining))
+    window = details.get("window_seconds")
+    if isinstance(window, (int, float)) and window > 0:
+        headers["X-RateLimit-Window"] = str(int(window))
+    return headers
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Register uniform JSON error handlers on the FastAPI app."""
 
@@ -73,9 +108,11 @@ def register_exception_handlers(app: FastAPI) -> None:
                 exc.code,
                 exc.status_code,
             )
+        headers = _rate_limit_headers(exc.details) if exc.status_code == 429 else {}
         return JSONResponse(
             status_code=exc.status_code,
             content=error_envelope(exc.code, exc.message, exc.details),
+            headers=headers or None,
         )
 
     @app.exception_handler(RequestValidationError)
@@ -96,13 +133,19 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(RateLimitExceeded)
     async def handle_rate_limit(_request: Request, exc: RateLimitExceeded) -> JSONResponse:
         _tag_span_error("RATE_LIMITED", 429, exc)
+        window = _slowapi_retry_after(exc)
+        headers = {"Retry-After": str(window)} if window is not None else {}
+        details: dict[str, Any] = {"limit": str(exc.detail), "scope": "ip"}
+        if window is not None:
+            details["retry_after_seconds"] = window
         return JSONResponse(
             status_code=429,
             content=error_envelope(
                 code="RATE_LIMITED",
                 message="Too many requests. Please slow down and try again.",
-                details={"limit": str(exc.detail)},
+                details=details,
             ),
+            headers=headers or None,
         )
 
     @app.exception_handler(StarletteHTTPException)

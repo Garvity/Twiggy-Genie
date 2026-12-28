@@ -14,6 +14,7 @@ from app.agent.llm import (
     build_fallback_chain,
     build_litellm_router,
     build_retry_policy,
+    get_chat_model,
     get_configured_providers,
     register_litellm_callbacks,
 )
@@ -193,6 +194,43 @@ async def test_router_cascades_gemini_openrouter_to_groq_and_handles_all_down() 
                 model="twiggy-gemini",
                 messages=[{"role": "user", "content": "hi"}],
             )
+
+
+def test_cached_router_is_reused_and_rebuilt_when_config_changes() -> None:
+    from app.agent.llm import get_cached_router, reset_router_cache
+
+    reset_router_cache()
+    providers = get_configured_providers(cfg=_cfg())
+    first = get_cached_router(providers, cfg=_cfg())
+    second = get_cached_router(providers, cfg=_cfg())
+    assert first is second
+
+    # Provider cooldown state lives on the Router, so it survives across chat turns.
+    first.cooldown_cache.add_deployment_to_cooldown(
+        model_id="twiggy-gemini",
+        original_exception=Exception("429 Too Many Requests"),
+        exception_status=429,
+        cooldown_time=30,
+    )
+    # The shared cache object is what carries cooldown state between turns.
+    assert second.cooldown_cache is first.cooldown_cache
+
+    changed = get_configured_providers(cfg=_cfg(LLM_COOLDOWN_SECONDS=45))
+    rebuilt = get_cached_router(changed, cfg=_cfg(LLM_COOLDOWN_SECONDS=45))
+    assert rebuilt is not first
+    assert rebuilt.settings().cooldown_time == 45
+    reset_router_cache()
+
+
+async def test_get_chat_model_shares_one_router_per_configuration() -> None:
+    from app.agent.llm import reset_router_cache
+
+    reset_router_cache()
+    cfg = _cfg()
+    first = get_chat_model(cfg=cfg)
+    second = get_chat_model(cfg=cfg)
+    assert first.router is second.router  # type: ignore[attr-defined]
+    reset_router_cache()
 
 
 def test_extract_provider_cost_reads_openrouter_billed_usage_cost() -> None:

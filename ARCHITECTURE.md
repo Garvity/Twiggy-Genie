@@ -82,6 +82,8 @@ flowchart TB
   - `/profile` (saved profile + multi-address book), `/connect` (user-linked MCP token minting & client config)
 - **Observability correlation:** `frontend/lib/telemetry.ts` attaches `X-Request-Id` and W3C `traceparent` headers in `lib/api.ts` and `lib/sse.ts`. `frontend/instrumentation-client.ts` holds an opt-in RUM scaffold. (`@pydantic/logfire-browser` is intentionally not installed due to an `@opentelemetry/api` peer conflict with `firebase@13.5.1`.)
 - **SSE client:** `frontend/lib/sse.ts` uses `fetch` streaming (not `EventSource`) so `Authorization: Bearer <jwt>` headers can be sent for both `POST /api/chat` and `GET /api/orders/{id}/events`.
+- **Retrieval & pagination (frontend):** `/browse` uses `useInfiniteQuery` over `GET /api/restaurants` (`offset`/`limit`, real `Showing X of Y kitchens`, deduped pages, filters kept across pages); `/restaurants/[id]` still fetches the full menu by default but discloses it progressively; `/genie` renders 6 dish cards per turn and expands with Show more / Show 10 / Show all / Show less purely from that turn's already-fetched `allDishes` (no extra LLM or MCP call, no duplicates, no cross-turn mixing). Dish image lookups are batched to the API's 60-id limit.
+- **Rate-limit & retry UX:** `frontend/lib/errors.ts` parses `retry_after_seconds` / `limit` / `scope` from REST error envelopes and SSE error events; `ChatErrorCard` shows a live countdown only when a duration is actually known, and TanStack Query never auto-retries a 429. Redo reuses the same `request_id`, so retries stay idempotent and the thread, message and cart are preserved.
 
 ---
 
@@ -203,7 +205,8 @@ sequenceDiagram
 
 - Built on official `mcp` Python SDK (`MCPServer`, tested with `mcp==2.4.0`), mounted **last** in `app/main.py` at `/mcp` (`stateless_http=True`, lifespan managed via `mcp_server.session_manager.run()`).
 - **Auth:** `JWTBearerVerifier` validates HS256 JWTs for `("user", "mcp")` kinds and populates `AccessToken`.
-- **Execution:** All 9 tools delegate through `run_for_current_user`: checks token, enforces per-user rate limit (`MCP_RATE_LIMIT`, Redis with in-memory sliding-window fallback), opens DB session, loads user, executes service call, maps `AppError` to structured `ToolError` JSON (`isError: true` over HTTP).
+- **Execution:** All 9 tools delegate through `run_for_current_user`: checks token, enforces per-user rate limit (`MCP_RATE_LIMIT`, Redis with in-memory sliding-window fallback), opens DB session, loads user, executes service call, maps `AppError` to structured `ToolError` JSON (`isError: true` over HTTP). A `RATE_LIMITED` tool error carries `details.retry_after_seconds`, `details.limit` and `details.window_seconds` so clients know when to retry.
+- **Shared limiter:** `app/core/rate_limit.py` is the single rate-limit implementation used by both the MCP runtime and the REST chat endpoints (`enforce_rate_limit`), so window parsing, Redis keys, and retry-duration reporting cannot drift.
 - **Observability:** `mcp>=2.0` emits native OpenTelemetry spans (do **not** call `logfire.instrument_mcp()`).
 
 ---
@@ -240,6 +243,11 @@ flowchart LR
 - **Chat retry idempotency (`app/services/chat_idempotency_service.py`):** Optional `request_id` claims a row in `chat_turn_requests`. Completed retries replay stored SSE events without re-running tools; partial failures after a mutating tool emit `PARTIAL_EXECUTION` without repeating side effects.
 - **Approval gates:** Both `place_order` and `clear_cart` pause via LangGraph `interrupt()` and validate `action` + deterministic `action_id` (hashed if `>128` chars to handle long Gemini thought signatures). Resuming `place_order` attaches a deterministic `idempotency_key`.
 - **Bounded sparse-search cap (`MAX_SEARCH_CALLS_PER_TURN = 4`):** Repeated `search_restaurants` calls past 4 in a single turn return `SEARCH_LIMIT_REACHED` so missing dishes (e.g., biryani in Pune) fail gracefully instead of looping.
+- **Persistent Router (`app/agent/llm.py`):** `get_cached_router` builds one LiteLLM `Router` per configuration signature (providers + timeout + retries + cooldown) and reuses it, so provider cooldown state survives across chat turns; it is rebuilt only when that configuration changes (`reset_router_cache()` for tests).
+- **Bounded context (`app/agent/context.py`):** the checkpointer still stores the full thread, but each LLM call gets a compacted view — history is trimmed at human-message boundaries (never splitting a tool-call/result pair) and older tool results are shrunk to a still-valid JSON that keeps dish/restaurant ids, cart/confirmation fields and error codes. The character budget is spent on restaurant breadth before dish depth, so a repeated dish stays disambiguable.
+- **Recursion limit:** the graph is invoked with an explicit `recursion_limit = 28` (~2 steps per agent/tool round), well above the 4-search cap plus ordering steps.
+- **Ambiguous-dish gate (`app/agent/ambiguity.py`):** before any `add_to_cart`, the tool node checks the dish name against every dish already shown in the thread. If that name came from two or more restaurants (and the user neither named one, asked for the highest rated, nor picked by position), the call is refused with `AMBIGUOUS_DISH_RESTAURANT` plus the candidate `dish_id`s, restaurant names, ratings and the highest-rated option — so Genie asks instead of guessing. It never applies to removals or to dish ids that were never shown.
+- **Provider error classification (`app/agent/errors.py`):** SSE failures map to `RATE_LIMITED`, `LLM_QUOTA_EXHAUSTED` or `AGENT_ERROR`, with `retry_after_seconds` only when the provider sent one. Raw provider exceptions, API keys and stack traces are logged server-side and never streamed to the client.
 - **Live order tracking in chat (G3):** `frontend/components/genie/live-order-tracker.tsx` subscribes to `GET /api/orders/{id}/events` via `streamSse` whenever `place_order` succeeds inside `/genie`, updating order status live until `DELIVERED` or `CANCELLED`.
 - **SSE events:** `text`, `tool_call`, `tool_result`, `preview`, `approval_required`, `done`, `error`.
 
@@ -252,7 +260,7 @@ flowchart LR
 - **Group ordering (`app/services/group_order_service.py`):** Host creates a shareable `/group/{token}` link backed by `group_orders`, `group_order_members`, and `group_order_items` (RLS enabled). Participants join and add dishes from the host's restaurant without modifying their personal carts. Owner cart mutations sync/revoke/expire the group order; only the host places the final order.
 - **Time & weather context (`app/services/context_service.py`):** Server timezone meal periods (`Asia/Kolkata`) plus optional WeatherAPI.com current conditions (backend-only `WEATHER_API_KEY`, Redis-cached 900s). Gracefully degrades when missing address, key, or API error.
 - **Dynamic suggestion chips (`app/services/suggestions_service.py`):** `POST /api/chat/suggestions` generates 2–4 follow-up chips with cart-state fallbacks.
-- **Upstash Redis (`app/core/redis.py`):** Lazy async singleton caching raw city/menu catalogs (never user safety verdicts or auth profiles), dish metadata, cart origin thread IDs, weather, and MCP rate limits. Optional at startup.
+- **Upstash Redis (`app/core/redis.py`):** Lazy async singleton caching raw city/menu catalogs (never user safety verdicts or auth profiles), dish metadata, cart origin thread IDs, weather, and rate-limit windows for MCP **and** chat (`check_rate_limit_detail` also reads the key TTL to report a real retry duration). Optional at startup.
 
 ---
 

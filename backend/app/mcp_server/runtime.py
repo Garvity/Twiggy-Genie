@@ -15,7 +15,7 @@ from app.api.deps import user_from_token
 from app.core.config import settings
 from app.core.db import AsyncSessionLocal
 from app.core.errors import AppError, error_envelope
-from app.core.redis import check_rate_limit
+from app.core.rate_limit import enforce_rate_limit
 from app.core.telemetry import (
     get_request_telemetry,
     record_mcp_tool_metric,
@@ -23,13 +23,9 @@ from app.core.telemetry import (
     start_span,
 )
 from app.guardrails import ErrorCode
-from app.mcp_server.limits import PerUserRateLimiter, parse_rate_limit
 from app.models import User
 
 logger = logging.getLogger(__name__)
-
-_max_req, _window_s = parse_rate_limit(settings.mcp_rate_limit)
-_limiter = PerUserRateLimiter(max_requests=_max_req, window_seconds=_window_s)
 
 
 def _tool_error(code: str, message: str, details: dict | None = None) -> ToolError:
@@ -61,17 +57,12 @@ async def run_for_current_user[T](
             span.set_attribute("auth.token_kind", str(access.scopes[0]))
 
         rate_key = access.client_id or access.token[:16]
-        redis_allowed = await check_rate_limit(
+        decision = await enforce_rate_limit(
             f"twiggy:rl:mcp:{rate_key}",
-            max_requests=_max_req,
-            window_seconds=int(_window_s),
+            spec=settings.mcp_rate_limit,
         )
-        allowed = redis_allowed if redis_allowed is not None else _limiter.allow(rate_key)
-        span.set_attribute(
-            "mcp.rate_limit.backend",
-            "redis" if redis_allowed is not None else "memory",
-        )
-        if not allowed:
+        span.set_attribute("mcp.rate_limit.backend", decision.backend)
+        if not decision.allowed:
             span.set_attribute("twiggy.error.code", ErrorCode.RATE_LIMITED.value)
             record_mcp_tool_metric(
                 tool_name=tool_name,
@@ -79,9 +70,19 @@ async def run_for_current_user[T](
                 duration_ms=(time.perf_counter() - started) * 1000.0,
                 error_code=ErrorCode.RATE_LIMITED.value,
             )
+            details: dict[str, object] = {
+                "scope": "account",
+                "limit": decision.limit,
+                "window_seconds": int(decision.window_seconds),
+            }
+            if decision.retry_after_seconds is not None:
+                retry_after = max(1, int(round(decision.retry_after_seconds)))
+                details["retry_after_seconds"] = retry_after
+                span.set_attribute("mcp.rate_limit.retry_after_seconds", retry_after)
             raise _tool_error(
                 ErrorCode.RATE_LIMITED.value,
                 "MCP rate limit exceeded. Please slow down and try again.",
+                details,
             )
 
         req_before = get_request_telemetry()

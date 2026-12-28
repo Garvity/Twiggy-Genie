@@ -13,7 +13,7 @@ from app.core.redis import cache_get_json, cache_set_json
 from app.guardrails import ErrorCode, check_restaurant_open, dish_safety_verdict, status_for_code
 from app.models import Dish, Restaurant, User
 from app.schemas.menu import MenuOut
-from app.schemas.restaurant import DishOut
+from app.schemas.restaurant import MAX_MENU_PAGE_SIZE, DishOut
 from app.services.facts import current_local_time, dish_to_facts, restaurant_to_facts, user_to_facts
 from app.services.profile_service import require_complete_profile
 from app.services.restaurant_service import build_restaurant_summary
@@ -25,8 +25,15 @@ def build_menu_out(
     user: User,
     *,
     include_unavailable: bool = False,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> MenuOut:
-    """Filter unsafe dishes out of a restaurant menu and count hidden_for_safety."""
+    """Filter unsafe dishes out of a restaurant menu and count hidden_for_safety.
+
+    When `limit` is None the full safety-filtered menu is returned (existing behaviour for
+    restaurant detail pages). When `limit` is given, `offset`/`limit` page over the already
+    safety-filtered list, so pagination can never bypass diet or allergen filtering.
+    """
     user_facts = user_to_facts(user)
     local_t = current_local_time() if settings.enforce_open_hours else None
 
@@ -64,10 +71,26 @@ def build_menu_out(
         local_time=local_t,
     ).allowed
 
+    total_dishes = len(safe_dishes)
+    safe_offset = max(0, int(offset))
+    if limit is None:
+        page = safe_dishes[safe_offset:]
+        page_limit: int | None = None
+    else:
+        page_limit = max(1, min(int(limit), MAX_MENU_PAGE_SIZE))
+        page = safe_dishes[safe_offset : safe_offset + page_limit]
+    next_offset = safe_offset + len(page)
+    has_more = next_offset < total_dishes
+
     return MenuOut(
         restaurant=summary,
-        dishes=safe_dishes,
+        dishes=page,
         hidden_for_safety=hidden_for_safety,
+        total_dishes=total_dishes,
+        offset=safe_offset,
+        limit=page_limit,
+        has_more=has_more,
+        next_offset=next_offset if has_more else None,
     )
 
 
@@ -119,6 +142,8 @@ async def get_restaurant_menu(
     restaurant_id: str,
     *,
     include_unavailable: bool = False,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> MenuOut:
     """Fetch a restaurant and its safety-filtered menu (catalog cached in Redis; safety live)."""
     require_complete_profile(user)
@@ -163,4 +188,6 @@ async def get_restaurant_menu(
         dishes,
         user,
         include_unavailable=include_unavailable,
+        limit=limit,
+        offset=offset,
     )

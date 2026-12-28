@@ -17,7 +17,11 @@ from app.agent.graph import format_sse, stream_chat_turn
 from app.api.deps import bearer_scheme, get_current_user, get_session
 from app.core.config import settings
 from app.core.db import AsyncSessionLocal
+from app.core.errors import AppError
 from app.core.limiter import limiter
+from app.core.rate_limit import RateLimitDecision, enforce_rate_limit
+from app.guardrails import ErrorCode
+from app.guardrails.codes import status_for_code
 from app.models import User
 from app.schemas.chat import (
     ChatContextOut,
@@ -42,6 +46,43 @@ from app.services.voice_service import synthesize_speech, transcribe_audio
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
+SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+
+
+async def _enforce_chat_rate_limit(
+    scope: str,
+    user_id: object,
+    spec: str,
+) -> RateLimitDecision:
+    """Per-account budget shared by one chat endpoint; raises 429 with retry details."""
+    decision = await enforce_rate_limit(
+        f"twiggy:rl:chat:{scope}:{user_id}",
+        spec=spec,
+    )
+    if decision.allowed:
+        return decision
+
+    details: dict[str, Any] = {
+        "scope": "account",
+        "limit": decision.limit,
+        "window_seconds": int(decision.window_seconds),
+        "remaining": 0,
+    }
+    message = "You are sending messages a little too quickly. Please wait and try again."
+    if decision.retry_after_seconds is not None:
+        retry_after = max(1, int(round(decision.retry_after_seconds)))
+        details["retry_after_seconds"] = retry_after
+        message = (
+            f"You are sending messages a little too quickly. "
+            f"Please try again in about {retry_after} second{'s' if retry_after != 1 else ''}."
+        )
+    raise AppError(
+        ErrorCode.RATE_LIMITED.value,
+        message,
+        status_code=status_for_code(ErrorCode.RATE_LIMITED),
+        details=details,
+    )
+
 
 @router.get("/context", response_model=ChatContextOut)
 async def read_chat_context(
@@ -65,9 +106,21 @@ async def submit_chat_feedback(
 @router.post("/suggestions", response_model=ChatSuggestionsOut)
 async def create_chat_suggestions(
     payload: ChatSuggestionsRequest,
-    _current_user: Annotated[User, Depends(get_current_user)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    response: Response,
 ) -> ChatSuggestionsOut:
-    """Return 2-4 contextual follow-up chips, falling back to cart-state suggestions."""
+    """Return 2-4 contextual follow-up chips, falling back to cart-state suggestions.
+
+    Suggestions have their own per-account budget so they never consume chat budget;
+    the client falls back to deterministic chips when this endpoint is rate limited.
+    """
+    decision = await _enforce_chat_rate_limit(
+        "suggestions",
+        current_user.id,
+        settings.chat_suggestions_rate_limit,
+    )
+    for header, value in decision.headers().items():
+        response.headers[header] = value
     return await generate_suggestions(
         messages=payload.messages,
         has_cart_items=payload.has_cart_items,
@@ -127,6 +180,13 @@ async def chat_stream(
     their stored SSE events without re-executing tools; partial failures after mutating
     tools replay recorded progress without repeating side effects.
     """
+    rate_decision = await _enforce_chat_rate_limit(
+        "chat",
+        current_user.id,
+        settings.chat_rate_limit,
+    )
+    rate_headers = {**SSE_HEADERS, **rate_decision.headers()}
+
     bearer_token = credentials.credentials if credentials else ""
     thread_id = payload.thread_id or f"{current_user.id}:{uuid.uuid4()}"
     message = payload.message.strip() if payload.message else None
@@ -156,7 +216,7 @@ async def chat_stream(
             return StreamingResponse(
                 _replay(),
                 media_type="text/event-stream",
-                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+                headers=rate_headers,
             )
         if claim.outcome == "replay_partial":
             async def _replay_partial() -> AsyncIterator[str]:
@@ -177,7 +237,7 @@ async def chat_stream(
             return StreamingResponse(
                 _replay_partial(),
                 media_type="text/event-stream",
-                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+                headers=rate_headers,
             )
 
     async def _stream_and_record() -> AsyncIterator[str]:
@@ -235,7 +295,7 @@ async def chat_stream(
     return StreamingResponse(
         _stream_and_record(),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        headers=rate_headers,
     )
 
 

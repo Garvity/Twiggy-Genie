@@ -38,6 +38,11 @@ logger = logging.getLogger(__name__)
 _callback_lock = threading.Lock()
 _callback_registered = False
 
+# LiteLLM Router keeps provider cooldown/failure state, so it must outlive a single turn.
+# Keyed by the provider/timeout/retry configuration so a config change rebuilds it.
+_router_lock = threading.Lock()
+_router_cache: dict[tuple[Any, ...], Router] = {}
+
 
 class _FallbackTelemetryLogger(CustomLogger):
     """Record metadata-only provider failure / retry attempts in Logfire (no keys or prompts)."""
@@ -259,6 +264,49 @@ def build_litellm_router(
     )
 
 
+def _router_signature(
+    providers: Sequence[LiteLLMProviderSpec],
+    *,
+    timeout: float | None,
+    cfg: Settings,
+) -> tuple[Any, ...]:
+    return (
+        tuple((p.name, p.alias, p.model, p.api_key) for p in providers),
+        cfg.llm_timeout_seconds if timeout is None else float(timeout),
+        int(cfg.llm_transient_retries),
+        int(cfg.llm_cooldown_seconds),
+    )
+
+
+def get_cached_router(
+    providers: Sequence[LiteLLMProviderSpec],
+    *,
+    timeout: float | None = None,
+    cfg: Settings = settings,
+) -> Router:
+    """Return the process-wide Router for this configuration, building it once.
+
+    Reusing one Router keeps LiteLLM provider cooldown state across turns, so a
+    provider that just failed is not hammered again on the very next message.
+    """
+    signature = _router_signature(providers, timeout=timeout, cfg=cfg)
+    with _router_lock:
+        cached = _router_cache.get(signature)
+        if cached is not None:
+            return cached
+        router = build_litellm_router(providers, timeout=timeout, cfg=cfg)
+        # Configuration changed: drop stale routers instead of leaking them.
+        _router_cache.clear()
+        _router_cache[signature] = router
+        return router
+
+
+def reset_router_cache() -> None:
+    """Forget cached routers (used by unit tests and config reloads)."""
+    with _router_lock:
+        _router_cache.clear()
+
+
 def get_chat_model(
     *,
     model_alias: str | None = None,
@@ -286,11 +334,11 @@ def get_chat_model(
         )
 
     sync_provider_env(providers)
-    router = build_litellm_router(providers, timeout=timeout, cfg=cfg)
+    router = get_cached_router(providers, timeout=timeout, cfg=cfg)
     selected_alias = model_alias or providers[0].alias
 
-    logger.info(
-        "Initialized LiteLLM router primary=%s (%s) fallbacks=%s",
+    logger.debug(
+        "Using LiteLLM router primary=%s (%s) fallbacks=%s",
         selected_alias,
         providers[0].model,
         [p.model for p in providers[1:]],

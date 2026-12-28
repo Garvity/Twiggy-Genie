@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  buildExpandableDishes,
   buildTurnDishPlans,
+  CHAT_DISH_EXPAND_STEP,
   CHAT_DISH_IMAGE_LIMIT,
+  CHAT_DISH_TEN_OPTION,
   ensureSuggestMoreChip,
+  expandDishList,
   extractAllDishesFromToolResult,
   extractDishesFromToolResults,
   isSuggestionOrSearchQuery,
@@ -431,5 +435,104 @@ describe("Suggest more items chip helpers", () => {
       ensureSuggestMoreChip(["Preview my order", "Clear my cart"], false),
       ["Preview my order", "Clear my cart"],
     );
+  });
+});
+
+
+describe("local dish expansion (no extra LLM/MCP call)", () => {
+  const all = Array.from({ length: 19 }, (_, i) =>
+    makeDish({ id: `D${String(i + 1).padStart(4, "0")}`, name: `Dish ${i + 1}` }),
+  );
+  const featured = all.slice(0, CHAT_DISH_IMAGE_LIMIT);
+
+  it("keeps 6 cards by default and reports the remaining count", () => {
+    const view = expandDishList(featured, all, CHAT_DISH_IMAGE_LIMIT);
+    assert.equal(view.visible.length, 6);
+    assert.equal(view.total, 19);
+    assert.equal(view.remaining, 13);
+    assert.equal(view.canShowAll, true);
+    assert.equal(view.canShowTen, true);
+    assert.equal(view.nextMoreCount, 12);
+  });
+
+  it("expands in steps without duplicating a dish", () => {
+    const view = expandDishList(featured, all, CHAT_DISH_IMAGE_LIMIT + CHAT_DISH_EXPAND_STEP);
+    assert.equal(view.visible.length, 12);
+    const ids = view.visible.map((d) => d.id);
+    assert.equal(new Set(ids).size, ids.length);
+    // Featured order is preserved at the head of the list.
+    assert.deepEqual(ids.slice(0, 6), featured.map((d) => d.id));
+  });
+
+  it("offers Show 10 only while under 10 are visible and Show all only when more remain", () => {
+    const under = expandDishList(featured, all, 6);
+    assert.equal(under.canShowTen, true);
+
+    const atTen = expandDishList(featured, all, CHAT_DISH_TEN_OPTION);
+    assert.equal(atTen.canShowTen, false);
+
+    const everything = expandDishList(featured, all, all.length);
+    assert.equal(everything.remaining, 0);
+    assert.equal(everything.canShowAll, false);
+    assert.equal(everything.canShowTen, false);
+  });
+
+  it("offers Show less from any expanded state and hides it at the default 6", () => {
+    // Default view: nothing to collapse back to.
+    assert.equal(expandDishList(featured, all, CHAT_DISH_IMAGE_LIMIT).canShowLess, false);
+
+    // Any expansion past 6 (Show more, Show 10, Show all) is collapsible.
+    assert.equal(expandDishList(featured, all, 12).canShowLess, true);
+    assert.equal(expandDishList(featured, all, CHAT_DISH_TEN_OPTION).canShowLess, true);
+    // Still collapsible after "Show all" leaves zero remaining.
+    const everything = expandDishList(featured, all, all.length);
+    assert.equal(everything.remaining, 0);
+    assert.equal(everything.canShowLess, true);
+
+    // Collapsing returns exactly the default 6 cards.
+    const collapsed = expandDishList(featured, all, CHAT_DISH_IMAGE_LIMIT);
+    assert.deepEqual(collapsed.visible.map((d) => d.id), featured.map((d) => d.id));
+  });
+
+  it("never offers Show less when fewer than 6 dishes were fetched", () => {
+    const tiny = all.slice(0, 4);
+    const view = expandDishList(tiny, tiny, 4);
+    assert.equal(view.canShowLess, false);
+    assert.equal(view.remaining, 0);
+  });
+
+  it("matches prose-referenced dishes first, then appends the rest of the fetched set", () => {
+    const matched = [all[10], all[3]];
+    const combined = buildExpandableDishes(matched, all);
+    assert.equal(combined.length, 19);
+    assert.deepEqual(combined.slice(0, 2).map((d) => d.id), [all[10].id, all[3].id]);
+
+    // Expanding from the matched head must never re-show those dishes later.
+    const view = expandDishList(matched, all, 8);
+    const ids = view.visible.map((d) => d.id);
+    assert.equal(new Set(ids).size, ids.length);
+  });
+
+  it("never leaks dishes from another turn (isolation comes from per-turn input)", () => {
+    const turn2 = [makeDish({ id: "D9999", name: "Other Turn Dish" })];
+    const view = expandDishList(turn2, turn2, 6);
+    assert.deepEqual(view.visible.map((d) => d.id), ["D9999"]);
+    assert.equal(view.remaining, 0);
+  });
+
+  it("exposes per-turn allDishes on the dish plan", () => {
+    const payload = makeSearchPayload([
+      { id: "R001", name: "Big Kitchen", dishes: all },
+    ]);
+    const entries = [
+      { kind: "user", id: "u1", text: "show 19 dishes" },
+      { kind: "tool", id: "t1", name: "search_restaurants", result: payload },
+      { kind: "assistant", id: "a1", text: "Here are some dishes." },
+    ];
+    const plans = buildTurnDishPlans(entries, false);
+    const plan = Array.from(plans.values())[0];
+    assert.equal(plan.featured.length, CHAT_DISH_IMAGE_LIMIT);
+    assert.equal(plan.allDishes.length, 19);
+    assert.equal(plan.totalCount, 19);
   });
 });

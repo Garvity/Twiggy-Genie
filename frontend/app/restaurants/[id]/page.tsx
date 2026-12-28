@@ -32,6 +32,9 @@ import { formatPaise } from "@/lib/money";
 import type { DietLiteral, DishOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+/** Dishes revealed before the user expands a large menu. */
+const MENU_DISH_PAGE_SIZE = 24;
+
 function RestaurantMenuContent() {
   const params = useParams<{ id: string }>();
   const restaurantId = params?.id ?? "";
@@ -80,6 +83,23 @@ function RestaurantMenuContent() {
       minRating,
     });
   }, [data, availabilityFilter, menuDiet, spiceLevel, maxPriceRupees, maxEta, minRating]);
+
+  // A new filter combination restarts progressive menu disclosure.
+  const filterSignature = `${restaurantId}|${availabilityFilter}|${menuDiet}|${spiceLevel}|${maxPriceRupees}|${maxEta}|${minRating}`;
+  const [dishExpansion, setDishExpansion] = useState({
+    key: filterSignature,
+    count: MENU_DISH_PAGE_SIZE,
+  });
+  const visibleDishCount =
+    dishExpansion.key === filterSignature ? dishExpansion.count : MENU_DISH_PAGE_SIZE;
+  const setVisibleDishCount = (count: number) =>
+    setDishExpansion({ key: filterSignature, count });
+
+  const visibleDishes = useMemo(
+    () => filteredDishes.slice(0, visibleDishCount),
+    [filteredDishes, visibleDishCount],
+  );
+  const totalSafeDishes = data?.total_dishes ?? data?.dishes.length ?? 0;
 
   const dietDiffersFromProfile = Boolean(profile && menuDiet !== profile.diet);
   const activeFilterCount =
@@ -242,7 +262,10 @@ function RestaurantMenuContent() {
             </span>
           )}
           <span className="text-[12px] font-mono text-on-surface-variant">
-            {filteredDishes.length} dish{filteredDishes.length === 1 ? "" : "es"} shown
+            Showing {visibleDishes.length} of {filteredDishes.length} matching dish
+            {filteredDishes.length === 1 ? "" : "es"}
+            {totalSafeDishes > filteredDishes.length &&
+              ` · ${totalSafeDishes} safe on the menu`}
             {hidden_for_safety > 0 && ` · ${hidden_for_safety} hidden for safety`}
           </span>
         </div>
@@ -378,7 +401,7 @@ function RestaurantMenuContent() {
           isFetching && "opacity-60",
         )}
       >
-        {filteredDishes.map((dish) => {
+        {visibleDishes.map((dish) => {
           const qty = cartQtyByDish.get(dish.id) ?? 0;
           return (
             <article
@@ -478,6 +501,49 @@ function RestaurantMenuContent() {
           );
         })}
       </div>
+      )}
+
+      {(filteredDishes.length > visibleDishes.length ||
+        visibleDishCount > MENU_DISH_PAGE_SIZE) && (
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {filteredDishes.length > visibleDishes.length && (
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  setVisibleDishCount(
+                    Math.min(filteredDishes.length, visibleDishCount + MENU_DISH_PAGE_SIZE),
+                  )
+                }
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-surface-lowest border-[1.5px] border-border-ink paper-card-sm text-[13px] font-semibold hover:bg-surface-low cursor-pointer"
+              >
+                Show more dishes ({filteredDishes.length - visibleDishes.length} more)
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibleDishCount(filteredDishes.length)}
+                className="px-4 py-2 rounded-full bg-surface-lowest border border-outline-variant text-[12px] font-medium hover:border-border-ink cursor-pointer"
+              >
+                Show all ({filteredDishes.length})
+              </button>
+            </>
+          )}
+          {visibleDishCount > MENU_DISH_PAGE_SIZE && (
+            <button
+              type="button"
+              onClick={() => setVisibleDishCount(MENU_DISH_PAGE_SIZE)}
+              className="px-4 py-2 rounded-full bg-surface-low border border-border-ink text-[12px] font-semibold hover:bg-surface-container cursor-pointer"
+            >
+              Show less
+            </button>
+          )}
+        </div>
+      )}
+
+      {isFetching && !isLoading && (
+        <p className="text-[12px] font-mono text-on-surface-variant text-center" aria-live="polite">
+          Refreshing menu...
+        </p>
       )}
 
       {/* Floating cart bar when user has items */}

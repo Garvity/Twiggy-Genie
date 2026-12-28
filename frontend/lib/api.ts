@@ -31,6 +31,9 @@ import type {
 
 const TOKEN_STORAGE_KEY = "twiggy_jwt";
 
+/** Matches `DishLookupRequest.dish_ids` max_length on the backend. */
+export const DISH_LOOKUP_BATCH_SIZE = 60;
+
 export function getBackendUrl(): string {
   const raw = (process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000").trim();
   const unquoted =
@@ -342,17 +345,44 @@ export const api = {
     return requestJson<RestaurantSearchResponse>(`/api/restaurants${qs ? `?${qs}` : ""}`);
   },
 
-  lookupDishes(dishIds: string[]) {
-    return requestJson<DishLookupItem[]>("/api/restaurants/dishes/lookup", {
-      method: "POST",
-      body: { dish_ids: dishIds },
-    });
+  /** Restore dish image URLs/ratings; the API caps `dish_ids` at 60 per request. */
+  async lookupDishes(dishIds: string[]): Promise<DishLookupItem[]> {
+    const unique: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of dishIds) {
+      const id = String(raw ?? "").trim();
+      if (!id || seen.has(id.toUpperCase())) continue;
+      seen.add(id.toUpperCase());
+      unique.push(id);
+    }
+    if (unique.length === 0) return [];
+    const chunks: string[][] = [];
+    for (let i = 0; i < unique.length; i += DISH_LOOKUP_BATCH_SIZE) {
+      chunks.push(unique.slice(i, i + DISH_LOOKUP_BATCH_SIZE));
+    }
+    const results = await Promise.all(
+      chunks.map((chunk) =>
+        requestJson<DishLookupItem[]>("/api/restaurants/dishes/lookup", {
+          method: "POST",
+          body: { dish_ids: chunk },
+        }),
+      ),
+    );
+    return results.flat();
   },
 
-  getRestaurantMenu(restaurantId: string, includeUnavailable = false) {
-    const qs = includeUnavailable ? "?include_unavailable=true" : "";
+  getRestaurantMenu(
+    restaurantId: string,
+    includeUnavailable = false,
+    page?: { limit?: number; offset?: number },
+  ) {
+    const search = new URLSearchParams();
+    if (includeUnavailable) search.set("include_unavailable", "true");
+    if (page?.limit !== undefined) search.set("limit", String(page.limit));
+    if (page?.offset !== undefined) search.set("offset", String(page.offset));
+    const qs = search.toString();
     return requestJson<MenuOut>(
-      `/api/restaurants/${encodeURIComponent(restaurantId)}/menu${qs}`,
+      `/api/restaurants/${encodeURIComponent(restaurantId)}/menu${qs ? `?${qs}` : ""}`,
     );
   },
 

@@ -19,6 +19,10 @@ from app.guardrails import (
 )
 from app.models import Dish, Restaurant, User
 from app.schemas.restaurant import (
+    DEFAULT_MAX_DISHES_PER_RESTAURANT,
+    DEFAULT_SEARCH_LIMIT,
+    MAX_DISHES_PER_RESTAURANT,
+    MAX_SEARCH_LIMIT,
     DishLookupItem,
     DishOut,
     RestaurantSearchResponse,
@@ -83,14 +87,21 @@ def filter_and_rank_restaurants(
     open_only: bool = False,
     closed_only: bool = False,
     diet_filter: str | None = None,
-    limit: int = 20,
-    max_dishes_per_restaurant: int = 5,
+    limit: int = DEFAULT_SEARCH_LIMIT,
+    offset: int = 0,
+    max_dishes_per_restaurant: int = DEFAULT_MAX_DISHES_PER_RESTAURANT,
 ) -> RestaurantSearchResponse:
     """Pure filtering/ranking over loaded ORM rows (easy to unit test without a DB).
 
     When `diet_filter` is supplied for read-only browsing, it overrides only the
     diet check for display while keeping the user's saved allergens enforced.
+
+    `offset`/`limit` paginate the ranked restaurant list; safety filtering always runs on
+    the full catalog first so no page can skip guardrails.
     """
+    safe_limit = max(1, min(int(limit), MAX_SEARCH_LIMIT))
+    safe_offset = max(0, int(offset))
+    safe_dish_cap = max(1, min(int(max_dishes_per_restaurant), MAX_DISHES_PER_RESTAURANT))
     saved_facts = user_to_facts(user)
     user_facts = (
         UserFacts(
@@ -217,10 +228,10 @@ def filter_and_rank_restaurants(
             RestaurantSearchResult(
                 restaurant=summary,
                 matching_dishes=[
-                    DishOut.model_validate(d)
-                    for _eta, d in matched_dishes[:max_dishes_per_restaurant]
+                    DishOut.model_validate(d) for _eta, d in matched_dishes[:safe_dish_cap]
                 ],
                 hidden_for_safety=hidden_for_safety,
+                matching_dishes_total=len(matched_dishes),
             )
         )
 
@@ -234,11 +245,18 @@ def filter_and_rank_restaurants(
         )
     )
 
-    capped = results[:limit]
+    total = len(results)
+    page = results[safe_offset : safe_offset + safe_limit]
+    next_offset = safe_offset + len(page)
+    has_more = next_offset < total
     return RestaurantSearchResponse(
         city=effective_city,
-        total=len(results),
-        results=capped,
+        total=total,
+        results=page,
+        offset=safe_offset,
+        limit=safe_limit,
+        has_more=has_more,
+        next_offset=next_offset if has_more else None,
     )
 
 
@@ -357,7 +375,9 @@ async def search_restaurants(
     open_only: bool = False,
     closed_only: bool = False,
     diet_filter: str | None = None,
-    limit: int = 20,
+    limit: int = DEFAULT_SEARCH_LIMIT,
+    offset: int = 0,
+    max_dishes_per_restaurant: int = DEFAULT_MAX_DISHES_PER_RESTAURANT,
 ) -> RestaurantSearchResponse:
     """Load city catalog (Redis-cached), then apply all safety & search filters live."""
     require_complete_profile(user)
@@ -370,7 +390,13 @@ async def search_restaurants(
 
     restaurants, dishes_by_restaurant = await _load_city_catalog(session, effective_city)
     if not restaurants:
-        return RestaurantSearchResponse(city=effective_city, total=0, results=[])
+        return RestaurantSearchResponse(
+            city=effective_city,
+            total=0,
+            results=[],
+            offset=max(0, int(offset)),
+            limit=max(1, min(int(limit), MAX_SEARCH_LIMIT)),
+        )
 
     if cuisine and cuisine.strip():
         cuisine_lower = cuisine.strip().lower()
@@ -378,7 +404,13 @@ async def search_restaurants(
     if min_rating is not None:
         restaurants = [r for r in restaurants if r.rating >= min_rating]
     if not restaurants:
-        return RestaurantSearchResponse(city=effective_city, total=0, results=[])
+        return RestaurantSearchResponse(
+            city=effective_city,
+            total=0,
+            results=[],
+            offset=max(0, int(offset)),
+            limit=max(1, min(int(limit), MAX_SEARCH_LIMIT)),
+        )
 
     return filter_and_rank_restaurants(
         restaurants,
@@ -398,6 +430,8 @@ async def search_restaurants(
         closed_only=closed_only,
         diet_filter=diet_filter,
         limit=limit,
+        offset=offset,
+        max_dishes_per_restaurant=max_dishes_per_restaurant,
     )
 
 

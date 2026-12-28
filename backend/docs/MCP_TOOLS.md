@@ -85,9 +85,9 @@ All REST endpoints under `/api/*` (except `/api/health`, `/api/auth/firebase`, a
 | Addresses | `PATCH /api/profile/addresses/{address_id}` | `user` JWT | Update saved address |
 | Addresses | `DELETE /api/profile/addresses/{address_id}` | `user` JWT | Delete saved address (`204`) |
 | Addresses | `POST /api/profile/addresses/{address_id}/select` | `user` JWT | Select default address & sync active profile location |
-| Catalog | `GET /api/restaurants` | `user` JWT | Dish-aware search with filters (browse-only `diet_filter`, `city=all` allowed) |
-| Catalog | `POST /api/restaurants/dishes/lookup` | `user` JWT | Batch-fetch dish metadata & Cloudinary image URLs |
-| Menu | `GET /api/restaurants/{restaurant_id}/menu` | `user` JWT | Safety-filtered menu (`hidden_for_safety` count) |
+| Catalog | `GET /api/restaurants` | `user` JWT | Dish-aware search with filters (browse-only `diet_filter`, `city=all` allowed). Paginated: `limit` (1–120, default `20`), `offset` (default `0`), `max_dishes_per_restaurant` (1–50, default `5`). Response adds `offset`, `limit`, `has_more`, `next_offset` and per-result `matching_dishes_total` |
+| Catalog | `POST /api/restaurants/dishes/lookup` | `user` JWT | Batch-fetch dish metadata & Cloudinary image URLs (max `60` ids per request) |
+| Menu | `GET /api/restaurants/{restaurant_id}/menu` | `user` JWT | Safety-filtered menu (`hidden_for_safety` count). Optional `limit` (1–200) + `offset`; omitting `limit` returns the full menu. Response adds `total_dishes`, `offset`, `limit`, `has_more`, `next_offset` |
 | Cart | `GET /api/cart` | `user` JWT | Active cart (lazy stale expiry at `CART_STALE_HOURS=24`) |
 | Cart | `POST /api/cart/items` | `user` JWT | Add/set item (`mode="set", qty=0` removes; `replace_cart=true` replaces) |
 | Cart | `DELETE /api/cart/items/{dish_id}` | `user` JWT | Remove single item |
@@ -105,9 +105,9 @@ All REST endpoints under `/api/*` (except `/api/health`, `/api/auth/firebase`, a
 | Orders | `GET /api/orders/{order_id}` | `user` JWT | Track single order (scoped to owner; `404` otherwise) |
 | Orders | `POST /api/orders/{order_id}/cancel` | `user` JWT | Cancel if `PLACED`, `ACCEPTED`, or `PREPARING` |
 | Orders | `GET /api/orders/{order_id}/events` | `user` JWT | SSE stream pushing simulated status transitions |
-| Chat / Genie | `POST /api/chat` | `user` JWT | Streaming LangGraph agent SSE (`text`, `tool_call`, `tool_result`, `preview`, `approval_required`, `done`, `error`); supports `request_id` idempotency |
+| Chat / Genie | `POST /api/chat` | `user` JWT | Streaming LangGraph agent SSE (`text`, `tool_call`, `tool_result`, `preview`, `approval_required`, `done`, `error`); supports `request_id` idempotency. Per-account rate limit `CHAT_RATE_LIMIT` (default `60/minute`) |
 | Chat / Genie | `GET /api/chat/context` | `user` JWT | Local meal period + optional cached WeatherAPI summary |
-| Chat / Genie | `POST /api/chat/suggestions` | `user` JWT | Dynamic 2–4 follow-up suggestion chips |
+| Chat / Genie | `POST /api/chat/suggestions` | `user` JWT | Dynamic 2–4 follow-up suggestion chips. Own per-account budget `CHAT_SUGGESTIONS_RATE_LIMIT` (default `120/minute`) |
 | Chat / Genie | `POST /api/chat/feedback` | `user` JWT | Thumbs up (`+1`) / down (`-1`) feedback (`201`) |
 | Voice | `POST /api/chat/transcribe` | `user` JWT | In-memory STT (Groq Whisper → Gemini, Roman-script Hinglish) |
 | Voice | `POST /api/chat/tts` | `user` JWT | Optional server-side Gemini TTS WAV audio (default: browser TTS) |
@@ -120,8 +120,8 @@ None of the tools accept `user_id`. All execute strictly as the authenticated JW
 
 | Tool | Annotations | Input Parameters | Output Schema |
 |---|---|---|---|
-| `search_restaurants` | read-only, idempotent | `city?`, `query?`, `cuisine?`, `max_price_inr?`, `min_rating?`, `max_eta_minutes?`, `min_spice?`, `max_spice?`, `veg_only=false`, `jain_only=false`, `open_only=false`, `limit=20` (1–120) | `MCPSearchResponse` (`city`, `total`, `results[{restaurant, matching_dishes[], hidden_for_safety}]`) |
-| `get_menu` | read-only, idempotent | `restaurant_id` (e.g. `"R001"`), `include_unavailable=false` | `MCPMenuResponse` (`restaurant`, `dishes[]`, `hidden_for_safety`) |
+| `search_restaurants` | read-only, idempotent | `city?`, `query?`, `cuisine?`, `max_price_inr?`, `min_rating?`, `max_eta_minutes?`, `min_spice?`, `max_spice?`, `veg_only=false`, `jain_only=false`, `open_only=false`, `limit=20` (1–120), `offset=0`, `max_dishes_per_restaurant=5` (1–50) | `MCPSearchResponse` (`city`, `total`, `offset`, `limit`, `has_more`, `next_offset`, `results[{restaurant, matching_dishes[], matching_dishes_total, hidden_for_safety}]`) |
+| `get_menu` | read-only, idempotent | `restaurant_id` (e.g. `"R001"`), `include_unavailable=false`, `limit?` (1–200, omit for full menu), `offset=0` | `MCPMenuResponse` (`restaurant`, `dishes[]`, `hidden_for_safety`, `total_dishes`, `offset`, `limit`, `has_more`, `next_offset`) |
 | `add_to_cart` | writes | `dish_id`, `qty=1`, `mode="add"\|"set"`, `replace_cart=false` (`mode="set", qty=0` removes line) | `MCPCartResponse` |
 | `view_cart` | read-only, idempotent | *(none)* | `MCPCartResponse` |
 | `clear_cart` | destructive, idempotent | *(none)* | `MCPCartResponse` |
@@ -166,7 +166,19 @@ None of the tools accept `user_id`. All execute strictly as the authenticated JW
 | `DIET_CONFLICT` | 422 | Dish conflicts with user's diet rule |
 | `QTY_LIMIT_EXCEEDED` | 422 | Exceeds `MAX_QTY_PER_LINE=15` or `MAX_QTY_PER_CART=50` |
 | `VALIDATION_ERROR` | 422 | Schema / parameter validation failure |
-| `RATE_LIMITED` | 429 | Per-IP or per-user rate limit exceeded |
+| `RATE_LIMITED` | 429 | Per-IP, per-account, or provider rate limit exceeded (see headers below) |
+| `LLM_QUOTA_EXHAUSTED` | — (SSE `error`) | The AI provider's quota is exhausted |
+| `AMBIGUOUS_DISH_RESTAURANT` | — (tool error) | Same dish name shown from 2+ restaurants; ask which one before adding |
+| `SEARCH_LIMIT_REACHED` | — (tool error) | `MAX_SEARCH_CALLS_PER_TURN=4` searches already used in this turn |
+| `PARTIAL_EXECUTION` | — (SSE `error`) | A mutating tool succeeded before the turn failed; check cart/orders before retrying |
+
+### Rate Limits, Headers & Retry Hints
+
+- **Budgets:** `MCP_RATE_LIMIT` (`120/minute`, keyed by user id), `CHAT_RATE_LIMIT` (`60/minute`, per account, keyed by user id — a new thread does not reset it) and `CHAT_SUGGESTIONS_RATE_LIMIT` (`120/minute`, independent so suggestions never consume the chat budget). `MCP_TOKEN_RATE_LIMIT`, `EVAL_RATE_LIMIT` (per IP) and the voice endpoints (`30/minute`) are unchanged.
+- **Backend:** Redis fixed window when Upstash is configured, in-memory sliding window otherwise. The retry duration comes from the real Redis key TTL.
+- **REST 429:** returns `Retry-After`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Window` (all exposed via CORS) plus `details.retry_after_seconds`, `details.limit`, `details.window_seconds`, `details.scope` (`account` | `ip` | `provider`).
+- **MCP `RATE_LIMITED`:** the same details are inside the JSON-RPC tool error, so clients know when to retry.
+- **SSE provider errors:** classified as `RATE_LIMITED`, `LLM_QUOTA_EXHAUSTED`, `AGENT_ERROR` or `STREAM_ERROR`. Raw provider text, API keys and stack traces are never sent to the client — they are logged server-side only. `retry_after_seconds` is included only when the provider actually sent a `Retry-After`.
 
 ---
 

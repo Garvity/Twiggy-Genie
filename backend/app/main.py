@@ -65,7 +65,14 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Request-Id", "traceparent"],
+        expose_headers=[
+            "X-Request-Id",
+            "traceparent",
+            "Retry-After",
+            "X-RateLimit-Limit",
+            "X-RateLimit-Remaining",
+            "X-RateLimit-Window",
+        ],
     )
     application.add_middleware(RequestObservabilityMiddleware, async_engine=engine)
     register_exception_handlers(application)
