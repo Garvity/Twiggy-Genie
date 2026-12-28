@@ -107,6 +107,8 @@ class Settings(BaseSettings):
     # separate, origin-restricted NEXT_PUBLIC_GEOAPIFY_API_KEY for map tiles only.
     geoapify_api_key: str = ""
     geoapify_base_url: str = "https://api.geoapify.com"
+    # Key-free Photon (OSM) fallback so address search works without a Geoapify key.
+    geocoder_fallback_enabled: bool = True
     geocode_timeout_seconds: float = 3.0
     geocode_cache_ttl_seconds: int = 86400
     routing_enabled: bool = True

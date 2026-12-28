@@ -6,6 +6,7 @@ import { useDialogFocus } from "@/components/hooks/use-dialog-focus";
 import { LocationPicker, type PickedCoords } from "@/components/profile/location-picker";
 import { api } from "@/lib/api";
 import { mergeReverseGeocoded } from "@/lib/address";
+import { validateManualCoordinates } from "@/lib/geo";
 import { CITY_BY_NAME, SUPPORTED_CITIES } from "@/lib/constants";
 import type { AddressCreate, AddressLabel, AddressOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -86,16 +87,13 @@ function AddressModalBody({
   const [coordsConfirmed, setCoordsConfirmed] = useState<boolean>(Boolean(initialCoords));
   const [coordsPicked, setCoordsPicked] = useState(false);
   const [resolvedLabel, setResolvedLabel] = useState<string | null>(null);
+  const [latText, setLatText] = useState(initialCoords ? initialCoords.lat.toFixed(6) : "");
+  const [lngText, setLngText] = useState(initialCoords ? initialCoords.lng.toFixed(6) : "");
 
   const isEditing = Boolean(editingAddress);
 
-  const handlePickCoords = (next: PickedCoords) => {
-    setCoords(next);
-    setCoordsConfirmed(false);
-    setCoordsPicked(true);
-    setResolvedLabel(null);
-    // Reverse geocoding only fills fields the user left empty — it never overwrites
-    // their flat/house number or anything they typed themselves.
+  /** Reverse-geocode a chosen point and fill only fields the user left empty. */
+  const fillFromGeocode = (next: PickedCoords) => {
     void api
       .reverseGeocode(next.lat, next.lng)
       .then((place) => {
@@ -114,10 +112,53 @@ function AddressModalBody({
       });
   };
 
+  const handlePickCoords = (next: PickedCoords) => {
+    setCoords(next);
+    setLatText(next.lat.toFixed(6));
+    setLngText(next.lng.toFixed(6));
+    setCoordsConfirmed(false);
+    setCoordsPicked(true);
+    setResolvedLabel(null);
+    fillFromGeocode(next);
+  };
+
+  /**
+   * Typed latitude/longitude. A valid pair moves the pin and refreshes the
+   * reverse-geocoded hint; an invalid pair only updates the text so the user can
+   * finish typing — saving is blocked until it validates.
+   */
+  const handleManualCoords = (nextLat: string, nextLng: string) => {
+    setLatText(nextLat);
+    setLngText(nextLng);
+    const check = validateManualCoordinates(nextLat, nextLng, CITY_BY_NAME[city] ?? null);
+    if (!check.ok) return;
+    if (!check.coords) {
+      setCoords(null);
+      setCoordsPicked(false);
+      setCoordsConfirmed(false);
+      setResolvedLabel(null);
+      return;
+    }
+    setCoords(check.coords);
+    setCoordsPicked(true);
+    setCoordsConfirmed(false);
+    setResolvedLabel(null);
+    fillFromGeocode(check.coords);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!flatNo.trim()) {
       setValidationError("Please enter a flat or house number.");
+      return;
+    }
+    const manualCheck = validateManualCoordinates(
+      latText,
+      lngText,
+      CITY_BY_NAME[city] ?? null,
+    );
+    if (!manualCheck.ok) {
+      setValidationError(manualCheck.error ?? "Please check the latitude and longitude.");
       return;
     }
     if (!area.trim()) {
@@ -135,7 +176,10 @@ function AddressModalBody({
     setValidationError(null);
     const cityInfo = CITY_BY_NAME[city] ?? SUPPORTED_CITIES[0];
     const shouldSendCityCoords = !editingAddress || editingAddress.city !== cityInfo.name;
-    const finalCoords = coords ?? (shouldSendCityCoords ? { lat: cityInfo.lat, lng: cityInfo.lng } : null);
+    // Typed coordinates win over whatever the map last reported.
+    const resolved = manualCheck.coords ?? coords;
+    const finalCoords =
+      resolved ?? (shouldSendCityCoords ? { lat: cityInfo.lat, lng: cityInfo.lng } : null);
     onSave({
       label,
       flat_no: flatNo.trim(),
@@ -151,6 +195,11 @@ function AddressModalBody({
   };
 
   const displayError = validationError ?? error;
+  const manualCoordCheck = validateManualCoordinates(
+    latText,
+    lngText,
+    CITY_BY_NAME[city] ?? null,
+  );
 
   return (
     <div
@@ -378,6 +427,48 @@ function AddressModalBody({
             disabled={submitting}
             onChange={handlePickCoords}
           />
+
+          <div className="grid sm:grid-cols-2 gap-3.5">
+            <div className="space-y-1">
+              <label
+                htmlFor="addr-lat"
+                className="text-[12px] font-semibold text-on-surface"
+              >
+                Latitude
+              </label>
+              <input
+                id="addr-lat"
+                type="text"
+                inputMode="decimal"
+                value={latText}
+                onChange={(e) => handleManualCoords(e.target.value, lngText)}
+                disabled={submitting}
+                placeholder="12.9121"
+                className="w-full px-3 py-2 rounded-lg bg-surface-low border-[1.5px] border-border-ink text-[14px] font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+            <div className="space-y-1">
+              <label
+                htmlFor="addr-lng"
+                className="text-[12px] font-semibold text-on-surface"
+              >
+                Longitude
+              </label>
+              <input
+                id="addr-lng"
+                type="text"
+                inputMode="decimal"
+                value={lngText}
+                onChange={(e) => handleManualCoords(latText, e.target.value)}
+                disabled={submitting}
+                placeholder="77.6446"
+                className="w-full px-3 py-2 rounded-lg bg-surface-low border-[1.5px] border-border-ink text-[14px] font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+            </div>
+          </div>
+          {manualCoordCheck.error && (
+            <p className="text-[11px] font-medium text-error">{manualCoordCheck.error}</p>
+          )}
 
           {coords && (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-low border border-outline-variant px-3 py-2">

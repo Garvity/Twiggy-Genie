@@ -54,6 +54,18 @@ function tileConfig(): TileConfig {
   };
 }
 
+/**
+ * Leaflet's default marker is an <img> pointing at a relative image path that
+ * bundlers do not rewrite, so it renders as a broken icon. An inline SVG divIcon
+ * needs no asset resolution at all.
+ */
+const PIN_SVG = `
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="40" viewBox="0 0 24 30" aria-hidden="true">
+  <path d="M12 1C5.9 1 1 5.9 1 12c0 8.2 11 17 11 17s11-8.8 11-17c0-6.1-4.9-11-11-11z"
+        fill="#1f2937" stroke="#ffffff" stroke-width="1.5" />
+  <circle cx="12" cy="12" r="4.2" fill="#ffffff" />
+</svg>`;
+
 function cityCenter(city: string): PickedCoords {
   const info = CITY_BY_NAME[city];
   return info ? { lat: info.lat, lng: info.lng } : { lat: 12.9716, lng: 77.5946 };
@@ -89,7 +101,17 @@ export function LocationPicker({ city, value, disabled = false, onChange }: Loca
     const map = mapRef.current;
     if (!L || !map) return;
     if (!markerRef.current) {
-      const marker = L.marker([coords.lat, coords.lng], { draggable: !disabled }).addTo(map);
+      const icon = L.divIcon({
+        className: "twiggy-location-pin",
+        html: PIN_SVG,
+        iconSize: [32, 40],
+        iconAnchor: [16, 40],
+      });
+      const marker = L.marker([coords.lat, coords.lng], {
+        draggable: !disabled,
+        icon,
+        keyboard: true,
+      }).addTo(map);
       marker.on("dragend", () => {
         const pos = marker.getLatLng();
         onChangeRef.current({ lat: Number(pos.lat.toFixed(6)), lng: Number(pos.lng.toFixed(6)) }, "map");

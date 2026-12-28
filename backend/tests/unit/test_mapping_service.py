@@ -40,17 +40,83 @@ FEATURE = {
 }
 
 
-async def test_search_is_a_noop_without_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
+PHOTON_FEATURE = {
+    "geometry": {"coordinates": [77.6479898, 12.9120415]},
+    "properties": {
+        "name": "Healing Hands Clinic",
+        "street": "17th Cross Road",
+        "housenumber": "12",
+        "locality": "Sector 1",
+        "district": "Agara",
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "postcode": "560102",
+        "countrycode": "IN",
+    },
+}
+
+
+def test_geocoding_provider_prefers_geoapify_then_photon(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "geoapify_api_key", "key")
+    assert ms.geocoding_provider() == "geoapify"
+
     monkeypatch.setattr(settings, "geoapify_api_key", "")
-    called: list[str] = []
+    monkeypatch.setattr(settings, "geocoder_fallback_enabled", True)
+    assert ms.geocoding_provider() == "photon"
 
-    async def _fetch(*_a: object, **_k: object) -> list[dict[str, object]]:
-        called.append("x")
-        return [FEATURE]
+    monkeypatch.setattr(settings, "geocoder_fallback_enabled", False)
+    assert ms.geocoding_provider() is None
+    assert ms.is_geocoding_configured() is False
 
-    monkeypatch.setattr(ms, "_fetch_features", _fetch)
-    assert await ms.search_places("HSR Layout", city="Bengaluru") == []
-    assert called == []
+
+async def test_search_falls_back_to_photon_without_a_geoapify_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Search must still work when no Geoapify key is configured."""
+    monkeypatch.setattr(settings, "geoapify_api_key", "")
+    monkeypatch.setattr(settings, "geocoder_fallback_enabled", True)
+
+    geoapify_called: list[str] = []
+
+    async def _geoapify(*_a: object, **_k: object) -> list[dict[str, object]]:
+        geoapify_called.append("x")
+        return []
+
+    async def _photon(path: str, params: dict[str, object]) -> list[dict[str, object]]:
+        assert path == "/api/"
+        assert params["q"] == "HSR Layout"
+        return [PHOTON_FEATURE]
+
+    monkeypatch.setattr(ms, "_fetch_features", _geoapify)
+    monkeypatch.setattr(ms, "_photon_get", _photon)
+
+    results = await ms.search_places("HSR Layout", city="Bengaluru", limit=3)
+    assert geoapify_called == []
+    assert len(results) == 1
+    place = results[0]
+    assert place.area == "Sector 1"
+    assert place.city == "Bengaluru"
+    assert place.state == "Karnataka"
+    assert place.pincode == "560102"
+    assert (place.lat, place.lng) == (12.9120415, 77.6479898)
+
+
+async def test_reverse_geocode_uses_photon_without_a_geoapify_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "geoapify_api_key", "")
+
+    async def _photon(path: str, params: dict[str, object]) -> list[dict[str, object]]:
+        assert path == "/reverse"
+        assert params["lat"] == 12.9121
+        return [PHOTON_FEATURE]
+
+    monkeypatch.setattr(ms, "_photon_get", _photon)
+    place = await ms.reverse_geocode(12.9121, 77.6446)
+    assert place is not None
+    assert place.pincode == "560102"
 
 
 async def test_search_parses_geoapify_results(
@@ -115,6 +181,11 @@ async def test_provider_failure_degrades_to_empty_results(
         return []
 
     monkeypatch.setattr(ms, "_fetch_features", _empty)
+
+    async def _empty_photon(*_a: object, **_k: object) -> list[dict[str, object]]:
+        return []
+
+    monkeypatch.setattr(ms, "_photon_get", _empty_photon)
     assert await ms.search_places("HSR Layout", city="Bengaluru") == []
     assert await ms.reverse_geocode(12.9, 77.6) is None
     assert (

@@ -10,9 +10,11 @@ separate, origin-restricted public key.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import math
+import time
 from dataclasses import dataclass
 
 import httpx
@@ -25,6 +27,12 @@ logger = logging.getLogger(__name__)
 
 # Geoapify returns at most this many results per autocomplete request.
 _MAX_SEARCH_LIMIT = 10
+
+# Key-free fallback geocoder (Photon / OSM). Used when no Geoapify key is configured.
+_PHOTON_BASE_URL = "https://photon.komoot.io"
+_PHOTON_USER_AGENT = "TwiggyGenie/1.0 (+https://github.com/Garvity/Twiggy-Genie)"
+# Photon asks callers to be gentle; serialise and space out real requests.
+_PHOTON_MIN_INTERVAL_SECONDS = 0.25
 # Road distances are cached per ~11 m grid cell pair so identical lookups collapse.
 _COORD_PRECISION = 4
 
@@ -55,9 +63,18 @@ class PlaceResult:
         }
 
 
+def geocoding_provider() -> str | None:
+    """Which geocoder will be used: Geoapify when keyed, else the Photon fallback."""
+    if settings.geoapify_api_key.strip():
+        return "geoapify"
+    if settings.geocoder_fallback_enabled:
+        return "photon"
+    return None
+
+
 def is_geocoding_configured() -> bool:
-    """True when a backend Geoapify key is available for search/reverse lookups."""
-    return bool(settings.geoapify_api_key.strip())
+    """True when search/reverse-geocoding can be attempted at all."""
+    return geocoding_provider() is not None
 
 
 def is_routing_configured() -> bool:
@@ -142,6 +159,124 @@ async def _fetch_features(
     return [f for f in features if isinstance(f, dict)]
 
 
+
+# ---------------------------------------------------------------------------
+# Photon (key-free OSM geocoder) — used when no Geoapify key is configured.
+# ---------------------------------------------------------------------------
+_photon_lock = asyncio.Lock()
+_photon_last_call = 0.0
+
+
+async def _photon_get(path: str, params: dict[str, str | int | float]) -> list[dict[str, object]]:
+    """Call Photon politely (serialised, spaced out, identified) and return features."""
+    global _photon_last_call
+    url = f"{_PHOTON_BASE_URL}{path}"
+    async with _photon_lock:
+        wait = _PHOTON_MIN_INTERVAL_SECONDS - (time.monotonic() - _photon_last_call)
+        if wait > 0:
+            await asyncio.sleep(wait)
+        _photon_last_call = time.monotonic()
+        try:
+            async with httpx.AsyncClient(timeout=settings.geocode_timeout_seconds) as client:
+                response = await client.get(
+                    url,
+                    params=params,
+                    headers={"User-Agent": _PHOTON_USER_AGENT},
+                )
+            if response.status_code != 200:
+                logger.warning(
+                    "photon_request_failed path=%s status=%s", path, response.status_code
+                )
+                return []
+            payload = response.json()
+        except Exception:
+            logger.warning("photon_request_error path=%s", path)
+            return []
+    features = payload.get("features") if isinstance(payload, dict) else None
+    if not isinstance(features, list):
+        return []
+    return [f for f in features if isinstance(f, dict)]
+
+
+def _parse_photon_feature(feature: dict[str, object]) -> PlaceResult | None:
+    geometry = feature.get("geometry")
+    props = feature.get("properties")
+    if not isinstance(geometry, dict) or not isinstance(props, dict):
+        return None
+    coords = geometry.get("coordinates")
+    if not isinstance(coords, list) or len(coords) < 2:
+        return None
+    lng = _as_float(coords[0])
+    lat = _as_float(coords[1])
+    if lat is None or lng is None:
+        return None
+
+    name = str(props.get("name") or "").strip()
+    street = str(props.get("street") or "").strip()
+    house = str(props.get("housenumber") or "").strip()
+    locality = str(props.get("locality") or "").strip()
+    district = str(props.get("district") or "").strip()
+    city = str(props.get("city") or props.get("county") or "").strip()
+    state = str(props.get("state") or "").strip()
+    pincode = str(props.get("postcode") or "").strip()
+
+    address_line = " ".join(p for p in (house, street) if p).strip()
+    area = locality or district or name
+    label = ", ".join(dict.fromkeys(p for p in (name, address_line, area, city) if p))
+    if not label:
+        return None
+    return PlaceResult(
+        label=label,
+        address_line=address_line,
+        area=area,
+        city=city,
+        state=state,
+        pincode=pincode,
+        lat=lat,
+        lng=lng,
+    )
+
+
+async def _photon_search(
+    text: str, *, city: str | None, limit: int
+) -> list[PlaceResult]:
+    params: dict[str, str | int | float] = {"q": text, "limit": limit, "lang": "en"}
+    centroid = city_centroid(city) if city else None
+    if centroid is not None:
+        params["lat"] = centroid[0]
+        params["lon"] = centroid[1]
+    features = await _photon_get("/api/", params)
+    results = [p for p in (_parse_photon_feature(f) for f in features) if p is not None]
+    if centroid is not None:
+        # Keep results from the user's country first when the provider ignores the bias.
+        in_country = [f for f in features if _photon_country(f) == "IN"]
+        if in_country:
+            filtered = [
+                p for p in (_parse_photon_feature(f) for f in in_country) if p is not None
+            ]
+            if filtered:
+                results = filtered
+    return results
+
+
+def _photon_country(feature: dict[str, object]) -> str:
+    props = feature.get("properties")
+    if not isinstance(props, dict):
+        return ""
+    return str(props.get("countrycode") or "").upper()
+
+
+async def _photon_reverse(lat: float, lng: float) -> PlaceResult | None:
+    features = await _photon_get(
+        "/reverse", {"lat": lat, "lon": lng, "limit": 1, "lang": "en"}
+    )
+    for feature in features:
+        place = _parse_photon_feature(feature)
+        if place is not None:
+            return place
+    return None
+
+
 async def search_places(
     query: str,
     *,
@@ -171,12 +306,15 @@ async def search_places(
         # Geoapify expects `lon,lat` order for proximity bias.
         params["bias"] = f"proximity:{centroid[1]},{centroid[0]}"
 
-    features = await _fetch_features(
-        "/v1/geocode/autocomplete",
-        params,
-        timeout=settings.geocode_timeout_seconds,
-    )
-    results = [p for p in (_parse_place(f) for f in features) if p is not None]
+    if geocoding_provider() == "photon":
+        results = await _photon_search(text, city=canonical_city, limit=bounded)
+    else:
+        features = await _fetch_features(
+            "/v1/geocode/autocomplete",
+            params,
+            timeout=settings.geocode_timeout_seconds,
+        )
+        results = [p for p in (_parse_place(f) for f in features) if p is not None]
     if results:
         await cache_set_json(
             cache_key,
@@ -198,21 +336,26 @@ async def reverse_geocode(lat: float, lng: float) -> PlaceResult | None:
         except TypeError:
             return None
 
-    features = await _fetch_features(
-        "/v1/geocode/reverse",
-        {"lat": lat, "lon": lng, "lang": "en"},
-        timeout=settings.geocode_timeout_seconds,
-    )
-    for feature in features:
-        place = _parse_place(feature)
-        if place is not None:
-            await cache_set_json(
-                cache_key,
-                place.as_dict(),
-                ttl_seconds=settings.geocode_cache_ttl_seconds,
-            )
-            return place
-    return None
+    place: PlaceResult | None = None
+    if geocoding_provider() == "photon":
+        place = await _photon_reverse(lat, lng)
+    else:
+        features = await _fetch_features(
+            "/v1/geocode/reverse",
+            {"lat": lat, "lon": lng, "lang": "en"},
+            timeout=settings.geocode_timeout_seconds,
+        )
+        for feature in features:
+            place = _parse_place(feature)
+            if place is not None:
+                break
+    if place is not None:
+        await cache_set_json(
+            cache_key,
+            place.as_dict(),
+            ttl_seconds=settings.geocode_cache_ttl_seconds,
+        )
+    return place
 
 
 async def road_distance_km(
