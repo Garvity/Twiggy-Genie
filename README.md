@@ -260,9 +260,9 @@ Templates live in [backend/.env.example](backend/.env.example) and [frontend/.en
 | **Caching (Upstash Redis)** | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `REDIS_CACHE_TTL_SECONDS` | Caches city catalogs, menus, dish metadata, weather snapshots, and cart-origin thread IDs. |
 | **Images (Cloudinary)** | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Hosts restaurant and dish imagery. |
 | **Weather Context** | `WEATHER_API_KEY`, `WEATHER_API_BASE_URL`, `WEATHER_CACHE_TTL_SECONDS` | Backend-only WeatherAPI.com key for live weather-aware suggestions (`GET /api/chat/context`). |
-| **Mapping & Routing** | `GEOAPIFY_API_KEY`, `GEOCODER_FALLBACK_ENABLED`, `GEOCODE_TIMEOUT_SECONDS`, `GEOCODE_CACHE_TTL_SECONDS`, `ROUTING_ENABLED`, `ROUTING_TIMEOUT_SECONDS`, `ROUTING_CACHE_TTL_SECONDS`, `ROUTING_MAX_RESTAURANTS_PER_REQUEST`, `ROUTING_MAX_REQUESTS_PER_SECOND`, `ROUTING_DAILY_CREDIT_BUDGET`, `ROUTING_FALLBACK_SPEED_KMH`, `ETA_HANDLING_BUFFER_MINUTES` | Server-only Geoapify key for address search, reverse geocoding and routed ETA. Without a key, search falls back to the key-free Photon geocoder and ETA uses a distance-based estimate. Free-tier guard defaults: 5 req/s, 3,000 credits/day. |
+| **Mapping & Routing** | `GEOAPIFY_API_KEY`, `GEOAPIFY_BASE_URL`, `GEOCODER_FALLBACK_ENABLED`, `GEOCODE_TIMEOUT_SECONDS`, `GEOCODE_CACHE_TTL_SECONDS`, `ROUTING_ENABLED`, `ROUTING_TIMEOUT_SECONDS`, `ROUTING_CACHE_TTL_SECONDS`, `ROUTING_MAX_RESTAURANTS_PER_REQUEST`, `ROUTING_MAX_REQUESTS_PER_SECOND`, `ROUTING_DAILY_CREDIT_BUDGET`, `ROUTING_FALLBACK_SPEED_KMH`, `ETA_HANDLING_BUFFER_MINUTES` | Server-only Geoapify key for address search, reverse geocoding and routed ETA. Without a key, search falls back to the key-free Photon geocoder and ETA uses a distance-based estimate. Free-tier guard defaults: 5 req/s, 3,000 credits/day. |
 | **Observability (Logfire)** | `LOGFIRE_ENABLED`, `LOGFIRE_SEND_TO_LOGFIRE`, `LOGFIRE_TOKEN`, `LOGFIRE_CAPTURE_CONTENT` | Metadata-only OpenTelemetry tracing (`LOGFIRE_CAPTURE_CONTENT=false` by default). |
-| **Ordering & Simulator** | `HIGH_VALUE_PAISE`, `MAX_QTY_PER_LINE`, `MAX_QTY_PER_CART`, `CONFIRM_TTL_SECONDS`, `CART_STALE_HOURS`, `SIM_SPEED`, `ETA_HANDLING_BUFFER_MINUTES`, `ROUTING_FALLBACK_SPEED_KMH`, `GROUP_ORDER_TTL_MINUTES` | Server-controlled limits and ETA-synced simulation tuning (all have safe defaults). |
+| **Ordering & Simulator** | `HIGH_VALUE_PAISE`, `MAX_QTY_PER_LINE`, `MAX_QTY_PER_CART`, `CONFIRM_TTL_SECONDS`, `CART_STALE_HOURS`, `SIM_SPEED`, `ENFORCE_OPEN_HOURS`, `GROUP_ORDER_TTL_MINUTES` | Server-controlled limits and ETA-synced simulation tuning (all have safe defaults). ETA settings live in the Mapping & Routing row. |
 
 #### Frontend (`frontend/.env`)
 
@@ -276,6 +276,7 @@ Templates live in [backend/.env.example](backend/.env.example) and [frontend/.en
 | `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | Required for auth UI. Firebase messaging sender ID. |
 | `NEXT_PUBLIC_FIREBASE_APP_ID` | Required for auth UI. Firebase Web app ID. |
 | `NEXT_PUBLIC_VOICE_TTS_MODE` | Voice output mode: `browser` (default) or `server`. |
+| `NEXT_PUBLIC_GEOAPIFY_API_KEY` | Optional map tiles for the address picker. Browser-safe but origin-restricted in the Geoapify dashboard. When empty the picker falls back to public OpenStreetMap tiles (dev/small scale). Geocoding and routing stay server-side. |
 | `NEXT_PUBLIC_LOGFIRE_BASE_URL`, `NEXT_PUBLIC_LOGFIRE_TOKEN` | Browser RUM config (restricted Frontend Application token only). |
 
 ## Checks, Tests & Eval
