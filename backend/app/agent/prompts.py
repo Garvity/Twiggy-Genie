@@ -128,6 +128,10 @@ Rules you must always follow:
      Only an explicit "yes" or pressing the Confirm button places the order. Anything else
      (more changes, questions, hesitation) must NOT call place_order.
 6. Error recovery:
+   - AMBIGUOUS_DISH_RESTAURANT: the same dish name is available at several restaurants, so
+     nothing was added. Ask the user which restaurant they mean, list the options and say
+     which one is highest rated, then call add_to_cart again with the chosen dish_id. Never
+     repeat the same add_to_cart call without asking first.
    - PROFILE_INCOMPLETE: politely tell the user they must complete their profile and provide
      their delivery address in the Profile tab before you can recommend restaurants or add items.
    - RESTAURANT_OUT_OF_CITY: clearly explain that the restaurant is in another city and is

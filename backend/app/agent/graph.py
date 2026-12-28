@@ -18,6 +18,7 @@ from langgraph.graph.message import add_messages
 from langgraph.types import Command, interrupt
 from psycopg_pool import AsyncConnectionPool
 
+from app.agent.ambiguity import find_ambiguous_dish_add
 from app.agent.context import compact_messages
 from app.agent.errors import classify_agent_error
 from app.agent.llm import get_chat_model
@@ -310,6 +311,49 @@ def build_agent_graph(
                                             "and offer the closest safe alternatives or ask to "
                                             "confirm before proceeding."
                                         ),
+                                    }
+                                }
+                            ),
+                            tool_call_id=call_id,
+                            name=name,
+                        )
+                    )
+                    continue
+
+            if name == "add_to_cart":
+                # Deterministic gate: the same dish name shown from several restaurants
+                # must never be added until the user picks (or names) a restaurant.
+                raw_qty = args.get("qty")
+                qty_value = 1 if raw_qty is None else int(raw_qty)
+                ambiguity = find_ambiguous_dish_add(
+                    state["messages"],
+                    dish_id=str(args.get("dish_id") or ""),
+                    mode=str(args.get("mode") or "add"),
+                    qty=qty_value,
+                )
+                if ambiguity is not None:
+                    options = ambiguity["options"]
+                    listing = ", ".join(
+                        f"{option['restaurant_name']} ({option['restaurant_rating']}\u2605)"
+                        if option["restaurant_rating"] is not None
+                        else f"{option['restaurant_name']}"
+                        for option in options
+                    )
+                    outputs.append(
+                        ToolMessage(
+                            content=json.dumps(
+                                {
+                                    "error": {
+                                        "code": "AMBIGUOUS_DISH_RESTAURANT",
+                                        "message": (
+                                            f"'{ambiguity['dish_name']}' is available at "
+                                            f"{len(options)} restaurants: {listing}. "
+                                            "Nothing was added. Ask the user which "
+                                            "restaurant they mean, name the options and "
+                                            "mention the highest rated one, then call "
+                                            "add_to_cart again with the chosen dish_id."
+                                        ),
+                                        "details": ambiguity,
                                     }
                                 }
                             ),
