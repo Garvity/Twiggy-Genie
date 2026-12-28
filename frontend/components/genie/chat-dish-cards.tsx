@@ -12,7 +12,9 @@ import { DietDot, SafetyChip, SpiceMeter } from "@/components/ui/safety-badges";
 import { api } from "@/lib/api";
 import {
   CHAT_DISH_IMAGE_LIMIT,
+  CHAT_DISH_TEN_OPTION,
   deduplicateDishesById,
+  expandDishList,
   extractAllDishesFromToolResult,
   sanitizeDishImageUrl,
 } from "@/lib/chat-dishes";
@@ -47,6 +49,8 @@ function isDishCompatibleWithProfile(
 
 interface ChatDishCardsProps {
   dishes: ChatDishCardItem[];
+  /** Every dish already fetched for this turn; used for local expansion only. */
+  allDishes?: ChatDishCardItem[];
   threadId?: string;
   cartOriginThreadId?: string | null;
   threadHasCartRestaurant?: boolean;
@@ -63,6 +67,7 @@ export function extractDishesFromToolResult(
 
 export function ChatDishCards({
   dishes,
+  allDishes,
   threadId,
   cartOriginThreadId,
   threadHasCartRestaurant = false,
@@ -90,10 +95,26 @@ export function ChatDishCards({
     };
   }, []);
 
-  const uniqueFeatured = useMemo(
-    () => deduplicateDishesById(dishes).slice(0, CHAT_DISH_IMAGE_LIMIT),
+  // A new set of dishes (a later chat turn) restarts expansion without an effect.
+  const expansionKey = useMemo(
+    () => deduplicateDishesById(dishes).map((d) => d.id).join(","),
     [dishes],
   );
+  const [expansion, setExpansion] = useState({
+    key: expansionKey,
+    count: CHAT_DISH_IMAGE_LIMIT,
+  });
+  const visibleCount =
+    expansion.key === expansionKey ? expansion.count : CHAT_DISH_IMAGE_LIMIT;
+  const setVisibleCount = (count: number) =>
+    setExpansion({ key: expansionKey, count });
+
+  const dishView = useMemo(
+    () => expandDishList(dishes, allDishes ?? dishes, visibleCount),
+    [dishes, allDishes, visibleCount],
+  );
+
+  const uniqueFeatured = dishView.visible;
 
   // Hydrate missing dish images/ratings from backend (restores old saved chat history after login).
   const idsNeedingHydration = useMemo(
@@ -140,6 +161,11 @@ export function ChatDishCards({
       }),
     [uniqueFeatured, hydratedById],
   );
+
+  // Keep the control row visible while expanded so "Show less" is always reachable,
+  // even after "Show all" leaves no further dishes to reveal.
+  const hasMoreCards = dishView.remaining > 0;
+  const showDishControls = hasMoreCards || dishView.canShowLess;
 
   if (enrichedDishes.length === 0) return null;
 
@@ -389,6 +415,56 @@ export function ChatDishCards({
           );
         })}
       </div>
+
+      {showDishControls && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <span className="text-[11px] font-mono text-on-surface-variant">
+            Showing {dishView.visible.length} of {dishView.total} safe dishes
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {hasMoreCards && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount(dishView.nextMoreCount)}
+                  aria-label={`Show more dishes, ${dishView.remaining} remaining`}
+                  className="px-3 py-1 rounded-full bg-surface-lowest border border-outline-variant text-[12px] font-semibold hover:border-border-ink cursor-pointer"
+                >
+                  Show more ({dishView.remaining} more)
+                </button>
+                {dishView.canShowTen && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount(CHAT_DISH_TEN_OPTION)}
+                    className="px-3 py-1 rounded-full bg-surface-lowest border border-outline-variant text-[12px] font-medium hover:border-border-ink cursor-pointer"
+                  >
+                    Show {CHAT_DISH_TEN_OPTION}
+                  </button>
+                )}
+                {dishView.canShowAll && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount(dishView.total)}
+                    className="px-3 py-1 rounded-full bg-surface-lowest border border-outline-variant text-[12px] font-medium hover:border-border-ink cursor-pointer"
+                  >
+                    Show all
+                  </button>
+                )}
+              </>
+            )}
+            {dishView.canShowLess && (
+              <button
+                type="button"
+                onClick={() => setVisibleCount(CHAT_DISH_IMAGE_LIMIT)}
+                aria-label={`Show fewer dishes, back to ${CHAT_DISH_IMAGE_LIMIT}`}
+                className="px-3 py-1 rounded-full bg-surface-low border border-border-ink text-[12px] font-semibold hover:bg-surface-container cursor-pointer"
+              >
+                Show less
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       <ReplaceCartModal
         open={Boolean(modalState)}

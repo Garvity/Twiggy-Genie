@@ -93,12 +93,17 @@ export interface RestaurantSearchResult {
   restaurant: RestaurantSummary;
   matching_dishes: DishOut[];
   hidden_for_safety: number;
+  matching_dishes_total?: number;
 }
 
 export interface RestaurantSearchResponse {
   city: string | null;
   total: number;
   results: RestaurantSearchResult[];
+  offset?: number;
+  limit?: number;
+  has_more?: boolean;
+  next_offset?: number | null;
 }
 
 export interface RestaurantSearchParams {
@@ -116,12 +121,19 @@ export interface RestaurantSearchParams {
   closed_only?: boolean;
   diet?: DietLiteral;
   limit?: number;
+  offset?: number;
+  max_dishes_per_restaurant?: number;
 }
 
 export interface MenuOut {
   restaurant: RestaurantSummary;
   dishes: DishOut[];
   hidden_for_safety: number;
+  total_dishes?: number;
+  offset?: number;
+  limit?: number | null;
+  has_more?: boolean;
+  next_offset?: number | null;
 }
 
 export interface CartAddRequest {

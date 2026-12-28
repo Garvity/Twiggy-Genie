@@ -1,7 +1,13 @@
 import type { ChatDishCardItem } from "./types.ts";
 
-/** Maximum number of dish cards rendered with images in a single Genie turn. */
+/** Default number of dish cards rendered for a Genie turn before expanding. */
 export const CHAT_DISH_IMAGE_LIMIT = 6;
+
+/** How many extra cards the "Show more" control reveals per click. */
+export const CHAT_DISH_EXPAND_STEP = 6;
+
+/** Secondary quick-expand option offered alongside "Show more". */
+export const CHAT_DISH_TEN_OPTION = 10;
 
 /** Follow-up chip label shown when a turn performs a dish search or recommendation. */
 export const SUGGEST_MORE_CHIP = "Suggest more items";
@@ -33,8 +39,61 @@ export interface TurnDishPlan {
   anchorIndex: number;
   totalCount: number;
   featured: ChatDishCardItem[];
+  /** Every dish fetched for this turn, in the same order as ``featured`` leads. */
+  allDishes: ChatDishCardItem[];
   matchedCount: number;
   awaitingReply: boolean;
+}
+
+export interface ExpandableDishView {
+  visible: ChatDishCardItem[];
+  total: number;
+  remaining: number;
+  canShowTen: boolean;
+  canShowAll: boolean;
+  /** True once the list grew past the default 6-card view, so it can collapse back. */
+  canShowLess: boolean;
+  nextMoreCount: number;
+}
+
+/**
+ * Build the full display order for a turn: the matched/featured dishes first (their
+ * existing order is preserved) followed by any remaining fetched dishes. Deduplicated
+ * by id so expanding can never render the same card twice.
+ */
+export function buildExpandableDishes(
+  featured: ChatDishCardItem[],
+  allDishes: ChatDishCardItem[],
+): ChatDishCardItem[] {
+  return deduplicateDishesById([...featured, ...allDishes]);
+}
+
+/**
+ * Slice the already-fetched dishes for the current `visibleCount`.
+ *
+ * Expansion is purely local — it never triggers another LLM or MCP call, and it
+ * cannot mix dishes from a different chat turn because the caller passes this
+ * turn's own dish list.
+ */
+export function expandDishList(
+  featured: ChatDishCardItem[],
+  allDishes: ChatDishCardItem[],
+  visibleCount: number,
+): ExpandableDishView {
+  const combined = buildExpandableDishes(featured, allDishes);
+  const total = combined.length;
+  const safeVisible = Math.max(1, Math.min(Math.floor(visibleCount) || 1, total || 1));
+  const visible = combined.slice(0, safeVisible);
+  const remaining = Math.max(0, total - visible.length);
+  return {
+    visible,
+    total,
+    remaining,
+    canShowTen: remaining > 0 && total > CHAT_DISH_TEN_OPTION && visible.length < CHAT_DISH_TEN_OPTION,
+    canShowAll: remaining > 0 && total > visible.length,
+    canShowLess: visible.length > CHAT_DISH_IMAGE_LIMIT,
+    nextMoreCount: Math.min(total, visible.length + CHAT_DISH_EXPAND_STEP),
+  };
 }
 
 /**
@@ -575,6 +634,7 @@ export function buildTurnDishPlans(
           anchorIndex: lastDishToolIndex,
           totalCount: allDishes.length,
           featured,
+          allDishes,
           matchedCount,
           awaitingReply,
         });

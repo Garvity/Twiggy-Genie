@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { ChatDishCards } from "@/components/genie/chat-dish-cards";
+import { ChatErrorCard } from "@/components/genie/chat-error-card";
 import { FeedbackModal } from "@/components/genie/feedback-modal";
 import { LiveOrderTracker } from "@/components/genie/live-order-tracker";
 import { OrderPreviewModal } from "@/components/orders/order-preview-modal";
@@ -55,7 +56,12 @@ import {
   ensureSuggestMoreChip,
   isSuggestionOrSearchQuery,
 } from "@/lib/chat-dishes";
-import { DIET_LABEL, formatAllergenName, QUICK_PROMPTS } from "@/lib/constants";
+import {
+  CHAT_MESSAGE_MAX_LENGTH,
+  DIET_LABEL,
+  formatAllergenName,
+  QUICK_PROMPTS,
+} from "@/lib/constants";
 import { isApiError } from "@/lib/errors";
 import { formatPaise, formatRupees } from "@/lib/money";
 import { formatRecordingTime } from "@/lib/speech";
@@ -126,6 +132,8 @@ type ChatEntry =
       code?: string;
       message: string;
       requestId?: string;
+      /** Raw retry hint from the API error envelope or the SSE error event. */
+      retryInfo?: unknown;
     };
 
 interface SavedThread {
@@ -772,6 +780,7 @@ function GenieContent() {
               code: typeof parsed.code === "string" ? parsed.code : "AGENT_ERROR",
               message: errMsg,
               requestId: payload.requestId,
+              retryInfo: parsed,
             },
           ]);
         }
@@ -910,6 +919,7 @@ function GenieContent() {
               code: isApiError(err) ? err.code : "STREAM_ERROR",
               message: errMsg,
               requestId: payload.requestId,
+              retryInfo: isApiError(err) ? err.details : undefined,
             },
           ]);
         }
@@ -968,7 +978,7 @@ function GenieContent() {
   );
 
   const handleSend = async (overrideText?: string) => {
-    const text = (overrideText ?? input).trim();
+    const text = (overrideText ?? input).trim().slice(0, CHAT_MESSAGE_MAX_LENGTH);
     if (!text || streaming || !profile) return;
     if (voiceInput.isRecording) voiceInput.cancelRecording();
     voiceInput.clearError();
@@ -1135,7 +1145,7 @@ function GenieContent() {
     entry: Extract<ChatEntry, { kind: "user" }>,
   ) => {
     if (streaming || submittingEditId || !profile) return;
-    const trimmed = editingMessageText.trim();
+    const trimmed = editingMessageText.trim().slice(0, CHAT_MESSAGE_MAX_LENGTH);
     if (!trimmed) return;
     if (trimmed === entry.text) {
       setEditingMessageId(null);
@@ -1980,6 +1990,7 @@ function GenieContent() {
                         ) : (
                           <ChatDishCards
                             dishes={turnDishPlan.featured}
+                            allDishes={turnDishPlan.allDishes}
                             threadId={activeThreadId}
                             cartOriginThreadId={activeCartOriginThreadId}
                             threadHasCartRestaurant={threadHasCartRestaurant}
@@ -2169,13 +2180,31 @@ function GenieContent() {
                   );
                 }
 
-                return (
-                  <GuardrailAlert
-                    key={entry.id}
-                    code={entry.code}
-                    message={entry.message}
-                  />
-                );
+                if (entry.kind === "error") {
+                  const retryTarget = entry.requestId
+                    ? activeEntries.find(
+                        (item) =>
+                          item.kind === "user" && item.requestId === entry.requestId,
+                      )
+                    : undefined;
+                  return (
+                    <ChatErrorCard
+                      key={entry.id}
+                      code={entry.code}
+                      message={entry.message}
+                      requestId={entry.requestId}
+                      retryInfo={entry.retryInfo}
+                      retrying={streaming}
+                      onRetry={
+                        retryTarget && retryTarget.kind === "user"
+                          ? () => void handleRedoMessage(retryTarget)
+                          : undefined
+                      }
+                    />
+                  );
+                }
+
+                return null;
               })}
 
               {streaming && (
@@ -2311,8 +2340,9 @@ function GenieContent() {
                 name="message"
                 type="text"
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => setInput(e.target.value.slice(0, CHAT_MESSAGE_MAX_LENGTH))}
                 disabled={streaming || voiceInput.isProcessing}
+                maxLength={CHAT_MESSAGE_MAX_LENGTH}
                 aria-label="Message Genie"
                 placeholder="Type or speak in English or Hinglish..."
                 className="flex-1 bg-transparent text-[14px] px-1 focus:outline-none min-w-0 disabled:opacity-60"

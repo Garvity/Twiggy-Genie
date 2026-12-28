@@ -167,3 +167,6 @@ export function isSameCity(a?: string | null, b?: string | null): boolean {
   if (!normA || !normB) return true;
   return normA.toLowerCase() === normB.toLowerCase();
 }
+
+/** Matches `ChatRequest.message` max_length on the backend. */
+export const CHAT_MESSAGE_MAX_LENGTH = 4000;
