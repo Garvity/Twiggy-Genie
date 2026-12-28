@@ -18,6 +18,8 @@ from langgraph.graph.message import add_messages
 from langgraph.types import Command, interrupt
 from psycopg_pool import AsyncConnectionPool
 
+from app.agent.context import compact_messages
+from app.agent.errors import classify_agent_error
 from app.agent.llm import get_chat_model
 from app.agent.mcp_tools import build_mcp_tools
 from app.agent.memory import recall as mem0_recall
@@ -46,6 +48,10 @@ logger = logging.getLogger(__name__)
 # Cap repeated search_restaurants calls inside a single turn so sparse/missing dishes
 # (e.g. "paneer biryani" in Pune) fail gracefully instead of looping indefinitely.
 MAX_SEARCH_CALLS_PER_TURN = 4
+
+# Explicit graph step budget (~2 steps per agent/tool round) so a misbehaving model
+# cannot spin forever; comfortably above the 4-search cap plus ordering steps.
+AGENT_RECURSION_LIMIT = 28
 
 
 async def _safe_remember(
@@ -125,7 +131,9 @@ def build_agent_graph(
     async def agent_node(state: AgentState) -> dict[str, list[BaseMessage]]:
         iteration = int(stats.get("iterations", 0)) + 1
         stats["iterations"] = iteration
-        prompt_messages = [SystemMessage(content=system_prompt), *state["messages"]]
+        # Bound what the model sees while the checkpointer keeps the full history.
+        history = compact_messages(state["messages"])
+        prompt_messages = [SystemMessage(content=system_prompt), *history]
         started = time.perf_counter()
         with start_span(
             "agent.llm_call",
@@ -446,7 +454,10 @@ async def stream_chat_turn(
 
     mcp_tools = list(tools) if tools is not None else build_mcp_tools(bearer_token)
     chat_model = model if model is not None else get_chat_model(tools=mcp_tools)
-    config: dict[str, Any] = {"configurable": {"thread_id": thread_id}}
+    config: dict[str, Any] = {
+        "configurable": {"thread_id": thread_id},
+        "recursion_limit": AGENT_RECURSION_LIMIT,
+    }
 
     if approve is not None:
         resume_payload: dict[str, Any] = {"approved": approve}
@@ -618,5 +629,7 @@ async def stream_chat_turn(
             finally:
                 await pool.close()
     except Exception as exc:
+        # Log diagnostics server-side; never forward raw provider text (may carry keys).
         logger.exception("agent turn failed for thread_id=%s", thread_id)
-        yield format_sse("error", {"code": "AGENT_ERROR", "message": str(exc)})
+        info = classify_agent_error(exc)
+        yield format_sse("error", info.sse_payload())
