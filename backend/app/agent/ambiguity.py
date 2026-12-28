@@ -178,15 +178,54 @@ def last_user_text(messages: Sequence[BaseMessage]) -> str:
     return ""
 
 
-def _named_restaurant(user_text: str, options: Sequence[DishOption]) -> bool:
+def _restaurant_tokens(name: str) -> set[str]:
+    return {token for token in _normalize_text(name).split() if token}
+
+
+def _matches_restaurant_name(user_text: str, name: str) -> bool:
+    """True when the message names this restaurant, allowing a shortened form.
+
+    "from Tadka Cafe" must match "Tadka Cafe 73": the numeric branch suffix is
+    optional and word order does not matter. Every non-numeric word of the
+    restaurant name still has to be present, so a generic word never matches.
+    """
+    normalized = _normalize_text(name)
+    if not normalized:
+        return False
+    if normalized in user_text:
+        return True
+    core = {token for token in _restaurant_tokens(name) if not token.isdigit()}
+    if not core:
+        return False
+    return core <= set(user_text.split())
+
+
+def _matched_restaurants(
+    user_text: str,
+    options: Sequence[DishOption],
+) -> set[str]:
+    """Restaurant ids the message refers to.
+
+    An exact full-name match always wins; the relaxed word-match is only used when
+    the full name matched nobody (so "Tadka Cafe 74" does not also match
+    "Tadka Cafe 73" through their shared words).
+    """
     text = _normalize_text(user_text)
     if not text:
-        return False
-    for option in options:
-        name = _normalize_text(option.restaurant_name)
-        if name and name in text:
-            return True
-    return False
+        return set()
+    exact = {
+        option.restaurant_id
+        for option in options
+        if _normalize_text(option.restaurant_name)
+        and _normalize_text(option.restaurant_name) in text
+    }
+    if exact:
+        return exact
+    return {
+        option.restaurant_id
+        for option in options
+        if _matches_restaurant_name(text, option.restaurant_name)
+    }
 
 
 def _asked_for_highest(user_text: str) -> bool:
@@ -297,7 +336,8 @@ def find_ambiguous_dish_add(
         return None
 
     text = last_user_text(messages) if user_text is None else user_text
-    if _named_restaurant(text, options):
+    named_restaurants = _matched_restaurants(text, options)
+    if len(named_restaurants) == 1 and target.restaurant_id in named_restaurants:
         return None
     if _asked_for_highest(text):
         # "the highest rated one" resolves only to the unique top option.
