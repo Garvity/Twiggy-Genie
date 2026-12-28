@@ -120,8 +120,8 @@ None of the tools accept `user_id`. All execute strictly as the authenticated JW
 
 | Tool | Annotations | Input Parameters | Output Schema |
 |---|---|---|---|
-| `search_restaurants` | read-only, idempotent | `city?`, `query?`, `cuisine?`, `max_price_inr?`, `min_rating?`, `max_eta_minutes?`, `min_spice?`, `max_spice?`, `veg_only=false`, `jain_only=false`, `open_only=false`, `limit=20` (1–120) | `MCPSearchResponse` (`city`, `total`, `results[{restaurant, matching_dishes[], hidden_for_safety}]`) |
-| `get_menu` | read-only, idempotent | `restaurant_id` (e.g. `"R001"`), `include_unavailable=false` | `MCPMenuResponse` (`restaurant`, `dishes[]`, `hidden_for_safety`) |
+| `search_restaurants` | read-only, idempotent | `city?`, `query?`, `cuisine?`, `max_price_inr?`, `min_rating?`, `max_eta_minutes?`, `min_spice?`, `max_spice?`, `veg_only=false`, `jain_only=false`, `open_only=false`, `limit=20` (1–120), `offset=0`, `max_dishes_per_restaurant=5` (1–50) | `MCPSearchResponse` (`city`, `total`, `offset`, `limit`, `has_more`, `next_offset`, `results[{restaurant, matching_dishes[], matching_dishes_total, hidden_for_safety}]`) |
+| `get_menu` | read-only, idempotent | `restaurant_id` (e.g. `"R001"`), `include_unavailable=false`, `limit?` (1–200, omit for full menu), `offset=0` | `MCPMenuResponse` (`restaurant`, `dishes[]`, `hidden_for_safety`, `total_dishes`, `offset`, `limit`, `has_more`, `next_offset`) |
 | `add_to_cart` | writes | `dish_id`, `qty=1`, `mode="add"\|"set"`, `replace_cart=false` (`mode="set", qty=0` removes line) | `MCPCartResponse` |
 | `view_cart` | read-only, idempotent | *(none)* | `MCPCartResponse` |
 | `clear_cart` | destructive, idempotent | *(none)* | `MCPCartResponse` |

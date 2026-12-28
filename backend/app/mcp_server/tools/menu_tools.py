@@ -7,6 +7,7 @@ from mcp.types import ToolAnnotations
 
 from app.mcp_server.runtime import run_for_current_user
 from app.mcp_server.schemas import MCPMenuResponse, map_menu
+from app.schemas.restaurant import MAX_MENU_PAGE_SIZE
 from app.services.menu_service import get_restaurant_menu
 
 
@@ -27,7 +28,10 @@ def register_menu_tools(server: MCPServer) -> None:
     async def get_menu(
         restaurant_id: str,
         include_unavailable: bool = False,
+        limit: int | None = None,
+        offset: int = 0,
     ) -> MCPMenuResponse:
+        capped_limit = None if limit is None else max(1, min(limit, MAX_MENU_PAGE_SIZE))
         menu = await run_for_current_user(
             "get_menu",
             lambda session, user: get_restaurant_menu(
@@ -35,6 +39,8 @@ def register_menu_tools(server: MCPServer) -> None:
                 user,
                 restaurant_id,
                 include_unavailable=include_unavailable,
+                limit=capped_limit,
+                offset=max(0, offset),
             ),
         )
         return map_menu(menu)

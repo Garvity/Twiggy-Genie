@@ -10,7 +10,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, get_session
 from app.models import User
 from app.schemas.auth import DietLiteral
-from app.schemas.restaurant import DishLookupItem, DishLookupRequest, RestaurantSearchResponse
+from app.schemas.restaurant import (
+    DEFAULT_MAX_DISHES_PER_RESTAURANT,
+    DEFAULT_SEARCH_LIMIT,
+    MAX_DISHES_PER_RESTAURANT,
+    MAX_SEARCH_LIMIT,
+    DishLookupItem,
+    DishLookupRequest,
+    RestaurantSearchResponse,
+)
 from app.services.restaurant_service import lookup_dishes, search_restaurants
 
 router = APIRouter(prefix="/api/restaurants", tags=["restaurants"])
@@ -48,7 +56,14 @@ async def list_restaurants(
             description="Browse-only diet filter; never updates profile or relaxes allergens.",
         ),
     ] = None,
-    limit: int = Query(default=20, ge=1, le=120),
+    limit: int = Query(default=DEFAULT_SEARCH_LIMIT, ge=1, le=MAX_SEARCH_LIMIT),
+    offset: int = Query(default=0, ge=0),
+    max_dishes_per_restaurant: int = Query(
+        default=DEFAULT_MAX_DISHES_PER_RESTAURANT,
+        ge=1,
+        le=MAX_DISHES_PER_RESTAURANT,
+        description="Cap on safe matching dishes returned per restaurant.",
+    ),
 ) -> RestaurantSearchResponse:
     """Search restaurants and matching safe dishes using the user's safety profile."""
     return await search_restaurants(
@@ -68,4 +83,6 @@ async def list_restaurants(
         closed_only=closed_only,
         diet_filter=diet,
         limit=limit,
+        offset=offset,
+        max_dishes_per_restaurant=max_dishes_per_restaurant,
     )

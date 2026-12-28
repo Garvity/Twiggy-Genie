@@ -53,18 +53,28 @@ class MCPSearchResult(BaseModel):
     restaurant: MCPRestaurant
     matching_dishes: list[MCPDish] = Field(default_factory=list)
     hidden_for_safety: int = 0
+    matching_dishes_total: int = 0
 
 
 class MCPSearchResponse(BaseModel):
     city: str | None = None
     total: int
     results: list[MCPSearchResult]
+    offset: int = 0
+    limit: int = 20
+    has_more: bool = False
+    next_offset: int | None = None
 
 
 class MCPMenuResponse(BaseModel):
     restaurant: MCPRestaurant
     dishes: list[MCPDish]
     hidden_for_safety: int = 0
+    total_dishes: int = 0
+    offset: int = 0
+    limit: int | None = None
+    has_more: bool = False
+    next_offset: int | None = None
 
 
 class MCPCartLine(BaseModel):
@@ -199,9 +209,14 @@ def map_search(resp: RestaurantSearchResponse) -> MCPSearchResponse:
                 restaurant=map_restaurant(item.restaurant),
                 matching_dishes=[map_dish(d) for d in item.matching_dishes],
                 hidden_for_safety=item.hidden_for_safety,
+                matching_dishes_total=item.matching_dishes_total,
             )
             for item in resp.results
         ],
+        offset=resp.offset,
+        limit=resp.limit,
+        has_more=resp.has_more,
+        next_offset=resp.next_offset,
     )
 
 
@@ -210,6 +225,11 @@ def map_menu(menu: MenuOut) -> MCPMenuResponse:
         restaurant=map_restaurant(menu.restaurant),
         dishes=[map_dish(d) for d in menu.dishes],
         hidden_for_safety=menu.hidden_for_safety,
+        total_dishes=menu.total_dishes,
+        offset=menu.offset,
+        limit=menu.limit,
+        has_more=menu.has_more,
+        next_offset=menu.next_offset,
     )
 
 

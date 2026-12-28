@@ -37,3 +37,29 @@ async def test_search_and_menu_against_db(db_session: AsyncSession) -> None:
     with pytest.raises(AppError) as exc_info:
         await get_restaurant_menu(db_session, user, "R999")
     assert exc_info.value.status_code == 404
+
+
+async def test_search_and_menu_pagination_against_db(db_session: AsyncSession) -> None:
+    """Pagination metadata stays truthful and pages never overlap."""
+    await seed_all(db_session)
+    _tok, user = await create_test_user_and_token(
+        db_session, diet="nonveg", city="Bengaluru", budget=400
+    )
+
+    first = await search_restaurants(db_session, user, limit=5, offset=0)
+    assert first.total > 5
+    assert first.has_more is True
+    assert first.next_offset == len(first.results)
+
+    second = await search_restaurants(db_session, user, limit=5, offset=first.next_offset)
+    assert second.offset == first.next_offset
+    first_ids = {item.restaurant.id for item in first.results}
+    second_ids = {item.restaurant.id for item in second.results}
+    assert first_ids.isdisjoint(second_ids)
+    assert second.total == first.total
+
+    menu_page = await get_restaurant_menu(db_session, user, "R001", limit=2, offset=0)
+    assert menu_page.limit == 2
+    assert len(menu_page.dishes) <= 2
+    assert menu_page.total_dishes >= len(menu_page.dishes)
+    assert menu_page.has_more is (menu_page.next_offset is not None)

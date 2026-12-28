@@ -13,6 +13,15 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.core.config import settings
 from app.core.telemetry import get_current_traceparent, get_request_telemetry, start_span
+from app.schemas.restaurant import (
+    DEFAULT_SEARCH_LIMIT,
+    MAX_DISHES_PER_RESTAURANT,
+    MAX_MENU_PAGE_SIZE,
+    MAX_SEARCH_LIMIT,
+)
+
+# Genie shows 6 relevant dishes by default, so ask the service for 6 per restaurant.
+AGENT_DEFAULT_DISHES_PER_RESTAURANT = 6
 
 
 def _decode_mcp_response(resp: httpx.Response) -> dict[str, Any]:
@@ -92,12 +101,20 @@ class _SearchArgs(BaseModel):
     veg_only: bool = False
     jain_only: bool = False
     open_only: bool = False
-    limit: int = Field(default=10, ge=1, le=50)
+    limit: int = Field(default=DEFAULT_SEARCH_LIMIT, ge=1, le=MAX_SEARCH_LIMIT)
+    offset: int = Field(default=0, ge=0)
+    max_dishes_per_restaurant: int = Field(
+        default=AGENT_DEFAULT_DISHES_PER_RESTAURANT,
+        ge=1,
+        le=MAX_DISHES_PER_RESTAURANT,
+    )
 
 
 class _MenuArgs(BaseModel):
     restaurant_id: str
     include_unavailable: bool = False
+    limit: int | None = Field(default=None, ge=1, le=MAX_MENU_PAGE_SIZE)
+    offset: int = Field(default=0, ge=0)
 
 
 class _AddCartArgs(BaseModel):
@@ -153,14 +170,19 @@ def build_mcp_tools(
             name="search_restaurants",
             description=(
                 "Search restaurants and matching safe dishes using the user's diet and allergens. "
-                "Prices are in INR. Closed restaurants appear last."
+                "Prices are in INR. Closed restaurants appear last. Supports offset/limit "
+                "pagination over restaurants (limit up to 120) and max_dishes_per_restaurant "
+                "per restaurant (default 6). Responses include total, has_more and next_offset."
             ),
             args_schema=_SearchArgs,
         ),
         StructuredTool.from_function(
             coroutine=_make_coro("get_menu"),
             name="get_menu",
-            description="Return the safety-filtered menu for one restaurant id (e.g. R001).",
+            description=(
+                "Return the safety-filtered menu for one restaurant id (e.g. R001). Omit "
+                "limit for the full menu; pass limit/offset to page through large menus."
+            ),
             args_schema=_MenuArgs,
         ),
         StructuredTool.from_function(

@@ -4,6 +4,14 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
+# Shared retrieval bounds so REST, MCP, service functions and agent schemas agree.
+DEFAULT_SEARCH_LIMIT = 20
+MAX_SEARCH_LIMIT = 120
+DEFAULT_MAX_DISHES_PER_RESTAURANT = 5
+MAX_DISHES_PER_RESTAURANT = 50
+DEFAULT_MENU_PAGE_SIZE = 50
+MAX_MENU_PAGE_SIZE = 200
+
 
 class DishOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -48,12 +56,18 @@ class RestaurantSearchResult(BaseModel):
     restaurant: RestaurantSummary
     matching_dishes: list[DishOut] = Field(default_factory=list)
     hidden_for_safety: int = 0
+    # Total safe dishes matching this restaurant before the per-restaurant dish cap.
+    matching_dishes_total: int = 0
 
 
 class RestaurantSearchResponse(BaseModel):
     city: str | None = None
     total: int
     results: list[RestaurantSearchResult]
+    offset: int = 0
+    limit: int = DEFAULT_SEARCH_LIMIT
+    has_more: bool = False
+    next_offset: int | None = None
 
 
 class DishLookupRequest(BaseModel):
