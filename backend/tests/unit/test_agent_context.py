@@ -145,7 +145,7 @@ def test_compaction_keeps_confirmation_and_cart_fields() -> None:
     assert compacted["requires_ack"] is True
     assert compacted["total_inr"] == 2500.0
     assert compacted["expires_at"] == "2030-01-01T00:00:00Z"
-    assert len(compacted["items"]) <= 6
+    assert len(compacted["items"]) <= 12
 
 
 def test_system_messages_are_not_part_of_bounded_history() -> None:
@@ -153,3 +153,97 @@ def test_system_messages_are_not_part_of_bounded_history() -> None:
     bounded = compact_messages([messages[1]], max_messages=1)
     assert len(bounded) == 1
     assert bounded[0].content == "hi"
+
+
+def _chilli_paneer_payload(restaurant_count: int) -> dict:
+    """A 'chinese' search where the SAME dish appears at many restaurants."""
+    return {
+        "city": "Bengaluru",
+        "total": restaurant_count,
+        "has_more": restaurant_count > 12,
+        "next_offset": restaurant_count if restaurant_count > 12 else None,
+        "results": [
+            {
+                "restaurant": {
+                    "id": f"R{idx:03d}",
+                    "name": f"Wok House {idx}",
+                    "city": "Bengaluru",
+                    "cuisine": "Chinese",
+                    "rating": 4.0 + idx / 100,
+                    "is_open": True,
+                    "eta_minutes": 30,
+                },
+                "matching_dishes": [
+                    {
+                        "id": f"D{idx:04d}",
+                        "name": "Chilli Paneer",
+                        "restaurant_id": f"R{idx:03d}",
+                        "price_inr": 220.0,
+                        "available": True,
+                    }
+                ],
+                "hidden_for_safety": 0,
+                "matching_dishes_total": 1,
+            }
+            for idx in range(restaurant_count)
+        ],
+    }
+
+
+def test_compacted_search_keeps_every_restaurant_that_offered_a_repeated_dish() -> None:
+    """Ambiguous-dish disambiguation must survive compaction of older turns."""
+    messages: list[object] = [HumanMessage(content="show me chinese")]
+    messages += _tool_turn("c1", _chilli_paneer_payload(8))
+    # Push the search far enough back that it is compacted, not sent verbatim.
+    for idx in range(6):
+        messages.append(HumanMessage(content=f"follow up {idx}"))
+        messages.append(AIMessage(content="sure"))
+    messages.append(HumanMessage(content="add chilli paneer"))
+
+    bounded = compact_messages(messages, max_messages=24, recent_full=4)
+    tool_messages = [m for m in bounded if isinstance(m, ToolMessage)]
+    assert tool_messages, "expected the search result to survive compaction"
+
+    payload = json.loads(tool_messages[0].content)
+    assert len(payload["results"]) == 8
+    assert payload["total"] == 8
+    names = {item["restaurant"]["name"] for item in payload["results"]}
+    assert names == {f"Wok House {idx}" for idx in range(8)}
+    assert all(
+        item["matching_dishes"][0]["name"] == "Chilli Paneer"
+        for item in payload["results"]
+    )
+    # Compacted content is never larger than the payload it replaces.
+    assert len(tool_messages[0].content) <= len(json.dumps(_chilli_paneer_payload(8)))
+
+
+def test_compaction_still_caps_a_very_long_result_list() -> None:
+    payload = _chilli_paneer_payload(40)
+    compacted = compact_tool_payload(payload)
+    assert len(compacted["results"]) <= 12
+    assert compacted["results_truncated"] >= 1
+    assert compacted["total"] == 40
+
+
+def test_compaction_spends_the_budget_on_restaurant_breadth_before_dish_depth() -> None:
+    """A 5-dish-per-restaurant search must still keep every restaurant visible."""
+    payload = _chilli_paneer_payload(10)
+    for idx, item in enumerate(payload["results"]):
+        item["matching_dishes"] = [
+            {
+                "id": f"D{idx:04d}{j}",
+                "name": f"Chinese Dish {j}",
+                "restaurant_id": f"R{idx:03d}",
+                "price_inr": 220.0,
+                "available": True,
+            }
+            for j in range(5)
+        ]
+
+    compacted = compact_tool_payload(payload)
+    assert len(compacted["results"]) == 10, "all restaurants must survive"
+    assert all(item["matching_dishes"] for item in compacted["results"])
+    assert any(
+        item.get("matching_dishes_truncated", 0) > 0 for item in compacted["results"]
+    )
+    assert len(json.dumps(compacted)) <= 4000

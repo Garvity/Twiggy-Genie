@@ -20,7 +20,10 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMe
 # Keep roughly the last dozen exchanges, and the last few messages verbatim.
 DEFAULT_MAX_CONTEXT_MESSAGES = 24
 DEFAULT_RECENT_FULL_MESSAGES = 8
-DEFAULT_TOOL_RESULT_CHARS = 1600
+# Large enough that a compacted search result still lists ~10 restaurants (a
+# typical city search) so a repeated dish stays disambiguable after compaction,
+# while staying well below the raw payload size.
+DEFAULT_TOOL_RESULT_CHARS = 4000
 
 # Scalar fields that stay in a compacted tool result.
 _SCALAR_KEEP = (
@@ -74,7 +77,10 @@ _ITEM_KEEP = (
     "cuisine",
 )
 
-_MAX_ITEMS_PER_LIST = 6
+_MAX_ITEMS_PER_LIST = 12
+
+# Dishes kept per restaurant inside one search result.
+_MAX_DISHES_PER_RESULT = 5
 
 
 def _trim_item(item: Any) -> Any:
@@ -97,12 +103,57 @@ def _trim_item(item: Any) -> Any:
     nested_dishes = item.get("matching_dishes")
     if isinstance(nested_dishes, list):
         trimmed["matching_dishes"] = [
-            _trim_item(dish) for dish in nested_dishes[:3]
+            _trim_item(dish) for dish in nested_dishes[:_MAX_DISHES_PER_RESULT]
         ]
+        if len(nested_dishes) > _MAX_DISHES_PER_RESULT:
+            trimmed["matching_dishes_truncated"] = (
+                len(nested_dishes) - _MAX_DISHES_PER_RESULT
+            )
     for key in ("hidden_for_safety", "matching_dishes_total"):
         if isinstance(item.get(key), int):
             trimmed[key] = item[key]
     return trimmed
+
+
+def _trim_deepest_dish_list(compact: dict[str, Any]) -> bool:
+    """Drop one dish from the longest nested `matching_dishes` list.
+
+    Keeping dish depth even across results means the budget is spent on breadth
+    (more restaurants visible) before depth — which is what "which restaurant did
+    you mean?" needs.
+    """
+    deepest: dict[str, Any] | None = None
+    deepest_len = 1
+    for key in _LIST_KEEP:
+        entries = compact.get(key)
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            dishes = entry.get("matching_dishes")
+            if isinstance(dishes, list) and len(dishes) > deepest_len:
+                deepest = entry
+                deepest_len = len(dishes)
+    if deepest is None:
+        return False
+    dishes = deepest["matching_dishes"]
+    deepest["matching_dishes"] = dishes[:-1]
+    deepest["matching_dishes_truncated"] = int(
+        deepest.get("matching_dishes_truncated", 0)
+    ) + 1
+    return True
+
+
+def _drop_last_result(compact: dict[str, Any]) -> bool:
+    """Drop the last entry of any top-level result list that still has more than one."""
+    for key in _LIST_KEEP:
+        entries = compact.get(key)
+        if isinstance(entries, list) and len(entries) > 1:
+            compact[key] = entries[:-1]
+            compact[f"{key}_truncated"] = int(compact.get(f"{key}_truncated", 0)) + 1
+            return True
+    return False
 
 
 def compact_tool_payload(parsed: Any, *, char_limit: int = DEFAULT_TOOL_RESULT_CHARS) -> Any:
@@ -132,21 +183,17 @@ def compact_tool_payload(parsed: Any, *, char_limit: int = DEFAULT_TOOL_RESULT_C
             if len(raw_list) > _MAX_ITEMS_PER_LIST:
                 compact[f"{key}_truncated"] = len(raw_list) - _MAX_ITEMS_PER_LIST
 
+    # Trim dish depth first so every restaurant stays visible, then drop results.
     while len(json.dumps(compact, default=str)) > char_limit:
-        trimmed_any = False
-        for key in _LIST_KEEP:
-            entries = compact.get(key)
-            if isinstance(entries, list) and len(entries) > 1:
-                compact[key] = entries[:-1]
-                compact[f"{key}_truncated"] = int(compact.get(f"{key}_truncated", 0)) + 1
-                trimmed_any = True
-                break
-        if not trimmed_any:
-            return {
-                "truncated": True,
-                "keys": sorted(str(k) for k in parsed),
-                "original_chars": len(json.dumps(parsed, default=str)),
-            }
+        if _trim_deepest_dish_list(compact):
+            continue
+        if _drop_last_result(compact):
+            continue
+        return {
+            "truncated": True,
+            "keys": sorted(str(k) for k in parsed),
+            "original_chars": len(json.dumps(parsed, default=str)),
+        }
     return compact
 
 
