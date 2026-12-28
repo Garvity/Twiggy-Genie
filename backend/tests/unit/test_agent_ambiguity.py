@@ -302,3 +302,47 @@ def test_ordinal_falls_back_to_rating_order_without_a_prior_question() -> None:
 def test_ordinal_beyond_the_option_count_is_still_blocked() -> None:
     messages = _conversation_with_ask(MULTI, "option 7", ASK_TEXT)
     assert find_ambiguous_dish_add(messages, dish_id="D0001") is not None
+
+
+# --- shortened restaurant names (e.g. "Tadka Cafe" for "Tadka Cafe 73") -------------
+
+NUMBERED = [
+    ("R073", "Tadka Cafe 73", 4.6, "D1815", "Kadai Paneer Regular"),
+    ("R025", "Dosa Co 25", 3.6, "D9911", "Kadai Paneer Regular"),
+]
+
+
+def test_shortened_restaurant_name_resolves_and_is_not_blocked() -> None:
+    """Typing "from Tadka Cafe" must match "Tadka Cafe 73" (no numeric suffix)."""
+    messages = _conversation(NUMBERED, "Add Kadai Paneer from Tadka Cafe")
+    assert find_ambiguous_dish_add(messages, dish_id="D1815") is None
+
+
+def test_full_restaurant_name_still_resolves() -> None:
+    messages = _conversation(NUMBERED, "Add Kadai Paneer from Tadka Cafe 73")
+    assert find_ambiguous_dish_add(messages, dish_id="D1815") is None
+
+
+def test_shortened_name_matches_the_right_restaurant_only() -> None:
+    # Naming Dosa Co must resolve to Dosa Co's dish, not to Tadka Cafe's.
+    messages = _conversation(NUMBERED, "add kadai paneer from Dosa Co")
+    assert find_ambiguous_dish_add(messages, dish_id="D9911") is None
+    assert find_ambiguous_dish_add(messages, dish_id="D1815") is not None
+
+
+def test_no_restaurant_mentioned_is_still_blocked() -> None:
+    messages = _conversation(NUMBERED, "add kadai paneer")
+    assert find_ambiguous_dish_add(messages, dish_id="D1815") is not None
+
+
+def test_shortened_name_matching_two_candidates_stays_ambiguous() -> None:
+    """Two branches sharing the same words cannot be resolved by the short form."""
+    rows = [
+        ("R073", "Tadka Cafe 73", 4.6, "D1815", "Kadai Paneer Regular"),
+        ("R074", "Tadka Cafe 74", 4.2, "D1816", "Kadai Paneer Regular"),
+    ]
+    messages = _conversation(rows, "add kadai paneer from Tadka Cafe")
+    assert find_ambiguous_dish_add(messages, dish_id="D1815") is not None
+    # The full branch name resolves again.
+    messages_full = _conversation(rows, "add kadai paneer from Tadka Cafe 74")
+    assert find_ambiguous_dish_add(messages_full, dish_id="D1816") is None
