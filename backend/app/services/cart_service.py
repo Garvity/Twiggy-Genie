@@ -23,6 +23,7 @@ from app.models import Cart, CartItem, CartStatus, Dish, Restaurant, User
 from app.schemas.cart import CartLineOut, CartOut
 from app.services.facts import current_local_time, dish_to_facts, restaurant_to_facts, user_to_facts
 from app.services.geo import estimate_eta_minutes
+from app.services.mapping_service import road_distance_between_user_and
 from app.services.profile_service import (
     require_complete_profile,
     require_restaurant_in_user_city,
@@ -64,6 +65,7 @@ def build_cart_out(
     extra_warnings: list[str] | None = None,
     existing_items_note: str | None = None,
     origin_thread_id: str | None = None,
+    road_distance_km: float | None = None,
 ) -> CartOut:
     """Build a CartOut snapshot with totals, ETA, budget/high-value flags, and safety warnings."""
     if cart is None or restaurant is None or not cart.items:
@@ -132,6 +134,7 @@ def build_cart_out(
             travel_base_min=settings.travel_base_min,
             travel_min_per_km=settings.travel_min_per_km,
             fallback_city=user.city or restaurant.city,
+            road_distance_km=road_distance_km,
         )
 
     over_budget = exceeds_default_budget(total_paise, user.default_budget_paise)
@@ -263,6 +266,15 @@ async def _load_cart_view(
     resolved_origin = (
         origin_thread_id if origin_loaded else await _get_cart_origin(user.id, cart.id)
     )
+    routed_km: float | None = None
+    if restaurant is not None:
+        routed_km = await road_distance_between_user_and(
+            user_lat=user.lat,
+            user_lng=user.lng,
+            user_city=user.city,
+            restaurant_lat=restaurant.lat,
+            restaurant_lng=restaurant.lng,
+        )
     return build_cart_out(
         cart,
         restaurant,
@@ -272,6 +284,7 @@ async def _load_cart_view(
         extra_warnings=extra_warnings,
         existing_items_note=existing_items_note,
         origin_thread_id=resolved_origin,
+        road_distance_km=routed_km,
     )
 
 

@@ -57,3 +57,5 @@ class AddressOut(BaseModel):
     lng: float | None = None
     is_default: bool
     display_address: str
+    # Derived from the city; there is no separate state column to migrate.
+    state: str = ""

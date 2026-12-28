@@ -17,6 +17,8 @@ import type {
   GroupOrderOut,
   McpTokenResponse,
   MenuOut,
+  PlaceResult,
+  PlaceSearchResponse,
   OrderOut,
   OrderPreviewOut,
   PlaceOrderRequest,
@@ -184,6 +186,19 @@ export const api = {
 
   getChatContext() {
     return requestJson<ChatContextOut>("/api/chat/context");
+  },
+
+  /** Address autocomplete for the map picker (backend proxies the geocoder key). */
+  searchPlaces(q: string, city?: string | null) {
+    const search = new URLSearchParams({ q });
+    if (city) search.set("city", city);
+    return requestJson<PlaceSearchResponse>(`/api/maps/search?${search.toString()}`);
+  },
+
+  /** Resolve dropped map coordinates to a readable address (null when unknown). */
+  reverseGeocode(lat: number, lng: number) {
+    const search = new URLSearchParams({ lat: String(lat), lng: String(lng) });
+    return requestJson<PlaceResult | null>(`/api/maps/reverse?${search.toString()}`);
   },
 
   getChatSuggestions(payload: ChatSuggestionsRequest) {

@@ -79,3 +79,45 @@ def test_estimate_eta_with_explicit_coords_and_fallback() -> None:
     )
     assert dist_alias is not None and dist_alias > 0
     assert eta_alias > 15
+
+
+def test_road_distance_replaces_only_the_travel_component() -> None:
+    lat, lng = CITY_CENTROIDS["Bengaluru"]
+
+    eta_straight, straight_km = estimate_eta_minutes(
+        prep_minutes=12,
+        restaurant_lat=lat + 0.01,
+        restaurant_lng=lng,
+        user_lat=lat,
+        user_lng=lng,
+        travel_base_min=5,
+        travel_min_per_km=3,
+    )
+    eta_road, road_reported = estimate_eta_minutes(
+        prep_minutes=12,
+        restaurant_lat=lat + 0.01,
+        restaurant_lng=lng,
+        user_lat=lat,
+        user_lng=lng,
+        travel_base_min=5,
+        travel_min_per_km=3,
+        road_distance_km=4.0,
+    )
+    # The routed distance drives the ETA, but the returned distance stays straight-line.
+    assert eta_road == 12 + 5 + 12  # 4.0 km * 3 min/km
+    assert road_reported == straight_km
+    assert road_reported is not None and road_reported < 4.0
+    assert eta_road > eta_straight
+
+
+def test_road_distance_is_ignored_when_no_user_location_is_known() -> None:
+    eta, dist = estimate_eta_minutes(
+        prep_minutes=10,
+        restaurant_lat=12.9,
+        restaurant_lng=77.5,
+        user_lat=None,
+        user_lng=None,
+        fallback_city="Nowhere",
+    )
+    assert eta == 15
+    assert dist is None

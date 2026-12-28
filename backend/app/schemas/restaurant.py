@@ -47,6 +47,9 @@ class RestaurantSummary(BaseModel):
     is_open: bool
     price_band: int
     distance_km: float | None = None
+    # Driving distance from a routing provider; None when routing is unavailable.
+    # `distance_km` stays strictly straight-line so the two are never confused.
+    road_distance_km: float | None = None
     eta_minutes: int | None = None
     image_url: str | None = None
     image_credit: str | None = None

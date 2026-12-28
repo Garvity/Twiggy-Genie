@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections import defaultdict
 from datetime import time
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,7 +31,8 @@ from app.schemas.restaurant import (
     RestaurantSummary,
 )
 from app.services.facts import current_local_time, dish_to_facts, restaurant_to_facts, user_to_facts
-from app.services.geo import estimate_eta_minutes, normalize_city
+from app.services.geo import estimate_eta_minutes, normalize_city, resolve_user_coords
+from app.services.mapping_service import road_distances_from
 from app.services.profile_service import require_complete_profile
 
 
@@ -39,6 +41,7 @@ def build_restaurant_summary(
     user: User,
     *,
     prep_minutes: int = 15,
+    road_distance_km: float | None = None,
 ) -> RestaurantSummary:
     """Build a factual RestaurantSummary (never includes description fields)."""
     eta, dist = estimate_eta_minutes(
@@ -50,6 +53,7 @@ def build_restaurant_summary(
         travel_base_min=settings.travel_base_min,
         travel_min_per_km=settings.travel_min_per_km,
         fallback_city=user.city or restaurant.city,
+        road_distance_km=road_distance_km,
     )
     return RestaurantSummary(
         id=restaurant.id,
@@ -63,6 +67,7 @@ def build_restaurant_summary(
         is_open=restaurant.is_open,
         price_band=restaurant.price_band,
         distance_km=dist,
+        road_distance_km=road_distance_km,
         eta_minutes=eta,
         image_url=restaurant.image_url,
         image_credit=restaurant.image_credit,
@@ -90,6 +95,7 @@ def filter_and_rank_restaurants(
     limit: int = DEFAULT_SEARCH_LIMIT,
     offset: int = 0,
     max_dishes_per_restaurant: int = DEFAULT_MAX_DISHES_PER_RESTAURANT,
+    road_distances: dict[str, float] | None = None,
 ) -> RestaurantSearchResponse:
     """Pure filtering/ranking over loaded ORM rows (easy to unit test without a DB).
 
@@ -162,6 +168,7 @@ def filter_and_rank_restaurants(
         hidden_for_safety = 0
         matched_dishes: list[tuple[int, Dish]] = []
         min_safe_prep: int | None = None
+        road_km = (road_distances or {}).get(r.id)
 
         for dish in dishes_by_restaurant.get(r.id, []):
             if not dish.available:
@@ -200,6 +207,7 @@ def filter_and_rank_restaurants(
                 travel_base_min=settings.travel_base_min,
                 travel_min_per_km=settings.travel_min_per_km,
                 fallback_city=user.city or r.city,
+                road_distance_km=road_km,
             )
             if max_eta_minutes is not None and dish_eta > max_eta_minutes:
                 continue
@@ -221,7 +229,9 @@ def filter_and_rank_restaurants(
             if matched_dishes
             else (min_safe_prep if min_safe_prep is not None else 15)
         )
-        summary = build_restaurant_summary(r, user, prep_minutes=summary_prep)
+        summary = build_restaurant_summary(
+            r, user, prep_minutes=summary_prep, road_distance_km=road_km
+        )
         summary.is_open = is_effectively_open
 
         results.append(
@@ -412,26 +422,50 @@ async def search_restaurants(
             limit=max(1, min(int(limit), MAX_SEARCH_LIMIT)),
         )
 
+    filters: dict[str, Any] = {
+        "city": city,
+        "query": query,
+        "cuisine": cuisine,
+        "max_price_paise": max_price_paise,
+        "min_rating": min_rating,
+        "max_eta_minutes": max_eta_minutes,
+        "min_spice": min_spice,
+        "max_spice": max_spice,
+        "veg_only": veg_only,
+        "jain_only": jain_only,
+        "open_only": open_only,
+        "closed_only": closed_only,
+        "diet_filter": diet_filter,
+        "limit": limit,
+        "offset": offset,
+        "max_dishes_per_restaurant": max_dishes_per_restaurant,
+    }
+
+    page = filter_and_rank_restaurants(restaurants, dishes_by_restaurant, user, **filters)
+    if not page.results:
+        return page
+
+    # Second pass: replace straight-line travel time with a routed driving distance for
+    # the restaurants actually on this page (bounded + cached, fail-open).
+    coords = resolve_user_coords(lat=user.lat, lng=user.lng, city=user.city)
+    if coords is None:
+        return page
+    road = await road_distances_from(
+        user_lat=coords[0],
+        user_lng=coords[1],
+        targets=[
+            (item.restaurant.id, item.restaurant.lat, item.restaurant.lng)
+            for item in page.results
+        ],
+    )
+    if not road:
+        return page
     return filter_and_rank_restaurants(
         restaurants,
         dishes_by_restaurant,
         user,
-        city=city,
-        query=query,
-        cuisine=cuisine,
-        max_price_paise=max_price_paise,
-        min_rating=min_rating,
-        max_eta_minutes=max_eta_minutes,
-        min_spice=min_spice,
-        max_spice=max_spice,
-        veg_only=veg_only,
-        jain_only=jain_only,
-        open_only=open_only,
-        closed_only=closed_only,
-        diet_filter=diet_filter,
-        limit=limit,
-        offset=offset,
-        max_dishes_per_restaurant=max_dishes_per_restaurant,
+        road_distances=road,
+        **filters,
     )
 
 

@@ -113,3 +113,44 @@ def test_menu_hides_unsafe_dishes_and_counts_them() -> None:
         assert dish.diet_class == "veg"
         assert dish.jain_friendly is True
         assert "dairy" not in dish.allergens
+
+
+def test_routed_distance_replaces_travel_time_and_is_reported_separately() -> None:
+    """A routing distance changes ETA but distance_km stays straight-line."""
+    restaurants, dishes_by_r = _load_catalog()
+    user = _make_user(city="Bengaluru", diet="nonveg")
+
+    straight = filter_and_rank_restaurants(
+        restaurants, dishes_by_r, user, limit=3
+    )
+    target = straight.results[0]
+    assert target.restaurant.road_distance_km is None
+
+    routed = filter_and_rank_restaurants(
+        restaurants,
+        dishes_by_r,
+        user,
+        limit=3,
+        road_distances={target.restaurant.id: 9.0},
+    )
+    enriched = next(
+        item for item in routed.results if item.restaurant.id == target.restaurant.id
+    )
+    assert enriched.restaurant.road_distance_km == 9.0
+    assert enriched.restaurant.distance_km == target.restaurant.distance_km
+    assert enriched.restaurant.eta_minutes is not None
+    assert target.restaurant.eta_minutes is not None
+    assert enriched.restaurant.eta_minutes >= target.restaurant.eta_minutes
+
+
+def test_missing_road_distance_keeps_the_straight_line_eta() -> None:
+    restaurants, dishes_by_r = _load_catalog()
+    user = _make_user(city="Bengaluru", diet="nonveg")
+
+    baseline = filter_and_rank_restaurants(restaurants, dishes_by_r, user, limit=3)
+    with_empty_routing = filter_and_rank_restaurants(
+        restaurants, dishes_by_r, user, limit=3, road_distances={}
+    )
+    assert [i.restaurant.eta_minutes for i in baseline.results] == [
+        i.restaurant.eta_minutes for i in with_empty_routing.results
+    ]

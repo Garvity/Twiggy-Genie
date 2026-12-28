@@ -1,11 +1,24 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Briefcase, Check, Home, Loader2, MapPin, X } from "lucide-react";
 import { useDialogFocus } from "@/components/hooks/use-dialog-focus";
+import { LocationPicker, type PickedCoords } from "@/components/profile/location-picker";
+import { api } from "@/lib/api";
+import { mergeReverseGeocoded } from "@/lib/address";
 import { CITY_BY_NAME, SUPPORTED_CITIES } from "@/lib/constants";
 import type { AddressCreate, AddressLabel, AddressOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+/** State shown beside the city select (derived, matching the backend's city→state map). */
+const CITY_STATE: Record<string, string> = {
+  Bengaluru: "Karnataka",
+  Chennai: "Tamil Nadu",
+  Delhi: "Delhi",
+  Hyderabad: "Telangana",
+  Mumbai: "Maharashtra",
+  Pune: "Maharashtra",
+};
 
 interface AddressModalProps {
   open: boolean;
@@ -41,6 +54,9 @@ function AddressModalBody({
   const [building, setBuilding] = useState(editingAddress?.building ?? "");
   const [street, setStreet] = useState(editingAddress?.street ?? "");
   const [area, setArea] = useState(editingAddress?.area ?? "");
+  const areaRef = useRef(area);
+  const pincodeRef = useRef(editingAddress?.pincode ?? "");
+  const streetRef = useRef(editingAddress?.street ?? "");
   const [landmark, setLandmark] = useState(editingAddress?.landmark ?? "");
   const [pincode, setPincode] = useState(editingAddress?.pincode ?? "");
   const [city, setCity] = useState(
@@ -50,7 +66,53 @@ function AddressModalBody({
   const [validationError, setValidationError] = useState<string | null>(null);
   const dialogRef = useDialogFocus<HTMLFormElement>(onCancel, submitting);
 
+  // Mirror the text fields into refs so async geocoding never reads a stale value.
+  useEffect(() => {
+    areaRef.current = area;
+  }, [area]);
+  useEffect(() => {
+    pincodeRef.current = pincode;
+  }, [pincode]);
+  useEffect(() => {
+    streetRef.current = street;
+  }, [street]);
+
+  // Map-selected coordinates. A fresh pick must be explicitly confirmed before saving.
+  const initialCoords: PickedCoords | null =
+    typeof editingAddress?.lat === "number" && typeof editingAddress?.lng === "number"
+      ? { lat: editingAddress.lat, lng: editingAddress.lng }
+      : null;
+  const [coords, setCoords] = useState<PickedCoords | null>(initialCoords);
+  const [coordsConfirmed, setCoordsConfirmed] = useState<boolean>(Boolean(initialCoords));
+  const [coordsPicked, setCoordsPicked] = useState(false);
+  const [resolvedLabel, setResolvedLabel] = useState<string | null>(null);
+
   const isEditing = Boolean(editingAddress);
+
+  const handlePickCoords = (next: PickedCoords) => {
+    setCoords(next);
+    setCoordsConfirmed(false);
+    setCoordsPicked(true);
+    setResolvedLabel(null);
+    // Reverse geocoding only fills fields the user left empty — it never overwrites
+    // their flat/house number or anything they typed themselves.
+    void api
+      .reverseGeocode(next.lat, next.lng)
+      .then((place) => {
+        if (!place) return;
+        setResolvedLabel(place.label);
+        const merged = mergeReverseGeocoded(
+          { area: areaRef.current, pincode: pincodeRef.current, street: streetRef.current },
+          place,
+        );
+        setArea(merged.area);
+        setPincode(merged.pincode);
+        setStreet(merged.street);
+      })
+      .catch(() => {
+        // Geocoder unavailable: the pin is still usable, the user can type the address.
+      });
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,9 +128,14 @@ function AddressModalBody({
       setValidationError("Please enter a valid contact phone number.");
       return;
     }
+    if (coords && coordsPicked && !coordsConfirmed) {
+      setValidationError("Please confirm your pinned location before saving.");
+      return;
+    }
     setValidationError(null);
     const cityInfo = CITY_BY_NAME[city] ?? SUPPORTED_CITIES[0];
     const shouldSendCityCoords = !editingAddress || editingAddress.city !== cityInfo.name;
+    const finalCoords = coords ?? (shouldSendCityCoords ? { lat: cityInfo.lat, lng: cityInfo.lng } : null);
     onSave({
       label,
       flat_no: flatNo.trim(),
@@ -79,7 +146,7 @@ function AddressModalBody({
       pincode: pincode.trim(),
       city: cityInfo.name,
       phone: phone.trim(),
-      ...(shouldSendCityCoords ? { lat: cityInfo.lat, lng: cityInfo.lng } : {}),
+      ...(finalCoords ? { lat: finalCoords.lat, lng: finalCoords.lng } : {}),
     });
   };
 
@@ -266,6 +333,24 @@ function AddressModalBody({
 
           <div className="space-y-1">
             <label
+              htmlFor="addr-state"
+              className="text-[12px] font-semibold text-on-surface"
+            >
+              State
+            </label>
+            <input
+              id="addr-state"
+              type="text"
+              value={CITY_STATE[city] ?? ""}
+              readOnly
+              disabled={submitting}
+              aria-readonly="true"
+              className="w-full px-3 py-2 rounded-lg bg-surface-low/60 border-[1.5px] border-outline-variant text-[14px] text-on-surface-variant"
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label
               htmlFor="addr-phone"
               className="text-[12px] font-semibold text-on-surface"
             >
@@ -281,6 +366,48 @@ function AddressModalBody({
               className="w-full px-3 py-2 rounded-lg bg-surface-low border-[1.5px] border-border-ink text-[14px] font-mono focus:outline-none focus:ring-2 focus:ring-primary/40"
             />
           </div>
+        </div>
+
+        <div className="space-y-2">
+          <span className="text-[12px] font-semibold text-on-surface block">
+            Pin your exact location
+          </span>
+          <LocationPicker
+            city={city}
+            value={coords}
+            disabled={submitting}
+            onChange={handlePickCoords}
+          />
+
+          {coords && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-low border border-outline-variant px-3 py-2">
+              <div className="min-w-0">
+                <p className="font-mono text-[12px] font-semibold">
+                  {coords.lat.toFixed(6)}, {coords.lng.toFixed(6)}
+                </p>
+                {resolvedLabel && (
+                  <p className="text-[11px] text-on-surface-variant truncate">
+                    {resolvedLabel}
+                  </p>
+                )}
+              </div>
+              {coordsConfirmed ? (
+                <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-secondary">
+                  <Check className="w-3.5 h-3.5" />
+                  Location confirmed
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => setCoordsConfirmed(true)}
+                  className="px-3 py-1 rounded-full bg-primary text-on-primary border border-border-ink text-[12px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  Confirm this location
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="space-y-1.5">

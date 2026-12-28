@@ -85,6 +85,8 @@ export interface RestaurantSummary {
   is_open: boolean;
   price_band: number;
   distance_km: number | null;
+  /** Driving distance from the routing provider; null when routing is unavailable. */
+  road_distance_km?: number | null;
   eta_minutes: number | null;
   image_url: string | null;
 }
@@ -235,6 +237,23 @@ export interface AddressOut {
   lng: number | null;
   is_default: boolean;
   display_address: string;
+  state?: string;
+}
+
+/** One geocoder hit for the address map picker. */
+export interface PlaceResult {
+  label: string;
+  address_line: string;
+  area: string;
+  city: string;
+  state: string;
+  pincode: string;
+  lat: number;
+  lng: number;
+}
+
+export interface PlaceSearchResponse {
+  results: PlaceResult[];
 }
 
 export interface ChatFeedbackRequest {

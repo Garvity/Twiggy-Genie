@@ -15,6 +15,8 @@ from app.models import Dish, Restaurant, User
 from app.schemas.menu import MenuOut
 from app.schemas.restaurant import MAX_MENU_PAGE_SIZE, DishOut
 from app.services.facts import current_local_time, dish_to_facts, restaurant_to_facts, user_to_facts
+from app.services.geo import resolve_user_coords
+from app.services.mapping_service import road_distance_km
 from app.services.profile_service import require_complete_profile
 from app.services.restaurant_service import build_restaurant_summary
 
@@ -27,6 +29,7 @@ def build_menu_out(
     include_unavailable: bool = False,
     limit: int | None = None,
     offset: int = 0,
+    road_distance_km_value: float | None = None,
 ) -> MenuOut:
     """Filter unsafe dishes out of a restaurant menu and count hidden_for_safety.
 
@@ -64,6 +67,7 @@ def build_menu_out(
         restaurant,
         user,
         prep_minutes=min_safe_prep if min_safe_prep is not None else 15,
+        road_distance_km=road_distance_km_value,
     )
     summary.is_open = check_restaurant_open(
         restaurant_to_facts(restaurant),
@@ -183,6 +187,15 @@ async def get_restaurant_menu(
             },
         )
 
+    coords = resolve_user_coords(lat=user.lat, lng=user.lng, city=user.city)
+    routed_km: float | None = None
+    if coords is not None:
+        routed_km = await road_distance_km(
+            from_lat=coords[0],
+            from_lng=coords[1],
+            to_lat=restaurant.lat,
+            to_lng=restaurant.lng,
+        )
     return build_menu_out(
         restaurant,
         dishes,
@@ -190,4 +203,5 @@ async def get_restaurant_menu(
         include_unavailable=include_unavailable,
         limit=limit,
         offset=offset,
+        road_distance_km_value=routed_km,
     )

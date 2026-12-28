@@ -18,6 +18,23 @@ CITY_CENTROIDS: dict[str, tuple[float, float]] = {
 
 SUPPORTED_CITIES: frozenset[str] = frozenset(CITY_CENTROIDS)
 
+# Indian state for each supported city (anti-clockwise; used for address display).
+CITY_STATES: dict[str, str] = {
+    "Bengaluru": "Karnataka",
+    "Chennai": "Tamil Nadu",
+    "Delhi": "Delhi",
+    "Hyderabad": "Telangana",
+    "Mumbai": "Maharashtra",
+    "Pune": "Maharashtra",
+}
+
+
+def city_state(city: str | None) -> str:
+    """Return the state for a supported city (empty when unknown)."""
+    canonical = normalize_city(city)
+    return CITY_STATES.get(canonical or "", "")
+
+
 CITY_ALIASES: dict[str, str] = {
     "bengaluru": "Bengaluru",
     "bangalore": "Bengaluru",
@@ -93,12 +110,23 @@ def estimate_eta_minutes(
     travel_base_min: int = 5,
     travel_min_per_km: int = 3,
     fallback_city: str | None = None,
+    road_distance_km: float | None = None,
 ) -> tuple[int, float | None]:
-    """Compute (eta_minutes, distance_km) using prep time + travel time."""
+    """Compute (eta_minutes, straight_line_distance_km) using prep time + travel time.
+
+    Travel time is derived from `road_distance_km` (a routing provider's driving
+    distance) when supplied, otherwise from the straight-line Haversine distance.
+    The returned distance is always the straight-line one, so callers can never
+    present a great-circle figure as a road distance.
+    """
     coords = resolve_user_coords(lat=user_lat, lng=user_lng, city=fallback_city)
     if coords is None:
+        if road_distance_km is not None:
+            travel_minutes = travel_base_min + math.ceil(road_distance_km * travel_min_per_km)
+            return prep_minutes + travel_minutes, None
         return prep_minutes + travel_base_min, None
 
-    distance_km = haversine_km(restaurant_lat, restaurant_lng, coords[0], coords[1])
-    travel_minutes = travel_base_min + math.ceil(distance_km * travel_min_per_km)
-    return prep_minutes + travel_minutes, round(distance_km, 2)
+    straight_km = haversine_km(restaurant_lat, restaurant_lng, coords[0], coords[1])
+    travel_km = road_distance_km if road_distance_km is not None else straight_km
+    travel_minutes = travel_base_min + math.ceil(travel_km * travel_min_per_km)
+    return prep_minutes + travel_minutes, round(straight_km, 2)

@@ -36,6 +36,7 @@ from app.services.confirmation_service import (
 )
 from app.services.facts import current_local_time, dish_to_facts, restaurant_to_facts, user_to_facts
 from app.services.geo import estimate_eta_minutes
+from app.services.mapping_service import road_distance_between_user_and
 from app.services.profile_service import (
     require_complete_profile,
     require_restaurant_in_user_city,
@@ -216,6 +217,13 @@ async def place_order(
         await session.rollback()
         _raise_code(ack_verdict.code, ack_verdict.reason, ack_verdict.details)
 
+    routed_km = await road_distance_between_user_and(
+            user_lat=user.lat,
+            user_lng=user.lng,
+            user_city=user.city,
+            restaurant_lat=restaurant.lat,
+            restaurant_lng=restaurant.lng,
+        )
     eta_minutes, _dist = estimate_eta_minutes(
         prep_minutes=max_prep,
         restaurant_lat=restaurant.lat,
@@ -225,6 +233,7 @@ async def place_order(
         travel_base_min=settings.travel_base_min,
         travel_min_per_km=settings.travel_min_per_km,
         fallback_city=user.city or restaurant.city,
+        road_distance_km=routed_km,
     )
 
     order = Order(
