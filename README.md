@@ -357,7 +357,7 @@ Runner: [backend/evals/run_evals.py](backend/evals/run_evals.py) + [backend/eval
 
 ## Repository Structure
 
-See [docs/PROJECT_TREE.md](docs/PROJECT_TREE.md) for the complete, auto-verified directory and file tree generated from the actual repository (467 files, respecting `.gitignore`).
+See [docs/PROJECT_TREE.md](docs/PROJECT_TREE.md) for the complete, auto-verified directory and file tree generated from the actual repository (493 files, respecting `.gitignore`).
 
 Top-level layout:
 

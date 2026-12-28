@@ -20,6 +20,9 @@ Twiggy-Genie/
 │   ├── app/
 │   │   ├── agent/
 │   │   │   ├── __init__.py
+│   │   │   ├── ambiguity.py
+│   │   │   ├── context.py
+│   │   │   ├── errors.py
 │   │   │   ├── graph.py
 │   │   │   ├── llm.py
 │   │   │   ├── mcp_tools.py
@@ -49,6 +52,7 @@ Twiggy-Genie/
 │   │   │   ├── errors.py
 │   │   │   ├── firebase.py
 │   │   │   ├── limiter.py
+│   │   │   ├── rate_limit.py
 │   │   │   ├── redis.py
 │   │   │   ├── security.py
 │   │   │   └── telemetry.py
@@ -149,9 +153,13 @@ Twiggy-Genie/
 │   │   │   └── test_seed.py
 │   │   ├── unit/
 │   │   │   ├── test_address_service.py
+│   │   │   ├── test_agent_ambiguity.py
 │   │   │   ├── test_agent_config.py
+│   │   │   ├── test_agent_context.py
+│   │   │   ├── test_agent_errors.py
 │   │   │   ├── test_agent_graph.py
 │   │   │   ├── test_agent_memory.py
+│   │   │   ├── test_agent_prompts.py
 │   │   │   ├── test_auth_routes.py
 │   │   │   ├── test_browse_filters_and_city_guard.py
 │   │   │   ├── test_cart_logic.py
@@ -172,7 +180,9 @@ Twiggy-Genie/
 │   │   │   ├── test_order_events_sse.py
 │   │   │   ├── test_order_safety_limits.py
 │   │   │   ├── test_profile_completion.py
+│   │   │   ├── test_rate_limits.py
 │   │   │   ├── test_redis_client.py
+│   │   │   ├── test_retrieval_pagination.py
 │   │   │   ├── test_search_menu_logic.py
 │   │   │   ├── test_seed_helpers.py
 │   │   │   ├── test_simulator.py
@@ -266,8 +276,10 @@ Twiggy-Genie/
 │   │   ├── restaurants/
 │   │   │   └── [id]/
 │   │   │       └── page.tsx
+│   │   ├── apple-icon.png
 │   │   ├── favicon.ico
 │   │   ├── globals.css
+│   │   ├── icon.svg
 │   │   ├── layout.tsx
 │   │   └── page.tsx
 │   ├── components/
@@ -277,6 +289,7 @@ Twiggy-Genie/
 │   │   │   └── menu-filter-panel.tsx
 │   │   ├── genie/
 │   │   │   ├── chat-dish-cards.tsx
+│   │   │   ├── chat-error-card.tsx
 │   │   │   ├── feedback-modal.tsx
 │   │   │   └── live-order-tracker.tsx
 │   │   ├── hooks/
@@ -313,15 +326,22 @@ Twiggy-Genie/
 │   │       └── theme-toggle.tsx
 │   ├── lib/
 │   │   ├── api.ts
+│   │   ├── chat-dishes.test.mjs
+│   │   ├── chat-dishes.ts
 │   │   ├── constants.ts
+│   │   ├── errors.test.mjs
 │   │   ├── errors.ts
 │   │   ├── firebase.ts
 │   │   ├── money.ts
+│   │   ├── order-tracking.test.mjs
+│   │   ├── order-tracking.ts
 │   │   ├── password.test.mjs
 │   │   ├── password.ts
 │   │   ├── speech.ts
 │   │   ├── sse.ts
 │   │   ├── telemetry.ts
+│   │   ├── thread-groups.test.mjs
+│   │   ├── thread-groups.ts
 │   │   ├── types.ts
 │   │   └── utils.ts
 │   ├── public/
@@ -520,10 +540,16 @@ Twiggy-Genie/
 │   ├── contact_sheet.html
 │   └── CREDITS.md
 ├── .coderabbit.yml
+├── .dockerignore
 ├── .gitignore
 ├── AGENTS.md
+├── AI_USAGE_LOG.md
 ├── ARCHITECTURE.md
 ├── CLAUDE.md
+├── interview.md
+├── opencode.json
 ├── README.md
-└── render.yaml
+├── render.yaml
+├── RESTAURANT_SEARCH_MENU_RETRIEVAL_REPORT.md
+└── Screenshot 2026-12-27 at 11.47.41 AM.png
 ```
