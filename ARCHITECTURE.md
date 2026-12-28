@@ -196,7 +196,7 @@ sequenceDiagram
 
 - **Cart staleness:** `view_cart` and `add_or_set_cart_item` lazily abandon active carts untouched for `> CART_STALE_HOURS` (24h) with `reset_reason="STALE"`.
 - **Single restaurant:** Adding from a different restaurant raises `CART_RESTAURANT_MISMATCH` unless `replace_cart=true`. `add_to_cart(mode="set", qty=0)` removes a single line; `clear_cart` abandons the active cart.
-- **ETA (`app/services/geo.py`):** Haversine distance from user coordinates (or city centroid fallback) → `max_prep_minutes + TRAVEL_BASE_MIN(5) + ceil(distance_km * TRAVEL_MIN_PER_KM(3))`.
+- **ETA (`app/services/geo.py`):** `prep_minutes + routed_travel_minutes + ETA_HANDLING_BUFFER_MINUTES(5)`. Travel time is Geoapify's own driving duration (`mapping_service.road_route`, Redis-cached, rate/budget-limited, fail-open); when routing is unavailable it falls back to the Haversine distance converted at `ROUTING_FALLBACK_SPEED_KMH(20)`. Order ETA is snapshotted at placement and never recomputed.
 - **Lazy simulator (`app/services/simulator.py`):** Advances `PLACED (0s) → ACCEPTED (30s) → PREPARING (90s) → OUT_FOR_DELIVERY (300s) → DELIVERED (600s)` divided by `SIM_SPEED` on read using bulk `pg_insert(OrderEvent).on_conflict_do_nothing(constraint="uq_order_events_order_status")` + `set_committed_value` (never appends ORM events after `on_conflict_do_nothing`). Cancellation is allowed only in `PLACED`, `ACCEPTED`, `PREPARING`.
 
 ---

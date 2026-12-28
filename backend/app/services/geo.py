@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 EARTH_RADIUS_KM = 6371.0
 
@@ -100,6 +101,14 @@ def resolve_user_coords(
     return city_centroid(city)
 
 
+@dataclass(frozen=True, slots=True)
+class RouteEstimate:
+    """A routed road trip: provider distance plus its real driving duration."""
+
+    distance_km: float
+    duration_minutes: float
+
+
 def estimate_eta_minutes(
     *,
     prep_minutes: int,
@@ -107,26 +116,34 @@ def estimate_eta_minutes(
     restaurant_lng: float,
     user_lat: float | None,
     user_lng: float | None,
-    travel_base_min: int = 5,
-    travel_min_per_km: int = 3,
     fallback_city: str | None = None,
-    road_distance_km: float | None = None,
+    route: RouteEstimate | None = None,
+    handling_buffer_minutes: int = 5,
+    fallback_speed_kmh: float = 20.0,
 ) -> tuple[int, float | None]:
-    """Compute (eta_minutes, straight_line_distance_km) using prep time + travel time.
+    """Compute (eta_minutes, straight_line_distance_km).
 
-    Travel time is derived from `road_distance_km` (a routing provider's driving
-    distance) when supplied, otherwise from the straight-line Haversine distance.
-    The returned distance is always the straight-line one, so callers can never
-    present a great-circle figure as a road distance.
+    ETA = dish preparation time + travel time + handling buffer.
+
+    Travel time comes from the routing provider's own driving duration (`route`)
+    when available. When routing is unavailable (no key, timeout, rate limit,
+    quota) we fall back to the straight-line distance converted at a conservative
+    urban speed, so browsing never fails. The returned distance is always the
+    straight-line one, so a great-circle figure is never shown as a road distance.
     """
     coords = resolve_user_coords(lat=user_lat, lng=user_lng, city=fallback_city)
-    if coords is None:
-        if road_distance_km is not None:
-            travel_minutes = travel_base_min + math.ceil(road_distance_km * travel_min_per_km)
-            return prep_minutes + travel_minutes, None
-        return prep_minutes + travel_base_min, None
+    straight_km: float | None = None
+    if coords is not None:
+        straight_km = round(
+            haversine_km(restaurant_lat, restaurant_lng, coords[0], coords[1]), 2
+        )
 
-    straight_km = haversine_km(restaurant_lat, restaurant_lng, coords[0], coords[1])
-    travel_km = road_distance_km if road_distance_km is not None else straight_km
-    travel_minutes = travel_base_min + math.ceil(travel_km * travel_min_per_km)
-    return prep_minutes + travel_minutes, round(straight_km, 2)
+    if route is not None:
+        travel_minutes = math.ceil(max(0.0, route.duration_minutes))
+    elif straight_km is not None:
+        travel_minutes = math.ceil(straight_km / fallback_speed_kmh * 60)
+    else:
+        travel_minutes = 0
+
+    eta = prep_minutes + travel_minutes + max(0, handling_buffer_minutes)
+    return eta, straight_km

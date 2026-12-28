@@ -52,8 +52,8 @@ class Settings(BaseSettings):
     max_qty_per_line: int = 15
     max_qty_per_cart: int = 50
     enforce_open_hours: bool = False
-    travel_min_per_km: int = 3
-    travel_base_min: int = 5
+    # Buffer added on top of prep + travel time for hand-off between kitchen and rider.
+    eta_handling_buffer_minutes: int = 5
     sim_speed: float = 1.0
 
     # --- cloudinary (optional at startup; used for restaurant & dish images) ---
@@ -115,6 +115,12 @@ class Settings(BaseSettings):
     routing_timeout_seconds: float = 2.0
     routing_cache_ttl_seconds: int = 21600
     routing_max_restaurants_per_request: int = 12
+    # Geoapify free tier: 5 requests/second and 3,000 credits/day (1 credit per route).
+    routing_max_requests_per_second: int = 5
+    routing_daily_credit_budget: int = 3000
+    # Used only when routing is unavailable: straight-line km at a conservative
+    # urban speed, so browsing still shows an ETA instead of failing.
+    routing_fallback_speed_kmh: float = 20.0
 
     # --- WeatherAPI.com context (backend-only key; never exposed to frontend) ---
     weather_api_key: str = ""

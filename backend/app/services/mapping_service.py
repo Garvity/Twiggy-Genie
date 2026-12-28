@@ -15,13 +15,15 @@ import hashlib
 import logging
 import math
 import time
+from collections import deque
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 
 import httpx
 
 from app.core.config import settings
 from app.core.redis import cache_get_json, cache_set_json
-from app.services.geo import city_centroid, normalize_city, resolve_user_coords
+from app.services.geo import RouteEstimate, city_centroid, normalize_city, resolve_user_coords
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +37,9 @@ _PHOTON_USER_AGENT = "TwiggyGenie/1.0 (+https://github.com/Garvity/Twiggy-Genie)
 _PHOTON_MIN_INTERVAL_SECONDS = 0.25
 # Road distances are cached per ~11 m grid cell pair so identical lookups collapse.
 _COORD_PRECISION = 4
+
+# Route lookups currently in flight, keyed by rounded coordinates.
+_routing_inflight: dict[str, asyncio.Task[RouteEstimate | None]] = {}
 
 
 @dataclass(frozen=True, slots=True)
@@ -358,95 +363,185 @@ async def reverse_geocode(lat: float, lng: float) -> PlaceResult | None:
     return place
 
 
-async def road_distance_km(
-    *,
-    from_lat: float,
-    from_lng: float,
-    to_lat: float,
-    to_lng: float,
-) -> float | None:
-    """Driving distance in km, or None when routing is unavailable/disabled."""
-    if not is_routing_configured():
-        return None
-
-    cache_key = _cache_key(
+def _routing_key(from_lat: float, from_lng: float, to_lat: float, to_lng: float) -> str:
+    return _cache_key(
         "route",
         _round_coord(from_lat),
         _round_coord(from_lng),
         _round_coord(to_lat),
         _round_coord(to_lng),
     )
-    cached = await cache_get_json(cache_key)
-    if isinstance(cached, dict) and isinstance(cached.get("distance_km"), (int, float)):
-        return float(cached["distance_km"])
 
-    features = await _fetch_features(
-        "/v1/routing",
-        {
-            "waypoints": f"{from_lat},{from_lng}|{to_lat},{to_lng}",
-            "mode": "drive",
-            "type": "short",
-        },
-        timeout=settings.routing_timeout_seconds,
-    )
-    for feature in features:
-        props = feature.get("properties")
-        if not isinstance(props, dict):
-            continue
-        metres = props.get("distance")
-        if isinstance(metres, (int, float)) and metres >= 0:
-            distance_km = round(float(metres) / 1000.0, 2)
+
+# --- free-tier guard: rolling 1s window + daily credit budget -----------------
+_routing_call_times: deque[float] = deque()
+_routing_day: date | None = None
+_routing_day_calls = 0
+
+
+def reset_routing_limits() -> None:
+    """Forget the in-process routing quota counters (used by unit tests)."""
+    global _routing_day, _routing_day_calls
+    _routing_call_times.clear()
+    _routing_day = None
+    _routing_day_calls = 0
+
+
+def routing_budget_available(*, now: float | None = None) -> bool:
+    """True when another routing call stays inside the rate limit and daily budget."""
+    global _routing_day, _routing_day_calls
+    current = time.monotonic() if now is None else now
+
+    per_second = max(1, settings.routing_max_requests_per_second)
+    cutoff = current - 1.0
+    while _routing_call_times and _routing_call_times[0] <= cutoff:
+        _routing_call_times.popleft()
+    if len(_routing_call_times) >= per_second:
+        return False
+
+    today = datetime.now(UTC).date()
+    if _routing_day != today:
+        _routing_day = today
+        _routing_day_calls = 0
+    return _routing_day_calls < max(0, settings.routing_daily_credit_budget)
+
+
+def _record_routing_call(*, now: float | None = None) -> None:
+    global _routing_day_calls
+    _routing_call_times.append(time.monotonic() if now is None else now)
+    _routing_day_calls += 1
+
+
+async def road_route(
+    *,
+    from_lat: float,
+    from_lng: float,
+    to_lat: float,
+    to_lng: float,
+) -> RouteEstimate | None:
+    """Routed driving distance and duration, or None when routing is unavailable.
+
+    Fail-open everywhere: no key, disabled, over the per-second limit or the daily
+    credit budget, a timeout, a 4xx/5xx or a malformed payload all yield ``None``
+    so the caller falls back to a distance-based estimate.
+    """
+    if not is_routing_configured():
+        return None
+
+    cache_key = _routing_key(from_lat, from_lng, to_lat, to_lng)
+    cached = await cache_get_json(cache_key)
+    if isinstance(cached, dict):
+        distance = cached.get("distance_km")
+        duration = cached.get("duration_minutes")
+        if isinstance(distance, (int, float)) and isinstance(duration, (int, float)):
+            return RouteEstimate(
+                distance_km=round(float(distance), 2),
+                duration_minutes=float(duration),
+            )
+
+    # Collapse concurrent identical lookups onto a single provider call.
+    inflight = _routing_inflight.get(cache_key)
+    if inflight is not None:
+        return await inflight
+
+    if not routing_budget_available():
+        logger.info("routing_skipped_budget cache_key=%s", cache_key)
+        return None
+
+    async def _fetch() -> RouteEstimate | None:
+        _record_routing_call()
+        features = await _fetch_features(
+            "/v1/routing",
+            {
+                "waypoints": f"{from_lat},{from_lng}|{to_lat},{to_lng}",
+                "mode": "drive",
+                "type": "short",
+            },
+            timeout=settings.routing_timeout_seconds,
+        )
+        for feature in features:
+            # `format=json` returns flat fields on each result; GeoJSON responses nest
+            # them under `properties`. Accept both shapes.
+            props = feature.get("properties")
+            source = props if isinstance(props, dict) else feature
+            metres = source.get("distance")
+            seconds = source.get("time")
+            if not isinstance(metres, (int, float)) or metres < 0:
+                continue
+            if not isinstance(seconds, (int, float)) or seconds < 0:
+                continue
+            estimate = RouteEstimate(
+                distance_km=round(float(metres) / 1000.0, 2),
+                duration_minutes=round(float(seconds) / 60.0, 2),
+            )
             await cache_set_json(
                 cache_key,
-                {"distance_km": distance_km},
+                {
+                    "distance_km": estimate.distance_km,
+                    "duration_minutes": estimate.duration_minutes,
+                },
                 ttl_seconds=settings.routing_cache_ttl_seconds,
             )
-            return distance_km
-    return None
+            return estimate
+        return None
+
+    task = asyncio.create_task(_fetch())
+    _routing_inflight[cache_key] = task
+    try:
+        return await task
+    finally:
+        _routing_inflight.pop(cache_key, None)
 
 
-async def road_distances_from(
+async def road_routes_from(
     *,
     user_lat: float | None,
     user_lng: float | None,
     targets: list[tuple[str, float, float]],
-) -> dict[str, float]:
-    """Road distance for several restaurants, bounded and fail-open.
+) -> dict[str, RouteEstimate]:
+    """Route to several restaurants, deduplicated and bounded by the provider budget.
 
-    Returns ``{restaurant_id: km}`` for the targets that resolved. Targets beyond
-    ``routing_max_restaurants_per_request`` are skipped so one page render cannot
-    burn the provider quota.
+    Returns ``{restaurant_id: RouteEstimate}`` for the targets that resolved. Targets
+    beyond ``routing_max_restaurants_per_request`` are skipped, repeated coordinates
+    are looked up once, and the loop stops as soon as the rate limit or daily credit
+    budget is exhausted so one page render cannot burn the free tier.
     """
     if user_lat is None or user_lng is None or not is_routing_configured():
         return {}
 
     budget = max(0, settings.routing_max_restaurants_per_request)
-    results: dict[str, float] = {}
+    results: dict[str, RouteEstimate] = {}
+    seen_coords: dict[tuple[float, float], RouteEstimate | None] = {}
     for restaurant_id, lat, lng in targets[:budget]:
-        distance = await road_distance_km(
-            from_lat=user_lat,
-            from_lng=user_lng,
-            to_lat=lat,
-            to_lng=lng,
-        )
-        if distance is not None:
-            results[restaurant_id] = distance
+        coords_key = (_round_coord(lat), _round_coord(lng))
+        if coords_key in seen_coords:
+            estimate = seen_coords[coords_key]
+        else:
+            estimate = await road_route(
+                from_lat=user_lat,
+                from_lng=user_lng,
+                to_lat=lat,
+                to_lng=lng,
+            )
+            seen_coords[coords_key] = estimate
+        if estimate is not None:
+            results[restaurant_id] = estimate
     return results
 
 
-async def road_distance_between_user_and(
+async def road_route_for_user(
     *,
     user_lat: float | None,
     user_lng: float | None,
     user_city: str | None,
     restaurant_lat: float,
     restaurant_lng: float,
-) -> float | None:
-    """Driving distance from the user's effective location to one restaurant."""
+) -> RouteEstimate | None:
+    """Routed trip from the user's effective location to one restaurant."""
     coords = resolve_user_coords(lat=user_lat, lng=user_lng, city=user_city)
     if coords is None:
         return None
-    return await road_distance_km(
+    return await road_route(
         from_lat=coords[0],
         from_lng=coords[1],
         to_lat=restaurant_lat,

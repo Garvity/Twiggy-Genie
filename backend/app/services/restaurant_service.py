@@ -31,8 +31,13 @@ from app.schemas.restaurant import (
     RestaurantSummary,
 )
 from app.services.facts import current_local_time, dish_to_facts, restaurant_to_facts, user_to_facts
-from app.services.geo import estimate_eta_minutes, normalize_city, resolve_user_coords
-from app.services.mapping_service import road_distances_from
+from app.services.geo import (
+    RouteEstimate,
+    estimate_eta_minutes,
+    normalize_city,
+    resolve_user_coords,
+)
+from app.services.mapping_service import road_routes_from
 from app.services.profile_service import require_complete_profile
 
 
@@ -41,7 +46,7 @@ def build_restaurant_summary(
     user: User,
     *,
     prep_minutes: int = 15,
-    road_distance_km: float | None = None,
+    route: RouteEstimate | None = None,
 ) -> RestaurantSummary:
     """Build a factual RestaurantSummary (never includes description fields)."""
     eta, dist = estimate_eta_minutes(
@@ -50,10 +55,10 @@ def build_restaurant_summary(
         restaurant_lng=restaurant.lng,
         user_lat=user.lat,
         user_lng=user.lng,
-        travel_base_min=settings.travel_base_min,
-        travel_min_per_km=settings.travel_min_per_km,
         fallback_city=user.city or restaurant.city,
-        road_distance_km=road_distance_km,
+        route=route,
+        handling_buffer_minutes=settings.eta_handling_buffer_minutes,
+        fallback_speed_kmh=settings.routing_fallback_speed_kmh,
     )
     return RestaurantSummary(
         id=restaurant.id,
@@ -67,7 +72,7 @@ def build_restaurant_summary(
         is_open=restaurant.is_open,
         price_band=restaurant.price_band,
         distance_km=dist,
-        road_distance_km=road_distance_km,
+        road_distance_km=route.distance_km if route else None,
         eta_minutes=eta,
         image_url=restaurant.image_url,
         image_credit=restaurant.image_credit,
@@ -95,7 +100,7 @@ def filter_and_rank_restaurants(
     limit: int = DEFAULT_SEARCH_LIMIT,
     offset: int = 0,
     max_dishes_per_restaurant: int = DEFAULT_MAX_DISHES_PER_RESTAURANT,
-    road_distances: dict[str, float] | None = None,
+    routes: dict[str, RouteEstimate] | None = None,
 ) -> RestaurantSearchResponse:
     """Pure filtering/ranking over loaded ORM rows (easy to unit test without a DB).
 
@@ -168,7 +173,7 @@ def filter_and_rank_restaurants(
         hidden_for_safety = 0
         matched_dishes: list[tuple[int, Dish]] = []
         min_safe_prep: int | None = None
-        road_km = (road_distances or {}).get(r.id)
+        route = (routes or {}).get(r.id)
 
         for dish in dishes_by_restaurant.get(r.id, []):
             if not dish.available:
@@ -204,10 +209,10 @@ def filter_and_rank_restaurants(
                 restaurant_lng=r.lng,
                 user_lat=user.lat,
                 user_lng=user.lng,
-                travel_base_min=settings.travel_base_min,
-                travel_min_per_km=settings.travel_min_per_km,
                 fallback_city=user.city or r.city,
-                road_distance_km=road_km,
+                route=route,
+                handling_buffer_minutes=settings.eta_handling_buffer_minutes,
+                fallback_speed_kmh=settings.routing_fallback_speed_kmh,
             )
             if max_eta_minutes is not None and dish_eta > max_eta_minutes:
                 continue
@@ -229,9 +234,7 @@ def filter_and_rank_restaurants(
             if matched_dishes
             else (min_safe_prep if min_safe_prep is not None else 15)
         )
-        summary = build_restaurant_summary(
-            r, user, prep_minutes=summary_prep, road_distance_km=road_km
-        )
+        summary = build_restaurant_summary(r, user, prep_minutes=summary_prep, route=route)
         summary.is_open = is_effectively_open
 
         results.append(
@@ -450,7 +453,7 @@ async def search_restaurants(
     coords = resolve_user_coords(lat=user.lat, lng=user.lng, city=user.city)
     if coords is None:
         return page
-    road = await road_distances_from(
+    routes = await road_routes_from(
         user_lat=coords[0],
         user_lng=coords[1],
         targets=[
@@ -458,13 +461,13 @@ async def search_restaurants(
             for item in page.results
         ],
     )
-    if not road:
+    if not routes:
         return page
     return filter_and_rank_restaurants(
         restaurants,
         dishes_by_restaurant,
         user,
-        road_distances=road,
+        routes=routes,
         **filters,
     )
 

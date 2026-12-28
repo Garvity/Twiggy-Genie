@@ -7,6 +7,7 @@ import uuid
 from collections import defaultdict
 
 from app.models import Dish, Restaurant, User
+from app.services.geo import RouteEstimate
 from app.services.menu_service import build_menu_out
 from app.services.restaurant_service import filter_and_rank_restaurants
 from scripts.seed import build_dish_rows, build_restaurant_rows
@@ -115,15 +116,13 @@ def test_menu_hides_unsafe_dishes_and_counts_them() -> None:
         assert "dairy" not in dish.allergens
 
 
-def test_routed_distance_replaces_travel_time_and_is_reported_separately() -> None:
-    """A routing distance changes ETA but distance_km stays straight-line."""
+def test_routed_trip_replaces_travel_time_and_is_reported_separately() -> None:
+    """A routed duration drives the ETA; distance_km stays straight-line."""
     restaurants, dishes_by_r = _load_catalog()
     user = _make_user(city="Bengaluru", diet="nonveg")
 
-    straight = filter_and_rank_restaurants(
-        restaurants, dishes_by_r, user, limit=3
-    )
-    target = straight.results[0]
+    baseline = filter_and_rank_restaurants(restaurants, dishes_by_r, user, limit=3)
+    target = baseline.results[0]
     assert target.restaurant.road_distance_km is None
 
     routed = filter_and_rank_restaurants(
@@ -131,7 +130,9 @@ def test_routed_distance_replaces_travel_time_and_is_reported_separately() -> No
         dishes_by_r,
         user,
         limit=3,
-        road_distances={target.restaurant.id: 9.0},
+        routes={
+            target.restaurant.id: RouteEstimate(distance_km=9.0, duration_minutes=27.0)
+        },
     )
     enriched = next(
         item for item in routed.results if item.restaurant.id == target.restaurant.id
@@ -143,14 +144,14 @@ def test_routed_distance_replaces_travel_time_and_is_reported_separately() -> No
     assert enriched.restaurant.eta_minutes >= target.restaurant.eta_minutes
 
 
-def test_missing_road_distance_keeps_the_straight_line_eta() -> None:
+def test_missing_route_keeps_the_fallback_eta() -> None:
     restaurants, dishes_by_r = _load_catalog()
     user = _make_user(city="Bengaluru", diet="nonveg")
 
     baseline = filter_and_rank_restaurants(restaurants, dishes_by_r, user, limit=3)
-    with_empty_routing = filter_and_rank_restaurants(
-        restaurants, dishes_by_r, user, limit=3, road_distances={}
+    with_empty_routes = filter_and_rank_restaurants(
+        restaurants, dishes_by_r, user, limit=3, routes={}
     )
     assert [i.restaurant.eta_minutes for i in baseline.results] == [
-        i.restaurant.eta_minutes for i in with_empty_routing.results
+        i.restaurant.eta_minutes for i in with_empty_routes.results
     ]
