@@ -208,7 +208,7 @@ def test_cached_router_is_reused_and_rebuilt_when_config_changes() -> None:
     # Provider cooldown state lives on the Router, so it survives across chat turns.
     first.cooldown_cache.add_deployment_to_cooldown(
         model_id="twiggy-gemini",
-        original_exception="429",
+        original_exception=Exception("429 Too Many Requests"),
         exception_status=429,
         cooldown_time=30,
     )

@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import json
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 
 from app.agent.context import (
     compact_messages,
@@ -13,7 +19,7 @@ from app.agent.context import (
 )
 
 
-def _tool_turn(call_id: str, payload: dict) -> list[object]:
+def _tool_turn(call_id: str, payload: dict) -> list[BaseMessage]:
     return [
         AIMessage(
             content="",
@@ -25,6 +31,12 @@ def _tool_turn(call_id: str, payload: dict) -> list[object]:
             name="search_restaurants",
         ),
     ]
+
+
+def _tool_content(message: ToolMessage) -> str:
+    """ToolMessage.content is str | list; tests always write a JSON string."""
+    content = message.content
+    return content if isinstance(content, str) else json.dumps(content)
 
 
 def _search_payload(count: int) -> dict:
@@ -64,17 +76,17 @@ def _search_payload(count: int) -> dict:
 
 
 def test_recent_messages_are_kept_verbatim() -> None:
-    messages = [HumanMessage(content="hi")]
+    messages: list[BaseMessage] = [HumanMessage(content="hi")]
     messages += _tool_turn("c1", _search_payload(12))
     messages.append(AIMessage(content="Here are 6 dishes."))
 
     bounded = compact_messages(messages, max_messages=24, recent_full=8)
     assert bounded == messages
-    assert tool_call_pairing_is_valid(bounded)  # type: ignore[arg-type]
+    assert tool_call_pairing_is_valid(bounded)
 
 
 def test_old_tool_results_are_compacted_but_keep_identifiers() -> None:
-    messages: list[object] = []
+    messages: list[BaseMessage] = []
     for idx in range(6):
         messages.append(HumanMessage(content=f"turn {idx}"))
         messages += _tool_turn(f"c{idx}", _search_payload(12))
@@ -86,8 +98,9 @@ def test_old_tool_results_are_compacted_but_keep_identifiers() -> None:
     assert compacted, "expected tool results to survive compaction"
 
     # Old payloads shrink dramatically but still carry usable ids and pagination.
-    old = json.loads(compacted[0].content)
-    assert len(compacted[0].content) < len(json.dumps(_search_payload(12)))
+    old_content = _tool_content(compacted[0])
+    old = json.loads(old_content)
+    assert len(old_content) < len(json.dumps(_search_payload(12)))
     assert old["has_more"] is True
     assert old["next_offset"] == 12
     first_result = old["results"][0]
@@ -96,7 +109,7 @@ def test_old_tool_results_are_compacted_but_keep_identifiers() -> None:
 
 
 def test_compaction_preserves_message_order_and_tool_call_pairing() -> None:
-    messages: list[object] = []
+    messages: list[BaseMessage] = []
     for idx in range(8):
         messages.append(HumanMessage(content=f"turn {idx}"))
         messages += _tool_turn(f"c{idx}", _search_payload(4))
@@ -104,7 +117,7 @@ def test_compaction_preserves_message_order_and_tool_call_pairing() -> None:
     bounded = compact_messages(messages, max_messages=10, recent_full=2)
 
     assert bounded[0].__class__ is HumanMessage
-    assert tool_call_pairing_is_valid(bounded)  # type: ignore[arg-type]
+    assert tool_call_pairing_is_valid(bounded)
     human_turns = [m.content for m in bounded if isinstance(m, HumanMessage)]
     assert human_turns == sorted(human_turns, key=lambda c: int(str(c).split()[-1]))
 
@@ -149,7 +162,10 @@ def test_compaction_keeps_confirmation_and_cart_fields() -> None:
 
 
 def test_system_messages_are_not_part_of_bounded_history() -> None:
-    messages = [SystemMessage(content="unused"), HumanMessage(content="hi")]
+    messages: list[BaseMessage] = [
+        SystemMessage(content="unused"),
+        HumanMessage(content="hi"),
+    ]
     bounded = compact_messages([messages[1]], max_messages=1)
     assert len(bounded) == 1
     assert bounded[0].content == "hi"
@@ -192,7 +208,7 @@ def _chilli_paneer_payload(restaurant_count: int) -> dict:
 
 def test_compacted_search_keeps_every_restaurant_that_offered_a_repeated_dish() -> None:
     """Ambiguous-dish disambiguation must survive compaction of older turns."""
-    messages: list[object] = [HumanMessage(content="show me chinese")]
+    messages: list[BaseMessage] = [HumanMessage(content="show me chinese")]
     messages += _tool_turn("c1", _chilli_paneer_payload(8))
     # Push the search far enough back that it is compacted, not sent verbatim.
     for idx in range(6):
@@ -204,7 +220,7 @@ def test_compacted_search_keeps_every_restaurant_that_offered_a_repeated_dish() 
     tool_messages = [m for m in bounded if isinstance(m, ToolMessage)]
     assert tool_messages, "expected the search result to survive compaction"
 
-    payload = json.loads(tool_messages[0].content)
+    payload = json.loads(_tool_content(tool_messages[0]))
     assert len(payload["results"]) == 8
     assert payload["total"] == 8
     names = {item["restaurant"]["name"] for item in payload["results"]}
@@ -214,7 +230,7 @@ def test_compacted_search_keeps_every_restaurant_that_offered_a_repeated_dish() 
         for item in payload["results"]
     )
     # Compacted content is never larger than the payload it replaces.
-    assert len(tool_messages[0].content) <= len(json.dumps(_chilli_paneer_payload(8)))
+    assert len(_tool_content(tool_messages[0])) <= len(json.dumps(_chilli_paneer_payload(8)))
 
 
 def test_compaction_still_caps_a_very_long_result_list() -> None:

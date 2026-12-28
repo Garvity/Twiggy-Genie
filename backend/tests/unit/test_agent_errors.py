@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any, cast
 
 import litellm
 
@@ -20,7 +21,8 @@ def test_rate_limit_error_is_classified_with_retry_hint() -> None:
         llm_provider="gemini",
         model="gemini-3.5-flash-lite",
     )
-    exc.response = SimpleNamespace(headers={"retry-after": "12"})  # type: ignore[attr-defined]
+    # The provider response is async-litellm's `Response`; a stub is enough here.
+    cast(Any, exc).response = SimpleNamespace(headers={"retry-after": "12"})
 
     info = classify_agent_error(exc)
     assert info.code == RATE_LIMITED
