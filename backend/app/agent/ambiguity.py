@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
 # Tool results that list dishes with their restaurant.
 DISH_TOOL_NAMES = ("search_restaurants", "get_menu")
@@ -36,6 +36,26 @@ _HIGHEST_PHRASES = (
 
 _WHITESPACE_RE = re.compile(r"\s+")
 _NON_WORD_RE = re.compile(r"[^a-z0-9\s]+")
+
+# Ordinal replies ("the first one", "option 2", "#1") resolve against the order the
+# user actually saw in Genie's previous message.
+_ORDINAL_WORDS = {
+    "first": 1,
+    "1st": 1,
+    "second": 2,
+    "2nd": 2,
+    "third": 3,
+    "3rd": 3,
+    "fourth": 4,
+    "4th": 4,
+    "fifth": 5,
+    "5th": 5,
+    "sixth": 6,
+    "6th": 6,
+}
+_ORDINAL_WORD_RE = re.compile(r"\b(" + "|".join(_ORDINAL_WORDS) + r")\b")
+_ORDINAL_LABELLED_RE = re.compile(r"(?:#|option\s+|number\s+|no\.?\s*)(\d{1,2})\b")
+_BARE_CHOICE_RE = re.compile(r"^(?:the\s+|option\s+|no\.?\s*|number\s*)?(\d{1,2})(?:\s+one)?$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -174,6 +194,62 @@ def _asked_for_highest(user_text: str) -> bool:
     return any(phrase in text for phrase in _HIGHEST_PHRASES)
 
 
+def _ordinal_choice(user_text: str) -> int | None:
+    """Return 1-based option index when the reply picks by position, else None."""
+    text = _normalize_text(user_text)
+    if not text:
+        return None
+    words = text.split()
+    # A long message is a new request, not a one-word pick.
+    if len(words) > 6:
+        return None
+    word_match = _ORDINAL_WORD_RE.search(text)
+    if word_match:
+        return _ORDINAL_WORDS[word_match.group(1)]
+    labelled = _ORDINAL_LABELLED_RE.search(text)
+    if labelled:
+        return int(labelled.group(1))
+    bare = _BARE_CHOICE_RE.match(text)
+    if bare:
+        return int(bare.group(1))
+    return None
+
+
+def _last_assistant_text(messages: Sequence[BaseMessage]) -> str:
+    """Text of the assistant reply that immediately precedes the latest user message."""
+    seen_user = False
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            seen_user = True
+            continue
+        if not seen_user:
+            continue
+        if isinstance(message, AIMessage):
+            content = message.content
+            if isinstance(content, str) and content.strip():
+                return content
+    return ""
+
+
+def _options_in_user_order(
+    options: Sequence[DishOption],
+    messages: Sequence[BaseMessage],
+) -> list[DishOption]:
+    """Order options the way the user saw them, falling back to the given order."""
+    text = _normalize_text(_last_assistant_text(messages))
+    if not text:
+        return list(options)
+    ranked: list[tuple[int, int, DishOption]] = []
+    for position, option in enumerate(options):
+        name = _normalize_text(option.restaurant_name)
+        found = text.find(name) if name else -1
+        # Restaurants not mentioned keep their relative rating order at the end.
+        ranked.append((found if found >= 0 else 10**6, position, option))
+    if any(found < 10**6 for found, _pos, _opt in ranked):
+        ranked.sort(key=lambda entry: (entry[0], entry[1]))
+    return [option for _found, _pos, option in ranked]
+
+
 def _unique_highest(options: Sequence[DishOption]) -> DishOption | None:
     rated = [option for option in options if option.restaurant_rating is not None]
     if len(rated) < 2:
@@ -228,6 +304,12 @@ def find_ambiguous_dish_add(
         highest_option = _unique_highest(options)
         if highest_option is not None and highest_option.dish_id == target.dish_id:
             return None
+    ordinal = _ordinal_choice(text)
+    if ordinal is not None:
+        seen_order = _options_in_user_order(options, messages)
+        if 1 <= ordinal <= len(seen_order):
+            if seen_order[ordinal - 1].dish_id == target.dish_id:
+                return None
 
     ordered = sorted(
         options,

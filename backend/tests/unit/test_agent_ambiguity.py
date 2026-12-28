@@ -240,3 +240,65 @@ async def test_graph_blocks_ambiguous_add_and_never_calls_the_tool() -> None:
     assert err["code"] == "AMBIGUOUS_DISH_RESTAURANT"
     assert len(err["details"]["options"]) == 2
     assert err["details"]["highest_rated_restaurant"] == "Dosa Junction"
+
+
+def _conversation_with_ask(rows, user_reply: str, ask_text: str) -> list:
+    """Search results, then Genie's disambiguation question, then the user's pick."""
+    return [
+        HumanMessage(content="show me south indian"),
+        AIMessage(content="", tool_calls=[{"id": "c1", "name": "search_restaurants", "args": {}}]),
+        _tool_message("c1", _search_payload(rows)),
+        AIMessage(content="Here are some dosas."),
+        HumanMessage(content="add mysore masala dosa"),
+        AIMessage(
+            content="",
+            tool_calls=[{"id": "c2", "name": "add_to_cart", "args": {"dish_id": "D0001"}}],
+        ),
+        ToolMessage(
+            content=json.dumps(
+                {"error": {"code": "AMBIGUOUS_DISH_RESTAURANT", "message": "Ask first."}}
+            ),
+            tool_call_id="c2",
+            name="add_to_cart",
+        ),
+        AIMessage(content=ask_text),
+        HumanMessage(content=user_reply),
+    ]
+
+
+ASK_TEXT = (
+    "Mysore Masala Dosa is available at Udupi Palace (4.2★) and Dosa Junction (4.6★). "
+    "Which one should I add? Dosa Junction is the highest rated."
+)
+
+
+def test_ordinal_reply_resolves_against_the_order_genie_listed() -> None:
+    # Genie listed Udupi Palace first, so "1" means Udupi (D0002), not the rating order.
+    messages = _conversation_with_ask(MULTI, "the first one", ASK_TEXT)
+    assert find_ambiguous_dish_add(messages, dish_id="D0002") is None
+    # Picking the other one is still ambiguous for this reply.
+    assert find_ambiguous_dish_add(messages, dish_id="D0001") is not None
+
+
+def test_labelled_and_bare_ordinals_both_resolve() -> None:
+    for reply in ("option 2", "#2", "no. 2", "2", "second", "the second one"):
+        messages = _conversation_with_ask(MULTI, reply, ASK_TEXT)
+        assert find_ambiguous_dish_add(messages, dish_id="D0001") is None, reply
+
+
+def test_quantity_style_messages_are_not_treated_as_ordinals() -> None:
+    # "2" here is a quantity, not a choice, so the add must still be blocked.
+    messages = _conversation_with_ask(MULTI, "add 2 plates of mysore masala dosa", ASK_TEXT)
+    assert find_ambiguous_dish_add(messages, dish_id="D0001") is not None
+
+
+def test_ordinal_falls_back_to_rating_order_without_a_prior_question() -> None:
+    messages = _conversation(MULTI, "1")
+    # Highest rated (D0001) is option 1 when Genie has not listed them yet.
+    assert find_ambiguous_dish_add(messages, dish_id="D0001") is None
+    assert find_ambiguous_dish_add(messages, dish_id="D0002") is not None
+
+
+def test_ordinal_beyond_the_option_count_is_still_blocked() -> None:
+    messages = _conversation_with_ask(MULTI, "option 7", ASK_TEXT)
+    assert find_ambiguous_dish_add(messages, dish_id="D0001") is not None
