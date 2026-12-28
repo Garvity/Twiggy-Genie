@@ -33,6 +33,7 @@
 - **Rate limits with real retry hints:** `POST /api/chat` and `POST /api/chat/suggestions` have independent per-account budgets (`CHAT_RATE_LIMIT`, `CHAT_SUGGESTIONS_RATE_LIMIT`), keyed by user id so a new thread never resets them. 429s return `Retry-After` + `X-RateLimit-*` (exposed via CORS) and MCP `RATE_LIMITED` errors carry `retry_after_seconds`, calculated from the actual Redis key TTL. Provider failures are classified as `RATE_LIMITED`, `LLM_QUOTA_EXHAUSTED`, `AGENT_ERROR` or `STREAM_ERROR` — raw provider text and keys are never sent to the client.
 - **Ambiguous dish disambiguation:** when the same dish name was shown from two or more restaurants (e.g. *Chilli Paneer* across several kitchens), `add_to_cart` is refused deterministically with `AMBIGUOUS_DISH_RESTAURANT` and the candidate restaurants + ratings, so Genie asks which one instead of guessing. It stays silent when all matches come from one restaurant, when the user named a restaurant, or when they asked for the highest rated one (ordinal replies like "the first one" or "option 2" also resolve).
 - **Agent efficiency & cost control:** one persistent LiteLLM `Router` per configuration so provider cooldown survives across turns, a compacted prompt context (old tool payloads shrink but keep dish/cart/confirmation ids), and an explicit `recursion_limit = 28`.
+- **Map-picked delivery location & routed ETA:** the address form has a Leaflet picker (search, click, draggable pin, optional device geolocation) plus editable latitude/longitude with validation, and the picked point drives the user's effective coordinates. `GET /api/maps/search` and `/api/maps/reverse` proxy the geocoder so the server key never reaches the browser. Delivery ETA is `dish prep + Geoapify's routed travel duration + ETA_HANDLING_BUFFER_MINUTES(5)`, cached in Redis, guarded by a 5 req/s window and 3,000 credits/day budget, and falling back to a straight-line estimate when routing is unavailable. Order ETA is snapshotted at placement and never recalculated.
 
 ## Tech Stack
 
@@ -43,7 +44,7 @@
 | MCP | Official `mcp` Python SDK (`MCPServer`, tested `2.4.0`, Streamable HTTP, stateless) |
 | Agent & LLM | LangGraph `1.3.6` (`AsyncPostgresSaver`), LiteLLM Router (`gemini -> openrouter -> groq`), Mem0 `2.2.1` + Jina AI (`jina-embeddings-v3`) |
 | Frontend | Next.js `16.5.3` (Turbopack), React `19.3.1`, Tailwind CSS `4.3.3`, TypeScript `5`, TanStack Query v5, Firebase `13.5.1` |
-| Infra & Services | Firebase Auth, Upstash Redis (caching), Cloudinary (images), WeatherAPI.com (weather context), Pydantic Logfire (metadata-only OTel) |
+| Infra & Services | Firebase Auth, Upstash Redis (caching), Cloudinary (images), WeatherAPI.com (weather context), Geoapify (map tiles, geocoding, routing) + Leaflet, Pydantic Logfire (metadata-only OTel) |
 
 For the full verified breakdown (direct vs transitive dependencies, dev vs prod, active vs optional/unimported packages, and removed technologies), see [docs/TECH_STACK.md](docs/TECH_STACK.md).
 
@@ -259,6 +260,7 @@ Templates live in [backend/.env.example](backend/.env.example) and [frontend/.en
 | **Caching (Upstash Redis)** | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `REDIS_CACHE_TTL_SECONDS` | Caches city catalogs, menus, dish metadata, weather snapshots, and cart-origin thread IDs. |
 | **Images (Cloudinary)** | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Hosts restaurant and dish imagery. |
 | **Weather Context** | `WEATHER_API_KEY`, `WEATHER_API_BASE_URL`, `WEATHER_CACHE_TTL_SECONDS` | Backend-only WeatherAPI.com key for live weather-aware suggestions (`GET /api/chat/context`). |
+| **Mapping & Routing** | `GEOAPIFY_API_KEY`, `GEOCODER_FALLBACK_ENABLED`, `GEOCODE_TIMEOUT_SECONDS`, `GEOCODE_CACHE_TTL_SECONDS`, `ROUTING_ENABLED`, `ROUTING_TIMEOUT_SECONDS`, `ROUTING_CACHE_TTL_SECONDS`, `ROUTING_MAX_RESTAURANTS_PER_REQUEST`, `ROUTING_MAX_REQUESTS_PER_SECOND`, `ROUTING_DAILY_CREDIT_BUDGET`, `ROUTING_FALLBACK_SPEED_KMH`, `ETA_HANDLING_BUFFER_MINUTES` | Server-only Geoapify key for address search, reverse geocoding and routed ETA. Without a key, search falls back to the key-free Photon geocoder and ETA uses a distance-based estimate. Free-tier guard defaults: 5 req/s, 3,000 credits/day. |
 | **Observability (Logfire)** | `LOGFIRE_ENABLED`, `LOGFIRE_SEND_TO_LOGFIRE`, `LOGFIRE_TOKEN`, `LOGFIRE_CAPTURE_CONTENT` | Metadata-only OpenTelemetry tracing (`LOGFIRE_CAPTURE_CONTENT=false` by default). |
 | **Ordering & Simulator** | `HIGH_VALUE_PAISE`, `MAX_QTY_PER_LINE`, `MAX_QTY_PER_CART`, `CONFIRM_TTL_SECONDS`, `CART_STALE_HOURS`, `SIM_SPEED`, `ETA_HANDLING_BUFFER_MINUTES`, `ROUTING_FALLBACK_SPEED_KMH`, `GROUP_ORDER_TTL_MINUTES` | Server-controlled limits and ETA-synced simulation tuning (all have safe defaults). |
 
@@ -333,9 +335,9 @@ Runner: [backend/evals/run_evals.py](backend/evals/run_evals.py) + [backend/eval
 
 ### Verification Suite Snapshot
 - **Backend lint (`ruff check app scripts evals tests`):** **0 errors / 0 warnings** *(latest run; `backend/app/core/cloudinary.py` `I001`/`UP045` resolved)*
-- **Backend unit tests (`pytest tests/unit -q`):** **`299 passed`** *(latest local run)*
+- **Backend unit tests (`pytest tests/unit -q`):** **`333 passed`** *(latest local run)*
 - **Backend full suite (unit + integration on throwaway `pgvector/pgvector:pg17`):** `245 passed` *(prior run)*
-- **Frontend tests, lint & types:** `node --test lib/*.test.mjs` (`47/47 passed`), `npm run lint` (`0` errors/warnings), `npx tsc --noEmit` (`0` errors)
+- **Frontend tests, lint & types:** `node --test lib/*.test.mjs` (`66/66 passed`), `npm run lint` (`0` errors/warnings), `npx tsc --noEmit` (`0` errors)
 - **Docker image build (`backend/Dockerfile`):** **PASSED** using `backend/uv.lock` (`uv sync --frozen --no-dev --no-install-project`)
 - **Frontend `npm run build`:** Failed in this environment (`connect EPERM` on Turbopack loopback)
 - **Adversarial `/mcp` suite:** `19/19 passed` (`evals.adversarial_test`, incl. `eval_token_contract`, `exact_9_tools`, `qty_limit_16_rejected`, `clear_cart_empties_cart`)
@@ -350,14 +352,14 @@ Runner: [backend/evals/run_evals.py](backend/evals/run_evals.py) + [backend/eval
 
 ## Security & Safety Limits
 
-- **No secrets in repo or frontend:** Logfire defaults to metadata-only (`LOGFIRE_CAPTURE_CONTENT=false`) with PII/token scrubbing; WeatherAPI key is backend-only.
+- **No secrets in repo or frontend:** Logfire defaults to metadata-only (`LOGFIRE_CAPTURE_CONTENT=false`) with PII/token scrubbing; the WeatherAPI and Geoapify server keys are backend-only (the browser only gets an origin-restricted `NEXT_PUBLIC_GEOAPIFY_API_KEY` for map tiles).
 - **Central limits (not user-editable):** `HIGH_VALUE_PAISE=200000` (strict `> ₹2,000`), `MAX_QTY_PER_LINE=15`, `MAX_QTY_PER_CART=50`, `CONFIRM_TTL_SECONDS=300`, `CART_STALE_HOURS=24`.
 - **Preferred budget** on `/profile` is a soft warning only and never bypasses high-value confirmation.
 - **Prompt injection defense:** Seed-time sanitizer flags all 8 injected restaurants (`R007, R023, R041, R058, R077, R096, R111, R118`); descriptions are omitted from all API and MCP responses.
 
 ## Repository Structure
 
-See [docs/PROJECT_TREE.md](docs/PROJECT_TREE.md) for the complete, auto-verified directory and file tree generated from the actual repository (493 files, respecting `.gitignore`).
+See [docs/PROJECT_TREE.md](docs/PROJECT_TREE.md) for the complete, auto-verified directory and file tree generated from the actual repository (505 files, respecting `.gitignore`).
 
 Top-level layout:
 

@@ -40,6 +40,7 @@ uv run pytest -v
 - **Retry & cooldown:** `LLM_TRANSIENT_RETRIES=1` (retries `429`/timeout/`5xx` once; never retries `400`/`401`/`404`/content-policy), `LLM_COOLDOWN_SECONDS=30`, cascading `Router` fallbacks bounded by `max_fallbacks`. The Router is cached per configuration, so cooldown state survives across turns.
 - **Retrieval bounds:** `limit` (max `120`, default `20`) and `offset` on `GET /api/restaurants` / `search_restaurants`; `max_dishes_per_restaurant` (default `5`, max `50`); optional `limit`/`offset` on the menu endpoint (omit `limit` for the full menu). Safety filtering always runs before pagination.
 - **Chat rate limits:** `CHAT_RATE_LIMIT` (`60/minute`) for `POST /api/chat` and `CHAT_SUGGESTIONS_RATE_LIMIT` (`120/minute`) for `/api/chat/suggestions`, both per account and independent; `MCP_RATE_LIMIT` (`120/minute`) per user. 429 responses carry `Retry-After` and `X-RateLimit-*`.
+- **Mapping, geocoding & routed ETA:** `GEOAPIFY_API_KEY` powers `GET /api/maps/search`, `/api/maps/reverse` and the delivery ETA (`dish prep + routed travel duration + ETA_HANDLING_BUFFER_MINUTES=5`). Without a key, address search falls back to the key-free Photon geocoder and ETA uses `ROUTING_FALLBACK_SPEED_KMH=20` over the straight-line distance. Routing is Redis-cached, deduplicated per request, and capped at `ROUTING_MAX_REQUESTS_PER_SECOND=5` / `ROUTING_DAILY_CREDIT_BUDGET=3000` (Geoapify free tier).
 - **Independent provider verification (from `backend/`):**
   `uv run pytest tests/unit/test_llm_failover.py tests/unit/test_agent_config.py -q`
 

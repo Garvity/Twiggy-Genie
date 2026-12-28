@@ -54,7 +54,7 @@ The rules live in `backend/app/agent/prompts.py` and are reinforced by determini
 
 ## 4. Demo Flow (5 Minutes)
 
-1. **Landing & Auth (`/` → `/auth`):** Sign in with Firebase Email/Password or Google. Complete `/onboarding` (name, city, delivery address, diet, allergens, soft preferred budget).
+1. **Landing & Auth (`/` → `/auth`):** Sign in with Firebase Email/Password or Google. Complete `/onboarding` (name, city, delivery address, diet, allergens, soft preferred budget). In the address form, pin your exact house on the map (search, click, drag the pin, or "Use my current location") or type the latitude/longitude — the pin must be confirmed and within the selected city before saving, and it becomes the coordinates used for delivery ETA.
 2. **Browse & Safety Filter (`/browse` → `/restaurants/R001`):** Browse across all 6 cities; unsafe dishes are filtered automatically and counted in `hidden_for_safety`. Notice restaurant descriptions are never shown (prompt-injection safety).
 3. **Genie Streaming Chat (`/genie`):**
    - Ask: *"order something spicy under ₹300 that arrives in 30 minutes, no peanuts, I'm vegetarian"* — watch live SSE tool calls (`search_restaurants`), safe dish cards, and live cart panel.
