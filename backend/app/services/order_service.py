@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -37,15 +37,57 @@ from app.services.confirmation_service import (
 from app.services.facts import current_local_time, dish_to_facts, restaurant_to_facts, user_to_facts
 from app.services.geo import estimate_eta_minutes
 from app.services.mapping_service import road_route_for_user
+from app.services.order_tracking import schedule_order_tracking
 from app.services.profile_service import (
     require_complete_profile,
     require_restaurant_in_user_city,
 )
-from app.services.simulator import advance_order_if_needed, advance_orders_batch, can_cancel
+from app.services.simulator import (
+    CANCELLABLE_STATUSES,
+    advance_order_if_needed,
+    advance_orders_batch,
+    can_cancel,
+)
 
 
 def _raise_code(code: ErrorCode, message: str, details: dict | None = None) -> None:
     raise AppError(code.value, message, status_code=status_for_code(code), details=details)
+
+
+def _not_cancellable_message(status: str) -> str:
+    """Human-readable reason for a rejected cancellation attempt."""
+    if status == OrderStatus.DELIVERED.value:
+        return "Order cannot be cancelled because it has already been delivered."
+    if status == OrderStatus.CANCELLED.value:
+        return "Order is already cancelled."
+    if status == OrderStatus.PREPARING.value:
+        return (
+            "Order cannot be cancelled because preparation has already started. "
+            "Cancellation is only possible while the order is PLACED or ACCEPTED."
+        )
+    return (
+        f"Order cannot be cancelled once it is {status}. "
+        "Cancellation is only possible while the order is PLACED or ACCEPTED."
+    )
+
+
+# Orders the user still has running (not delivered, not cancelled).
+ACTIVE_ORDER_STATUSES: tuple[str, ...] = (
+    OrderStatus.PLACED.value,
+    OrderStatus.ACCEPTED.value,
+    OrderStatus.PREPARING.value,
+    OrderStatus.OUT_FOR_DELIVERY.value,
+)
+
+
+async def count_active_orders(session: AsyncSession, user_id: uuid.UUID) -> int:
+    """Count the user's currently active orders."""
+    total = await session.scalar(
+        select(func.count())
+        .select_from(Order)
+        .where(Order.user_id == user_id, Order.status.in_(ACTIVE_ORDER_STATUSES))
+    )
+    return int(total or 0)
 
 
 def _to_order_out(order: Order, restaurant_name: str | None = None) -> OrderOut:
@@ -109,6 +151,23 @@ async def place_order(
         user_id=user.id,
         now=current_time,
     )
+
+    # Guardrail: a user may hold at most `max_active_orders` running orders at once.
+    active_orders = await count_active_orders(session, user.id)
+    if active_orders >= settings.max_active_orders:
+        await session.rollback()
+        _raise_code(
+            ErrorCode.ORDER_LIMIT_EXCEEDED,
+            (
+                f"You already have {active_orders} active orders. Only "
+                f"{settings.max_active_orders} active orders are allowed at once — "
+                "please track or cancel an existing order before placing a new one."
+            ),
+            details={
+                "active_orders": active_orders,
+                "max_active_orders": settings.max_active_orders,
+            },
+        )
 
     cart = (
         await session.scalars(
@@ -265,6 +324,9 @@ async def place_order(
     await session.commit()
     await session.refresh(order, attribute_names=["items", "events"])
 
+    # Best-effort proactive tracking via Celery (no-op when no broker is configured).
+    schedule_order_tracking(order.id)
+
     return _to_order_out(order, restaurant.name)
 
 
@@ -346,19 +408,50 @@ async def cancel_order(
     if not can_cancel(order.status):
         _raise_code(
             ErrorCode.ORDER_NOT_CANCELLABLE,
-            f"Order cannot be cancelled once it is {order.status}.",
+            _not_cancellable_message(order.status),
             details={"order_id": str(order.id), "status": order.status},
         )
 
-    order.status = OrderStatus.CANCELLED.value
-    order.cancelled_at = current_time
-    order.events.append(OrderEvent(status=OrderStatus.CANCELLED.value, at=current_time))
+    # Atomic, race-safe transition: only cancel while the row is still in a cancellable
+    # status. If the simulator (or another request) already moved it to PREPARING, this
+    # UPDATE matches 0 rows and the cancellation is refused.
+    result = await session.execute(
+        update(Order)
+        .where(
+            Order.id == order.id,
+            Order.user_id == user.id,
+            Order.status.in_([status.value for status in CANCELLABLE_STATUSES]),
+        )
+        .values(status=OrderStatus.CANCELLED.value, cancelled_at=current_time)
+        .returning(Order.id)
+        .execution_options(synchronize_session=False)
+    )
+    if result.first() is None:
+        await session.rollback()
+        fresh = (
+            await session.scalars(
+                select(Order).where(Order.id == order.id, Order.user_id == user.id)
+            )
+        ).first()
+        status_now = fresh.status if fresh is not None else order.status
+        _raise_code(
+            ErrorCode.ORDER_NOT_CANCELLABLE,
+            _not_cancellable_message(status_now),
+            details={"order_id": str(order.id), "status": status_now},
+        )
+
+    session.add(
+        OrderEvent(
+            order_id=order.id,
+            status=OrderStatus.CANCELLED.value,
+            at=current_time,
+        )
+    )
     await session.commit()
-    await session.refresh(order, attribute_names=["items", "events"])
 
     return CancelOrderOut(
         id=order.id,
-        status=order.status,
+        status=OrderStatus.CANCELLED.value,
         cancelled_at=current_time,
         message="Order cancelled successfully.",
     )

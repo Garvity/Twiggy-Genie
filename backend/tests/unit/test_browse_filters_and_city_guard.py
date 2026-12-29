@@ -147,6 +147,10 @@ async def test_cart_preview_and_place_order_reject_out_of_city_restaurant() -> N
 
             return _R()
 
+        async def scalar(self, _stmt: object) -> object:
+            # `count_active_orders` — no active orders in this fixture.
+            return 0
+
         async def scalars(self, _stmt: object) -> object:
             class _S:
                 def first(self) -> object:
