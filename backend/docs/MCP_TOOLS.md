@@ -103,7 +103,7 @@ All REST endpoints under `/api/*` (except `/api/health`, `/api/auth/firebase`, a
 | Orders | `POST /api/orders` | `user` JWT | Atomically consume `confirmation_id` and place order |
 | Orders | `GET /api/orders` | `user` JWT | List user's orders newest-first (simulator advances lazily) |
 | Orders | `GET /api/orders/{order_id}` | `user` JWT | Track single order (scoped to owner; `404` otherwise) |
-| Orders | `POST /api/orders/{order_id}/cancel` | `user` JWT | Cancel if `PLACED`, `ACCEPTED`, or `PREPARING` |
+| Orders | `POST /api/orders/{order_id}/cancel` | `user` JWT | Cancel if `PLACED` or `ACCEPTED` (closes once `PREPARING` begins); race-safe conditional update |
 | Orders | `GET /api/orders/{order_id}/events` | `user` JWT | SSE stream pushing simulated status transitions |
 | Chat / Genie | `POST /api/chat` | `user` JWT | Streaming LangGraph agent SSE (`text`, `tool_call`, `tool_result`, `preview`, `approval_required`, `done`, `error`); supports `request_id` idempotency. Per-account rate limit `CHAT_RATE_LIMIT` (default `60/minute`) |
 | Chat / Genie | `GET /api/chat/context` | `user` JWT | Local meal period + optional cached WeatherAPI summary |
@@ -142,6 +142,9 @@ None of the tools accept `user_id`. All execute strictly as the authenticated JW
 - **Single-Use Confirmation Ticket:** `preview_order` creates a DB row expiring in `CONFIRM_TTL_SECONDS=300` bound to a SHA-256 `cart_hash` of `(restaurant_id, sorted items, delivery address)`. `place_order` consumes it atomically (`UPDATE ... WHERE consumed_at IS NULL AND expires_at > now()`) and enforces DB `UNIQUE(confirmation_id)` on `orders`.
 - **Double-Call Safety:** Reusing `confirmation_id` returns `CONFIRMATION_USED`; passing a matching `idempotency_key` returns the existing order without creating a duplicate.
 - **Cross-User Isolation:** Wrong-user `confirmation_id` returns `CONFIRMATION_INVALID`; wrong-user `order_id` on `track_order` or `cancel_order` returns `NOT_FOUND` (no existence leak).
+- **Cancellation Window:** `cancel_order` succeeds only while the order is `PLACED` or `ACCEPTED`; once `PREPARING` begins (or for `OUT_FOR_DELIVERY`, `DELIVERED`, already `CANCELLED`) it returns `ORDER_NOT_CANCELLABLE`.
+- **Active-Order Cap:** `place_order` returns `ORDER_LIMIT_EXCEEDED` when the user already holds `MAX_ACTIVE_ORDERS=3` active orders.
+- **Guardrails on chat + tool data:** `check_chat_message` refuses prompt-injection/off-topic input, `sanitize_tool_payload` scrubs instruction-like strings from untrusted tool results, and `validate_assistant_output` checks order/allergen/availability claims against the turn's actual tool results. Denials emit structured guardrail events (`code`, `severity`, `layer`, `surface`, `latency_ms`).
 
 ---
 
@@ -162,7 +165,8 @@ None of the tools accept `user_id`. All execute strictly as the authenticated JW
 | `RESTAURANT_OUT_OF_CITY` | 409 | Restaurant outside user's saved delivery city |
 | `DISH_UNAVAILABLE` | 409 | Dish marked unavailable |
 | `CART_RESTAURANT_MISMATCH` | 409 | Active cart belongs to a different restaurant |
-| `ORDER_NOT_CANCELLABLE` | 409 | Status is `OUT_FOR_DELIVERY`, `DELIVERED`, or `CANCELLED` |
+| `ORDER_NOT_CANCELLABLE` | 409 | Status is `PREPARING`, `OUT_FOR_DELIVERY`, `DELIVERED`, or `CANCELLED` |
+| `ORDER_LIMIT_EXCEEDED` | 409 | User already has `MAX_ACTIVE_ORDERS=3` active orders |
 | `CART_EMPTY` | 400 | Cannot preview or place an empty cart |
 | `ALLERGEN_CONFLICT` | 422 | Dish contains blocked allergen (declared or name scan) |
 | `DIET_CONFLICT` | 422 | Dish conflicts with user's diet rule |
@@ -172,6 +176,11 @@ None of the tools accept `user_id`. All execute strictly as the authenticated JW
 | `LLM_QUOTA_EXHAUSTED` | — (SSE `error`) | The AI provider's quota is exhausted |
 | `AMBIGUOUS_DISH_RESTAURANT` | — (tool error) | Same dish name shown from 2+ restaurants; ask which one before adding |
 | `SEARCH_LIMIT_REACHED` | — (tool error) | `MAX_SEARCH_CALLS_PER_TURN=4` searches already used in this turn |
+| `PROMPT_INJECTION` | 422 | Chat input matched a prompt-injection / jailbreak pattern (refused before the model) |
+| `OFF_TOPIC_REQUEST` | 422 | Chat message is unrelated to Twiggy food ordering |
+| `APPROVAL_INVALID` | 409 | Approval resume missing `action` / `action_id`, or mismatched |
+| `INVALID_TOOL_ARGUMENTS` | 422 | Agent called a tool with arguments that failed schema validation |
+| `UNSUPPORTED_CLAIM` | — (output guard) | Assistant reply claimed an order/allergen/availability fact without tool evidence; replaced with a safe fallback |
 | `PARTIAL_EXECUTION` | — (SSE `error`) | A mutating tool succeeded before the turn failed; check cart/orders before retrying |
 
 ### Rate Limits, Headers & Retry Hints

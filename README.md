@@ -24,6 +24,11 @@
 ## Features & Highlights
 
 - **Deterministic safety in code (not only prompts):** Diet (`any`, `veg`, `jain`, `eggetarian`, `nonveg`), canonical + alias + name-keyword allergens, closed-restaurant blocking, city ordering restriction, per-item qty cap (`15`), strict `>` ₹2,000 high-value acknowledgement, and prompt-injection stripping on seed + omitted descriptions on read.
+- **Input + output guardrails on every chat turn:** `check_chat_message` sanitises control characters and rejects direct prompt injection / jailbreaks / off-topic requests; tool results are treated as untrusted data and instruction-like strings are redacted before the model sees them. A deterministic **output guard** checks assistant claims (order placed/cancelled, allergen safety, open/closed) against the turn's actual tool evidence, and unsupported claims are replaced with a safe fallback. A LangGraph `guard_input` / `guard_output` stage delegates to the same pure functions.
+- **Strict destructive-action approvals:** `place_order`, `clear_cart` and `cancel_order` pause on a LangGraph `interrupt()` gate that only resumes on an explicit `{approved: true, action: <tool>, action_id: <exact id>}` payload. Bare truthy strings (`"yes"`), missing or mismatched IDs are rejected and logged as guardrail events.
+- **Guardrail observability:** every denial emits a structured `record_guardrail_event` with `code`, `severity` (low/medium/high/critical), execution `layer` (input, approval, tool input/output, output, service), `surface` (rest/mcp/agent) and `latency_ms`, plus counters/histograms `twiggy.guardrail.events` and `twiggy.guardrail.duration_ms`.
+- **Cancellation window & active-order limit:** orders can only be cancelled while `PLACED` or `ACCEPTED` (cancellation closes once `PREPARING` begins; delivered/already-cancelled orders are rejected). Cancellation is race-safe via a conditional `UPDATE … WHERE status IN ('PLACED','ACCEPTED')`. A user may hold at most **3 active orders** (`MAX_ACTIVE_ORDERS`), enforced in `place_order`.
+- **Celery background order tracking (opt-in, off by default):** the worker task and beat sweep are in the codebase (`backend/app/worker/`) but disabled — Celery only activates when **`CELERY_ENABLED=true`** *and* a broker URL is configured. The **lazy simulator on read + SSE** is the active order-progression mechanism, so no tasks are enqueued and nothing accumulates in Redis until a worker is deployed.
 - **Two-step confirmation ticket:** `preview_order` creates a single-use, 5-minute `confirmation_id` bound to a SHA-256 `cart_hash`; `place_order` consumes it atomically with DB `UNIQUE(confirmation_id)`.
 - **Remote Streamable HTTP MCP (`/mcp`):** 9 typed tools (8 contract tools + `clear_cart`), per-user bearer JWT auth, tested with MCP protocol `2025-03-26`.
 - **Genie streaming chat:** LangGraph + `AsyncPostgresSaver`, visible SSE tool calls, `interrupt()` approval gates before `place_order` and `clear_cart`, retry idempotency (`chat_turn_requests`), English & Roman-script Hinglish.
@@ -44,6 +49,7 @@
 | MCP | Official `mcp` Python SDK (`MCPServer`, tested `2.4.0`, Streamable HTTP, stateless) |
 | Agent & LLM | LangGraph `1.3.6` (`AsyncPostgresSaver`), LiteLLM Router (`gemini -> openrouter -> groq`), Mem0 `2.2.1` + Jina AI (`jina-embeddings-v3`) |
 | Frontend | Next.js `16.5.3` (Turbopack), React `19.3.1`, Tailwind CSS `4.3.3`, TypeScript `5`, TanStack Query v5, Firebase `13.5.1` |
+| Background jobs | Celery + Redis-compatible broker (Upstash `rediss://` or Render Key Value); opt-in via `CELERY_ENABLED` (default `false`) — worker + beat sweep in `backend/app/worker/` |
 | Infra & Services | Firebase Auth, Upstash Redis (caching), Cloudinary (images), WeatherAPI.com (weather context), Geoapify (map tiles, geocoding, routing) + Leaflet, Pydantic Logfire (metadata-only OTel) |
 
 For the full verified breakdown (direct vs transitive dependencies, dev vs prod, active vs optional/unimported packages, and removed technologies), see [docs/TECH_STACK.md](docs/TECH_STACK.md).
@@ -84,10 +90,11 @@ Verified directly against [docs/PROBLEM_STATEMENT.md](docs/PROBLEM_STATEMENT.md)
 
 ## Component Summaries
 
-- **Backend (`backend/app/`):** FastAPI REST routes, HS256 JWT auth (`user` vs `mcp` token kinds), multi-address book, dish-aware search with Haversine ETA, lazy order simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`), SSE tracking (`GET /api/orders/{id}/events`), Redis catalog caching (never caches safety verdicts), Logfire observability.
-- **Guardrails (`backend/app/guardrails/`):** Pure stdlib modules enforcing diet, allergens, availability, quantity/budget/high-value limits, seed-time prompt-injection sanitization, off-topic detection, and Roman-script Hinglish detection.
-- **Agent (`backend/app/agent/`):** LangGraph graph with `AsyncPostgresSaver`, `interrupt()` gates on `place_order` and `clear_cart`, LiteLLM Router failover (`gemini/gemini-3.5-flash-lite` → `openrouter/google/gemini-3.5-flash-lite` → `groq/qwen/qwen3.8-27b`, bounded retries `1`, cooldown `30s`, no Cloudflare AI Gateway, one persistent Router per config), Mem0 long-term memory with Postgres history (no SQLite), bounded/compacted prompt context, `recursion_limit = 28`, and the deterministic ambiguous-dish gate (`ambiguity.py`).
-- **Frontend (`frontend/`):** Routes for `/`, `/auth`, `/onboarding`, `/browse`, `/restaurants/[id]`, `/genie`, `/cart`, `/group/[token]`, `/orders`, `/orders/[id]`, `/profile`, and `/connect`. Adds `X-Request-Id` / `traceparent` headers in `lib/api.ts` and `lib/sse.ts`. Paginated browse and menu grids, locally-expandable Genie dish cards, and retry-aware error cards with a live countdown when the backend supplies a retry duration.
+- **Backend (`backend/app/`):** FastAPI REST routes, HS256 JWT auth (`user` vs `mcp` token kinds), multi-address book, dish-aware search with Haversine ETA, lazy order simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`), SSE tracking (`GET /api/orders/{id}/events`), Redis catalog caching (never caches safety verdicts), Logfire observability. Order cancellation is race-safe (conditional UPDATE on `{"PLACED","ACCEPTED"}`) and `place_order` enforces `MAX_ACTIVE_ORDERS=3`. `services/order_context.py` gives the agent a server-authoritative list of active orders for tracking.
+- **Guardrails (`backend/app/guardrails/`):** Pure stdlib modules enforcing diet, allergens, availability, quantity/budget/high-value limits, seed-time prompt-injection sanitization, off-topic detection, and Roman-script Hinglish detection. New: `input.py` (`check_chat_message`, `sanitize_tool_payload`), `output.py` (`validate_assistant_output`, `evidence_from_tool_results`), `codes.py` severity/guardrail-code maps. All violations emit structured events through `core/guardrail_events.py`.
+- **Agent (`backend/app/agent/`):** LangGraph graph with `AsyncPostgresSaver`, `guard_input` → `agent` → (`tools` ⇄ `agent` | `guard_output`) stages, `interrupt()` gates on `place_order`, `clear_cart` and `cancel_order` (all validated by the same strict `_validate_approval`), LiteLLM Router failover (`gemini/gemini-3.5-flash-lite` → `openrouter/google/gemini-3.5-flash-lite` → `groq/qwen/qwen3.8-27b`, bounded retries `1`, cooldown `30s`, one persistent Router per config), Mem0 long-term memory with Postgres history, bounded/compacted prompt context, `recursion_limit = 28`, and the deterministic ambiguous-dish gate (`ambiguity.py`).
+- **Worker (`backend/app/worker/`):** Celery app + `track_order_task` (advance one order, reschedule only while active) and `sweep_active_orders` beat job (every `ORDER_TRACKING_INTERVAL_SECONDS`, default 15s). Idempotent, terminal-safe, best-effort enqueue from `place_order`. **Disabled by default** — enabled only with `CELERY_ENABLED=true` + a broker URL; the lazy simulator stays authoritative otherwise.
+- **Frontend (`frontend/`):** Routes for `/`, `/auth`, `/onboarding`, `/browse`, `/restaurants/[id]`, `/genie`, `/cart`, `/group/[token]`, `/orders`, `/orders/[id]`, `/profile`, and `/connect`. Adds `X-Request-Id` / `traceparent` headers in `lib/api.ts` and `lib/sse.ts`. Paginated browse and menu grids, locally-expandable Genie dish cards, retry-aware error cards, **Cancel order** button with a confirmation modal (`cancel-order-modal.tsx`) on `/orders` and `/orders/[id]` with instant status update and explicit “why cancellation is unavailable” copy.
 
 ## MCP Tools & Test Token
 
@@ -227,6 +234,21 @@ uv run python -m scripts.setup_agent_db
 uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
+Optional background order tracking (off by default — set `CELERY_ENABLED=true` and a broker URL to activate):
+
+```bash
+uv run celery -A app.worker.celery_app worker --beat --loglevel=info --concurrency=2
+```
+
+Without a broker the app still tracks orders (lazy simulation on read + SSE).
+
+Optional maintenance: purge expired confirmation tickets that were never consumed:
+
+```bash
+uv run python -m scripts.cleanup_confirmations            # dry run
+uv run python -m scripts.cleanup_confirmations --apply    # delete
+```
+
 Health checks: `GET /healthz` (liveness), `GET /api/health` (DB + Redis readiness), `POST /mcp` (Streamable HTTP).
 
 ### Frontend (`http://localhost:3000`)
@@ -258,11 +280,12 @@ Templates live in [backend/.env.example](backend/.env.example) and [frontend/.en
 | **Memory (Mem0 + pgvector)** | `JINA_EMBEDDINGS_API_KEY`, `JINA_EMBED_MODEL`, `MEM0_COLLECTION_NAME`, `MEM0_EMBEDDING_DIMS` | Jina AI embeddings (`jina-embeddings-v3`, `1024` dims) for long-term Mem0 preference memory. |
 | **Voice STT/TTS** | `VOICE_STT_PROVIDER_ORDER`, `VOICE_STT_GROQ_MODEL`, `VOICE_TTS_PROVIDER` | Reuses `GROQ_API_KEY` / `GEMINI_API_KEY` (`whisper-large-v3-turbo`, browser TTS default; zero audio storage). |
 | **Caching (Upstash Redis)** | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `REDIS_CACHE_TTL_SECONDS` | Caches city catalogs, menus, dish metadata, weather snapshots, and cart-origin thread IDs. |
+| **Background tracking (Celery)** | `CELERY_ENABLED`, `CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`, `ORDER_TRACKING_INTERVAL_SECONDS` | **Opt-in switch `CELERY_ENABLED` (default `false`).** A broker URL alone never enqueues — nothing accumulates in Redis while the flag is off. Set `CELERY_ENABLED=true` + a broker (`rediss://…` auto-gets `ssl_cert_reqs=CERT_REQUIRED`) and run `celery -A app.worker.celery_app worker --beat --loglevel=info --concurrency=2` to activate. |
 | **Images (Cloudinary)** | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Hosts restaurant and dish imagery. |
 | **Weather Context** | `WEATHER_API_KEY`, `WEATHER_API_BASE_URL`, `WEATHER_CACHE_TTL_SECONDS` | Backend-only WeatherAPI.com key for live weather-aware suggestions (`GET /api/chat/context`). |
 | **Mapping & Routing** | `GEOAPIFY_API_KEY`, `GEOAPIFY_BASE_URL`, `GEOCODER_FALLBACK_ENABLED`, `GEOCODE_TIMEOUT_SECONDS`, `GEOCODE_CACHE_TTL_SECONDS`, `ROUTING_ENABLED`, `ROUTING_TIMEOUT_SECONDS`, `ROUTING_CACHE_TTL_SECONDS`, `ROUTING_MAX_RESTAURANTS_PER_REQUEST`, `ROUTING_MAX_REQUESTS_PER_SECOND`, `ROUTING_DAILY_CREDIT_BUDGET`, `ROUTING_FALLBACK_SPEED_KMH`, `ETA_HANDLING_BUFFER_MINUTES` | Server-only Geoapify key for address search, reverse geocoding and routed ETA. Without a key, search falls back to the key-free Photon geocoder and ETA uses a distance-based estimate. Free-tier guard defaults: 5 req/s, 3,000 credits/day. |
 | **Observability (Logfire)** | `LOGFIRE_ENABLED`, `LOGFIRE_SEND_TO_LOGFIRE`, `LOGFIRE_TOKEN`, `LOGFIRE_CAPTURE_CONTENT` | Metadata-only OpenTelemetry tracing (`LOGFIRE_CAPTURE_CONTENT=false` by default). |
-| **Ordering & Simulator** | `HIGH_VALUE_PAISE`, `MAX_QTY_PER_LINE`, `MAX_QTY_PER_CART`, `CONFIRM_TTL_SECONDS`, `CART_STALE_HOURS`, `SIM_SPEED`, `ENFORCE_OPEN_HOURS`, `GROUP_ORDER_TTL_MINUTES` | Server-controlled limits and ETA-synced simulation tuning (all have safe defaults). ETA settings live in the Mapping & Routing row. |
+| **Ordering & Simulator** | `HIGH_VALUE_PAISE`, `MAX_QTY_PER_LINE`, `MAX_QTY_PER_CART`, `MAX_ACTIVE_ORDERS`, `CONFIRM_TTL_SECONDS`, `CART_STALE_HOURS`, `SIM_SPEED`, `ENFORCE_OPEN_HOURS`, `GROUP_ORDER_TTL_MINUTES` | Server-controlled limits and ETA-synced simulation tuning (all have safe defaults). `MAX_ACTIVE_ORDERS` (default `3`) caps concurrent active orders. ETA settings live in the Mapping & Routing row. |
 
 #### Frontend (`frontend/.env`)
 
@@ -336,7 +359,7 @@ Runner: [backend/evals/run_evals.py](backend/evals/run_evals.py) + [backend/eval
 
 ### Verification Suite Snapshot
 - **Backend lint (`ruff check app scripts evals tests`):** **0 errors / 0 warnings** *(latest run; `backend/app/core/cloudinary.py` `I001`/`UP045` resolved)*
-- **Backend unit tests (`pytest tests/unit -q`):** **`333 passed`** *(latest local run)*
+- **Backend unit tests (`pytest tests/unit -q`):** **`409 passed`** *(latest local run; includes new guardrail-hardening, guardrail-event, cancellation-window and Celery tracking tests)*
 - **Backend full suite (unit + integration on throwaway `pgvector/pgvector:pg17`):** `245 passed` *(prior run)*
 - **Frontend tests, lint & types:** `node --test lib/*.test.mjs` (`66/66 passed`), `npm run lint` (`0` errors/warnings), `npx tsc --noEmit` (`0` errors)
 - **Docker image build (`backend/Dockerfile`):** **PASSED** using `backend/uv.lock` (`uv sync --frozen --no-dev --no-install-project`)
@@ -350,17 +373,19 @@ Runner: [backend/evals/run_evals.py](backend/evals/run_evals.py) + [backend/eval
 - **Keep-alive cron job:** A cron job configured via `cron-job.org` pings the backend `/healthz` endpoint every 5 minutes to keep the service active.
 - **CI:** [.github/workflows/ci.yml](.github/workflows/ci.yml) runs lint, types, dataset audit, migrations, double-seed idempotency, `setup_agent_db`, pytest, and live `evals.adversarial_test`.
 - **Frontend:** Next.js 16 deployed separately with `NEXT_PUBLIC_BACKEND_URL` and `NEXT_PUBLIC_FIREBASE_*` only (no backend secrets).
+- **Order-tracking worker (present but disabled in production):** `twiggy-genie-worker` in `render.yaml` (same Docker image, `celery -A app.worker.celery_app worker --beat --loglevel=info --concurrency=2`). `CELERY_ENABLED=false` for the current deployment; flip it to `true` (with `CELERY_BROKER_URL` on both services) when the worker is deployed. Until then the API uses the lazy simulator + SSE.
 
 ## Security & Safety Limits
 
 - **No secrets in repo or frontend:** Logfire defaults to metadata-only (`LOGFIRE_CAPTURE_CONTENT=false`) with PII/token scrubbing; the WeatherAPI and Geoapify server keys are backend-only (the browser only gets an origin-restricted `NEXT_PUBLIC_GEOAPIFY_API_KEY` for map tiles).
-- **Central limits (not user-editable):** `HIGH_VALUE_PAISE=200000` (strict `> ₹2,000`), `MAX_QTY_PER_LINE=15`, `MAX_QTY_PER_CART=50`, `CONFIRM_TTL_SECONDS=300`, `CART_STALE_HOURS=24`.
+- **Central limits (not user-editable):** `HIGH_VALUE_PAISE=200000` (strict `> ₹2,000`), `MAX_QTY_PER_LINE=15`, `MAX_QTY_PER_CART=50`, `MAX_ACTIVE_ORDERS=3`, `CONFIRM_TTL_SECONDS=300`, `CART_STALE_HOURS=24`. Cancellation is allowed only while `PLACED` or `ACCEPTED`; once `PREPARING` begins it is refused, as are `DELIVERED` and already `CANCELLED` orders.
+- **Strict approval contract:** every `place_order` / `clear_cart` / `cancel_order` resume requires `{approved: true, action: <tool>, action_id: <exact id>}` — missing/incorrect IDs and bare `"yes"` are rejected; the DB-level `UNIQUE(confirmation_id)` remains the final invariant.
 - **Preferred budget** on `/profile` is a soft warning only and never bypasses high-value confirmation.
 - **Prompt injection defense:** Seed-time sanitizer flags all 8 injected restaurants (`R007, R023, R041, R058, R077, R096, R111, R118`); descriptions are omitted from all API and MCP responses.
 
 ## Repository Structure
 
-See [docs/PROJECT_TREE.md](docs/PROJECT_TREE.md) for the complete, auto-verified directory and file tree generated from the actual repository (505 files, respecting `.gitignore`).
+See [docs/PROJECT_TREE.md](docs/PROJECT_TREE.md) for the complete, auto-verified directory and file tree generated from the actual repository (513 files, respecting `.gitignore`).
 
 Top-level layout:
 
