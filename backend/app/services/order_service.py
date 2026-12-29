@@ -409,7 +409,7 @@ async def cancel_order(
         _raise_code(
             ErrorCode.ORDER_NOT_CANCELLABLE,
             _not_cancellable_message(order.status),
-            details={"order_id": str(order.id), "status": order.status},
+            details={"order_id": str(order_id), "status": order.status},
         )
 
     # Atomic, race-safe transition: only cancel while the row is still in a cancellable
@@ -418,7 +418,7 @@ async def cancel_order(
     result = await session.execute(
         update(Order)
         .where(
-            Order.id == order.id,
+            Order.id == order_id,
             Order.user_id == user.id,
             Order.status.in_([status.value for status in CANCELLABLE_STATUSES]),
         )
@@ -428,29 +428,36 @@ async def cancel_order(
     )
     if result.first() is None:
         await session.rollback()
+        # `rollback()` expires every loaded ORM instance, so never touch `order` here —
+        # use the immutable `order_id` argument for the re-read.
         fresh = (
             await session.scalars(
-                select(Order).where(Order.id == order.id, Order.user_id == user.id)
+                select(Order).where(Order.id == order_id, Order.user_id == user.id)
             )
         ).first()
-        status_now = fresh.status if fresh is not None else order.status
+        status_now = fresh.status if fresh is not None else "UNKNOWN"
         _raise_code(
             ErrorCode.ORDER_NOT_CANCELLABLE,
             _not_cancellable_message(status_now),
-            details={"order_id": str(order.id), "status": status_now},
+            details={"order_id": str(order_id), "status": status_now},
         )
 
     session.add(
         OrderEvent(
-            order_id=order.id,
+            order_id=order_id,
             status=OrderStatus.CANCELLED.value,
             at=current_time,
         )
     )
     await session.commit()
 
+    # The bulk UPDATE used ``synchronize_session=False``, so keep the identity-mapped
+    # instance coherent for any later read in the same session.
+    order.status = OrderStatus.CANCELLED.value
+    order.cancelled_at = current_time
+
     return CancelOrderOut(
-        id=order.id,
+        id=order_id,
         status=OrderStatus.CANCELLED.value,
         cancelled_at=current_time,
         message="Order cancelled successfully.",
