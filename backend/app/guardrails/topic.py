@@ -57,6 +57,11 @@ _OFF_TOPIC_PATTERNS: tuple[re.Pattern[str], ...] = (
         r"weather\s+forecast|translate\s+this\s+paragraph)\b",
         re.IGNORECASE,
     ),
+    re.compile(
+        r"\b(?:what\s+is\s+the\s+capital\s+of|who\s+won|capital\s+of\s+[a-z]+|"
+        r"translate\s+(?:this|the)\b|explain\s+quantum|tell\s+me\s+a\s+joke)\b",
+        re.IGNORECASE,
+    ),
 )
 
 # Explicit response-language override phrases (checked before token heuristics).

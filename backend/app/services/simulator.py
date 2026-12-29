@@ -24,8 +24,10 @@ STAGE_PROGRESS_FRACTIONS: tuple[tuple[OrderStatus, float], ...] = (
     (OrderStatus.DELIVERED, 1.0),
 )
 
+# Cancellation is allowed only before preparation starts. Once PREPARING begins the
+# order can no longer be cancelled.
 CANCELLABLE_STATUSES: frozenset[OrderStatus] = frozenset(
-    {OrderStatus.PLACED, OrderStatus.ACCEPTED, OrderStatus.PREPARING}
+    {OrderStatus.PLACED, OrderStatus.ACCEPTED}
 )
 
 TERMINAL_STATUSES: frozenset[str] = frozenset(
@@ -93,7 +95,7 @@ def expected_status(
 
 
 def can_cancel(status: str | OrderStatus) -> bool:
-    """Allow cancellation only before OUT_FOR_DELIVERY."""
+    """Allow cancellation only while the order is PLACED or ACCEPTED (before PREPARING)."""
     try:
         parsed = status if isinstance(status, OrderStatus) else OrderStatus(status)
     except ValueError:

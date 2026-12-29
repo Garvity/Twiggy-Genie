@@ -130,7 +130,8 @@ def test_different_orders_follow_independent_etas() -> None:
 def test_can_cancel_rules() -> None:
     assert can_cancel(OrderStatus.PLACED) is True
     assert can_cancel(OrderStatus.ACCEPTED) is True
-    assert can_cancel(OrderStatus.PREPARING) is True
+    # Cancellation closes once preparation starts.
+    assert can_cancel(OrderStatus.PREPARING) is False
     assert can_cancel(OrderStatus.OUT_FOR_DELIVERY) is False
     assert can_cancel(OrderStatus.DELIVERED) is False
     assert can_cancel(OrderStatus.CANCELLED) is False

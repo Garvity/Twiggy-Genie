@@ -471,7 +471,7 @@ export interface ChatRequest {
   request_id?: string;
   approve?: boolean;
   ack_high_value?: boolean;
-  pending_action?: "place_order" | "clear_cart";
+  pending_action?: "place_order" | "clear_cart" | "cancel_order";
   action_id?: string;
 }
 

@@ -12,7 +12,7 @@ Each phase ends with concrete verification criteria. Do **not** move to the next
 2. **Deterministic safety in code.** Allergen, diet, city, closed-restaurant, availability, quantity-cap, confirmation-ticket, and high-value checks live in pure stdlib guardrails (`backend/app/guardrails/`) and service transactions — never only in prompts.
 3. **Money in integer paise internally.** PostgreSQL and REST APIs use integer paise (`*_paise`). The MCP boundary converts to/from rupees (`*_inr`). `₹` formatting belongs strictly in the UI.
 4. **Strict token separation.** Firebase Auth exchanges for backend HS256 JWTs (`kind="user"`). MCP clients and automated tests use `kind="mcp"` JWTs accepted only on `/mcp` and rejected (`401`) on REST routes.
-5. **Lazy order lifecycle.** Order statuses advance deterministically on read (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) via bulk `INSERT ... ON CONFLICT DO NOTHING` — zero background worker processes required.
+5. **Lazy order lifecycle.** Order statuses advance deterministically on read (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) via bulk `INSERT ... ON CONFLICT DO NOTHING` — no background worker required. An **optional** Celery worker + beat sweep (`app/worker/`) can advance active orders proactively using the same idempotent transition function; without a broker the lazy path is authoritative.
 6. **Agent calls the live `/mcp` server.** Genie invokes the exact same Streamable HTTP tools as external MCP clients using the caller's bearer token.
 7. **Graceful optional integrations.** Upstash Redis, WeatherAPI.com, Mem0/Jina embeddings, server-side voice STT/TTS, and Logfire degrade cleanly when credentials are absent.
 
@@ -350,7 +350,7 @@ Phase 0: Contracts, Limits & Dataset Audit Rules
   - `/` (landing), `/auth` (Firebase Email/Password + Google, live password checklist on sign-up/reset, unrestricted login for existing users), `/onboarding` (required profile setup).
   - `/browse` (all 6 cities + browse-only filters), `/restaurants/[id]` (safety-filtered menu with `hidden_for_safety` count).
   - `/genie` (streaming chat, visible tool trace, live cart panel, approval modal, live in-chat tracking).
-  - `/cart` (cart editor + confirmation modal), `/orders` (history), `/orders/[id]` (live SSE tracker + cancel).
+  - `/cart` (cart editor + confirmation modal), `/orders` (history + cancel button with confirmation modal), `/orders/[id]` (live SSE tracker + cancel with confirmation modal).
   - `/profile` (diet, allergens, budget, saved addresses), `/connect` (user-linked MCP token generation + linked account summary showing `DIET`, `CITY`, `BUDGET`, `ADDRESS`, `BLOCKED ALLERGENS` + client setup snippets).
 
 **Implementation order:**

@@ -111,7 +111,7 @@ type ChatEntry =
       threadId: string;
       message: string;
       args: Record<string, unknown>;
-      actionType?: "place_order" | "clear_cart";
+      actionType?: "place_order" | "clear_cart" | "cancel_order";
       actionId?: string;
       requiresHighValueAck: boolean;
       totalInr?: number;
@@ -149,6 +149,29 @@ function storageKeyForUser(userId: string) {
 
 function cartOriginKeyForUser(userId: string) {
   return `twiggy_cart_origin_${userId}`;
+}
+
+/**
+ * Guarantee every entry in a thread has a unique id.
+ *
+ * Provider tool-call ids are not unique (e.g. Gemini `__thought__` signatures can repeat
+ * across turns), and threads persisted to localStorage before ids were made unique can
+ * still carry duplicates. Re-keying on load/append keeps React keys stable and unique.
+ */
+function ensureUniqueEntryIds(entries: ChatEntry[]): ChatEntry[] {
+  if (entries.length < 2) return entries;
+  const seen = new Set<string>();
+  let changed = false;
+  const out = entries.map((entry, index) => {
+    let id = entry.id;
+    if (seen.has(id)) {
+      id = `${entry.id}--${index}`;
+      changed = true;
+    }
+    seen.add(id);
+    return id === entry.id ? entry : { ...entry, id };
+  });
+  return changed ? out : entries;
 }
 
 function makeThreadId(userId: string) {
@@ -377,8 +400,12 @@ function GenieContent() {
       if (raw) {
         const parsed = JSON.parse(raw) as SavedThread[];
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setThreads(parsed);
-          setActiveThreadId(parsed[0].id);
+          const repaired = parsed.map((thread) => ({
+            ...thread,
+            entries: ensureUniqueEntryIds(thread.entries ?? []),
+          }));
+          setThreads(repaired);
+          setActiveThreadId(repaired[0].id);
           return;
         }
       }
@@ -491,7 +518,7 @@ function GenieContent() {
               id: threadId,
               title: titleHint?.slice(0, 46) || "New craving",
               updatedAt: now,
-              entries: updater([]),
+              entries: ensureUniqueEntryIds(updater([])),
             },
             ...prev,
           ];
@@ -503,7 +530,7 @@ function GenieContent() {
               prev[idx].title === "New craving" && titleHint
                 ? titleHint.slice(0, 46)
                 : prev[idx].title,
-            entries: updater(prev[idx].entries),
+            entries: ensureUniqueEntryIds(updater(prev[idx].entries)),
           };
           next = [updated, ...prev.filter((t) => t.id !== threadId)];
         }
@@ -523,7 +550,7 @@ function GenieContent() {
       userEntryId?: string;
       approve?: boolean;
       ack_high_value?: boolean;
-      pendingAction?: "place_order" | "clear_cart";
+      pendingAction?: "place_order" | "clear_cart" | "cancel_order";
       actionId?: string;
       approvalEntryId?: string;
     }) => {
@@ -585,7 +612,9 @@ function GenieContent() {
           updateThreadEntries(displayThreadId, (entries) => [
             ...entries,
             {
-              id: `tool-${callId}`,
+              // Provider call ids (e.g. Gemini `__thought__` signatures) are not guaranteed
+              // unique across turns; keep a stable per-entry React key.
+              id: `tool-${callId}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
               kind: "tool",
               callId,
               name,
@@ -704,10 +733,12 @@ function GenieContent() {
           const data = parsed as unknown as ChatPreviewEventData;
           if (data.approval_required) {
             const rawType = data.payload?.type;
-            const actionType: "place_order" | "clear_cart" =
+            const actionType: "place_order" | "clear_cart" | "cancel_order" =
               rawType === "clear_cart_approval" || data.payload?.tool === "clear_cart"
                 ? "clear_cart"
-                : "place_order";
+                : rawType === "cancel_order_approval" || data.payload?.tool === "cancel_order"
+                  ? "cancel_order"
+                  : "place_order";
             const actionId =
               typeof data.payload?.action_id === "string" ? data.payload.action_id : undefined;
             updateThreadEntries(displayThreadId, (entries) => {
@@ -737,7 +768,9 @@ function GenieContent() {
                     data.payload?.message ||
                     (actionType === "clear_cart"
                       ? "Clear all items from your cart?"
-                      : "Confirm placing this order?"),
+                      : actionType === "cancel_order"
+                        ? "Cancel this order?"
+                        : "Confirm placing this order?"),
                   args: data.payload?.args || {},
                   actionType,
                   actionId,
@@ -1051,7 +1084,7 @@ function GenieContent() {
       uiThreadId: activeThreadId || entry.threadId,
       approve,
       requestId: makeRequestId(),
-      ack_high_value: approve && entry.actionType !== "clear_cart" ? ackHighValue : undefined,
+      ack_high_value: approve && entry.actionType === "place_order" ? ackHighValue : undefined,
       pendingAction: entry.actionType ?? "place_order",
       actionId: entry.actionId,
       approvalEntryId: entry.id,
@@ -1781,7 +1814,7 @@ function GenieContent() {
 
                   return (
                     <div
-                      key={entry.id}
+                      key={`${entry.id}-${entryIndex}`}
                       className="group flex flex-col items-end gap-1"
                     >
                       {isEditingMessage ? (
@@ -1883,7 +1916,7 @@ function GenieContent() {
                     entryIndex === latestAssistantIndex && activeSuggestions.length > 0;
 
                   return (
-                    <div key={entry.id} className="flex items-start gap-2.5">
+                    <div key={`${entry.id}-${entryIndex}`} className="flex items-start gap-2.5">
                       <span className="w-8 h-8 rounded-full bg-tertiary text-on-tertiary border border-border-ink flex items-center justify-center shrink-0 mt-0.5">
                         <Sparkles className="w-4 h-4" />
                       </span>
@@ -1995,7 +2028,7 @@ function GenieContent() {
                 if (entry.kind === "tool") {
                   const turnDishPlan = turnDishPlans.get(entryIndex);
                   return (
-                    <div key={entry.id} className="space-y-2.5">
+                    <div key={`${entry.id}-${entryIndex}`} className="space-y-2.5">
                       <ToolTraceRow entry={entry} />
                       {turnDishPlan &&
                         (turnDishPlan.awaitingReply ? (
@@ -2040,7 +2073,7 @@ function GenieContent() {
                   const p = entry.preview;
                   return (
                     <div
-                      key={entry.id}
+                      key={`${entry.id}-${entryIndex}`}
                       className="rounded-2xl bg-surface-lowest border-2 border-border-ink paper-card p-4 space-y-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-outline-variant">
@@ -2091,7 +2124,7 @@ function GenieContent() {
 
                   return (
                     <div
-                      key={entry.id}
+                      key={`${entry.id}-${entryIndex}`}
                       className="rounded-2xl bg-tertiary-container text-on-tertiary-container border-2 border-border-ink paper-card p-4 space-y-3"
                     >
                       <div className="flex items-start gap-2.5">
@@ -2101,7 +2134,9 @@ function GenieContent() {
                           <p className="text-[12px] opacity-85">
                             {entry.actionType === "clear_cart"
                               ? "Please confirm below before we remove all items from your cart. Sending another message cancels this request."
-                              : "Please review your order summary and confirm below before we place your order."}
+                              : entry.actionType === "cancel_order"
+                                ? "Please confirm below before we cancel this order. Sending another message cancels this request."
+                                : "Please review your order summary and confirm below before we place your order."}
                           </p>
                         </div>
                       </div>
@@ -2145,7 +2180,9 @@ function GenieContent() {
                               ? "Submitting..."
                               : entry.actionType === "clear_cart"
                                 ? "Clear cart"
-                                : "Approve & place order"}
+                                : entry.actionType === "cancel_order"
+                                  ? "Cancel order"
+                                  : "Approve & place order"}
                           </button>
                           <button
                             type="button"
@@ -2155,7 +2192,11 @@ function GenieContent() {
                             }
                             className="px-4 py-2 rounded-full bg-surface-lowest text-on-surface border border-border-ink text-[13px] font-semibold hover:bg-surface-low cursor-pointer disabled:opacity-50"
                           >
-                            {entry.actionType === "clear_cart" ? "Keep cart" : "Decline"}
+                            {entry.actionType === "clear_cart"
+                              ? "Keep cart"
+                              : entry.actionType === "cancel_order"
+                                ? "Keep order"
+                                : "Decline"}
                           </button>
                         </div>
                       ) : (
@@ -2164,9 +2205,13 @@ function GenieContent() {
                             ? entry.status === "approved"
                               ? "✓ Cart clear approved — updating cart"
                               : "✕ Cart kept unchanged"
-                            : entry.status === "approved"
-                              ? "✓ Order approved — resuming agent"
-                              : "✕ Order declined by user"}
+                            : entry.actionType === "cancel_order"
+                              ? entry.status === "approved"
+                                ? "✓ Order cancellation approved — resuming agent"
+                                : "✕ Cancellation declined"
+                              : entry.status === "approved"
+                                ? "✓ Order approved — resuming agent"
+                                : "✕ Order declined by user"}
                         </p>
                       )}
                     </div>
@@ -2176,7 +2221,7 @@ function GenieContent() {
                 if (entry.kind === "order_status") {
                   return (
                     <LiveOrderTracker
-                      key={entry.id}
+                      key={`${entry.id}-${entryIndex}`}
                       orderId={entry.orderId}
                       token={token}
                       restaurantName={entry.restaurantName}
@@ -2209,7 +2254,7 @@ function GenieContent() {
                     : undefined;
                   return (
                     <ChatErrorCard
-                      key={entry.id}
+                      key={`${entry.id}-${entryIndex}`}
                       code={entry.code}
                       message={entry.message}
                       requestId={entry.requestId}

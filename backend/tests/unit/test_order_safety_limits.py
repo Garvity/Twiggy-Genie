@@ -97,11 +97,13 @@ class _FakeSession:
         restaurants: dict[str, Restaurant],
         active_cart: Cart | None = None,
         confirmation: OrderConfirmation | None = None,
+        active_orders: int = 0,
     ) -> None:
         self.dishes = dishes
         self.restaurants = restaurants
         self.active_cart = active_cart
         self.confirmation = confirmation
+        self.active_orders = active_orders
         self.added: list[object] = []
         self.committed = False
         self.rolled_back = False
@@ -135,6 +137,10 @@ class _FakeSession:
                 )]
             )
         return _FakeResult([])
+
+    async def scalar(self, stmt: object) -> object:
+        # `count_active_orders` — configurable per fixture.
+        return self.active_orders
 
     async def scalars(self, stmt: object) -> _FakeResult:
         sql = str(stmt)
@@ -320,3 +326,60 @@ def test_system_prompt_documents_bulk_high_value_and_max_15_rules() -> None:
     assert "AUTOMATICALLY call preview_order" in prompt
     assert "₹2,000 confirmation threshold" in prompt
     assert "bulk/explicit-quantity" in prompt
+
+
+async def test_place_order_rejects_when_max_active_orders_reached() -> None:
+    """A user may hold at most settings.max_active_orders active orders at once."""
+    user = _make_user(budget_paise=500_000)
+    rest = _make_restaurant()
+    d1 = _make_dish("D1", price_paise=10_000)
+    cart_id = uuid.uuid4()
+    cart = Cart(
+        id=cart_id,
+        user_id=user.id,
+        restaurant_id=rest.id,
+        status=CartStatus.ACTIVE.value,
+        items=[CartItem(cart_id=cart_id, dish_id="D1", qty=1)],
+    )
+    addr_snap = address_snapshot_for_user(user)
+    cart_hash = compute_cart_hash(
+        restaurant_id=rest.id,
+        items=[("D1", 1, d1.price_paise)],
+        address_snapshot=addr_snap,
+    )
+    conf = OrderConfirmation(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        cart_id=cart_id,
+        cart_hash=cart_hash,
+        total_paise=10_000,
+        requires_ack=False,
+        expires_at=datetime.now(tz=UTC) + timedelta(minutes=5),
+    )
+    session = _FakeSession(
+        dishes={"D1": d1},
+        restaurants={rest.id: rest},
+        active_cart=cart,
+        confirmation=conf,
+        active_orders=settings.max_active_orders,
+    )
+
+    with pytest.raises(AppError) as err:
+        await place_order(session, user, confirmation_id=conf.id)  # type: ignore[arg-type]
+
+    assert err.value.code == ErrorCode.ORDER_LIMIT_EXCEEDED.value
+    assert session.rolled_back is True
+    assert settings.max_active_orders == 3
+
+
+def test_system_prompt_documents_order_limit_tracking_and_cancel_rules() -> None:
+    prompt = build_system_message(
+        diet="veg",
+        allergens=[],
+        city="Pune",
+        budget_inr=400,
+        memories=[],
+    )
+    assert "ORDER_LIMIT_EXCEEDED" in prompt
+    assert "track_order" in prompt
+    assert "cancel_order" in prompt

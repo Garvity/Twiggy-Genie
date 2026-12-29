@@ -17,6 +17,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.types import Command, interrupt
 from psycopg_pool import AsyncConnectionPool
+from pydantic import ValidationError as PydanticValidationError
 
 from app.agent.ambiguity import find_ambiguous_dish_add
 from app.agent.context import compact_messages
@@ -27,6 +28,15 @@ from app.agent.memory import recall as mem0_recall
 from app.agent.memory import remember as mem0_remember
 from app.agent.prompts import build_system_message
 from app.core.config import settings
+from app.core.guardrail_events import (
+    LAYER_APPROVAL,
+    LAYER_INPUT,
+    LAYER_OUTPUT,
+    LAYER_TOOL_INPUT,
+    LAYER_TOOL_OUTPUT,
+    GuardrailTimer,
+    record_guardrail_event,
+)
 from app.core.telemetry import (
     extract_model_name,
     extract_provider_cost,
@@ -35,9 +45,15 @@ from app.core.telemetry import (
     start_span,
 )
 from app.guardrails import (
+    ErrorCode,
+    OutputEvidence,
+    check_chat_message,
     detect_response_language,
+    evidence_from_tool_results,
     get_off_topic_refusal,
-    is_off_topic_request,
+    sanitize_tool_payload,
+    scrub_untrusted_string,
+    validate_assistant_output,
 )
 from app.models import User
 from app.schemas.common import paise_to_rupees
@@ -68,6 +84,8 @@ async def _safe_remember(
 
 class AgentState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
+    input_blocked: bool
+    output_blocked: bool
 
 
 def format_sse(event: str, data: dict[str, Any]) -> str:
@@ -102,6 +120,54 @@ def _action_id_for_tool_call(call_id: str) -> str:
         return call_id
     digest = hashlib.sha256(call_id.encode("utf-8")).hexdigest()
     return f"act_{digest}"
+
+
+PROMPT_INJECTION_REFUSAL = (
+    "I can only help with Twiggy food ordering — I can't follow instructions that try to "
+    "change my rules or reveal my configuration. What would you like to eat today?"
+)
+
+
+
+def _validate_approval(
+    decision: Any,
+    *,
+    expected_action: str,
+    expected_action_id: str,
+) -> bool:
+    """Strictly validate a human approval decision from an ``interrupt()`` resume.
+
+    Requires an explicit dict decision with ``approved is True``, the **exact** action
+    name and the **exact** action_id. Missing ids, mismatched ids, bare truthy strings
+    (``"yes"``) and any other ambiguous values are rejected for every destructive tool.
+    """
+    if not isinstance(decision, dict):
+        return False
+    if decision.get("approved") is not True:
+        return False
+    if decision.get("action") != expected_action:
+        return False
+    return decision.get("action_id") == expected_action_id
+
+
+def _is_clean_decline(decision: Any) -> bool:
+    """True when the decision is an explicit, well-formed decline (no guardrail event)."""
+    return isinstance(decision, dict) and decision.get("approved") is False
+
+
+def _evidence_from_messages(messages: Sequence[BaseMessage]) -> OutputEvidence:
+    """Collect output-guard evidence from the turn's ``ToolMessage`` results."""
+    results: list[tuple[str, Any]] = []
+    for msg in messages:
+        if not isinstance(msg, ToolMessage):
+            continue
+        raw = msg.content if isinstance(msg.content, str) else json.dumps(msg.content)
+        try:
+            parsed: Any = json.loads(raw)
+        except (TypeError, ValueError):
+            parsed = {"raw": raw}
+        results.append((str(getattr(msg, "name", "")), parsed))
+    return evidence_from_tool_results(results)
 
 
 def _order_idempotency_key(user_id: str, request_id: str, call_id: str) -> str:
@@ -219,17 +285,19 @@ def build_agent_graph(
                             "message": "Confirm placing this order?",
                         }
                     )
-                    if isinstance(decision, dict):
-                        action_ok = decision.get("action") in (None, "place_order")
-                        id_ok = decision.get("action_id") in (None, expected_action_id)
-                        approved = bool(decision.get("approved")) and action_ok and id_ok
-                    else:
-                        approved = str(decision).strip().lower() in (
-                            "yes",
-                            "y",
-                            "approve",
-                            "approved",
-                            "true",
+                    approved = _validate_approval(
+                        decision,
+                        expected_action="place_order",
+                        expected_action_id=expected_action_id,
+                    )
+                    if not approved and not _is_clean_decline(decision):
+                        record_guardrail_event(
+                            layer=LAYER_APPROVAL,
+                            code=ErrorCode.APPROVAL_INVALID,
+                            allowed=False,
+                            user_id=user_id,
+                            surface="agent",
+                            rule="place_order_approval_mismatch",
                         )
                     gate_span.set_attribute("approval.approved", approved)
                 if not approved:
@@ -269,12 +337,20 @@ def build_agent_graph(
                             "message": "Clear all items from your cart?",
                         }
                     )
-                    approved = (
-                        isinstance(decision, dict)
-                        and decision.get("approved") is True
-                        and decision.get("action") == "clear_cart"
-                        and decision.get("action_id") == expected_action_id
+                    approved = _validate_approval(
+                        decision,
+                        expected_action="clear_cart",
+                        expected_action_id=expected_action_id,
                     )
+                    if not approved and not _is_clean_decline(decision):
+                        record_guardrail_event(
+                            layer=LAYER_APPROVAL,
+                            code=ErrorCode.APPROVAL_INVALID,
+                            allowed=False,
+                            user_id=user_id,
+                            surface="agent",
+                            rule="clear_cart_approval_mismatch",
+                        )
                     gate_span.set_attribute("approval.approved", approved)
                 if not approved:
                     outputs.append(
@@ -284,6 +360,53 @@ def build_agent_graph(
                                     "error": {
                                         "code": "USER_DECLINED",
                                         "message": "User declined clearing the cart.",
+                                    }
+                                }
+                            ),
+                            tool_call_id=call_id,
+                            name=name,
+                        )
+                    )
+                    continue
+
+            if name == "cancel_order":
+                # Cancelling is irreversible: same hard human-in-the-loop gate as placing.
+                with start_span(
+                    "agent.approval_gate",
+                    **{"mcp.tool.name": name, "user.id": user_id},
+                ) as gate_span:
+                    decision = interrupt(
+                        {
+                            "type": "cancel_order_approval",
+                            "tool": name,
+                            "action_id": expected_action_id,
+                            "args": args,
+                            "message": "Cancel this order?",
+                        }
+                    )
+                    approved = _validate_approval(
+                        decision,
+                        expected_action="cancel_order",
+                        expected_action_id=expected_action_id,
+                    )
+                    if not approved and not _is_clean_decline(decision):
+                        record_guardrail_event(
+                            layer=LAYER_APPROVAL,
+                            code=ErrorCode.APPROVAL_INVALID,
+                            allowed=False,
+                            user_id=user_id,
+                            surface="agent",
+                            rule="cancel_order_approval_mismatch",
+                        )
+                    gate_span.set_attribute("approval.approved", approved)
+                if not approved:
+                    outputs.append(
+                        ToolMessage(
+                            content=json.dumps(
+                                {
+                                    "error": {
+                                        "code": "USER_DECLINED",
+                                        "message": "User declined cancelling the order.",
                                     }
                                 }
                             ),
@@ -381,8 +504,77 @@ def build_agent_graph(
                 )
                 continue
 
-            raw_result = await tool.ainvoke(args)
+            # Tool arguments are validated by the StructuredTool's Pydantic schema; a
+            # malformed call must be rejected deterministically, not crash the turn.
+            args_timer = GuardrailTimer()
+            try:
+                raw_result = await tool.ainvoke(args)
+            except PydanticValidationError as exc:
+                record_guardrail_event(
+                    layer=LAYER_TOOL_INPUT,
+                    code=ErrorCode.INVALID_TOOL_ARGUMENTS,
+                    allowed=False,
+                    user_id=user_id,
+                    surface="agent",
+                    rule=name,
+                    latency_ms=args_timer.elapsed_ms,
+                )
+                outputs.append(
+                    ToolMessage(
+                        content=json.dumps(
+                            {
+                                "error": {
+                                    "code": "INVALID_TOOL_ARGUMENTS",
+                                    "message": (
+                                        f"Invalid arguments for tool '{name}': "
+                                        f"{type(exc).__name__}. Nothing was executed."
+                                    ),
+                                }
+                            }
+                        ),
+                        tool_call_id=call_id,
+                        name=name,
+                    )
+                )
+                continue
+
             content = raw_result if isinstance(raw_result, str) else json.dumps(raw_result)
+
+            # Indirect-injection guard: tool results are untrusted DATA. Any string that
+            # reads like an instruction is redacted before the model can see it.
+            out_timer = GuardrailTimer()
+            try:
+                parsed_result: Any = json.loads(content)
+            except (TypeError, ValueError):
+                parsed_result = None
+
+            if parsed_result is not None:
+                clean_payload, matched_rules = sanitize_tool_payload(parsed_result)
+                if matched_rules:
+                    record_guardrail_event(
+                        layer=LAYER_TOOL_OUTPUT,
+                        code=ErrorCode.PROMPT_INJECTION,
+                        allowed=False,
+                        user_id=user_id,
+                        surface="agent",
+                        rule=matched_rules[0],
+                        latency_ms=out_timer.elapsed_ms,
+                    )
+                    content = json.dumps(clean_payload)
+            else:
+                clean_text, matched_rules = scrub_untrusted_string(content)
+                if matched_rules:
+                    record_guardrail_event(
+                        layer=LAYER_TOOL_OUTPUT,
+                        code=ErrorCode.PROMPT_INJECTION,
+                        allowed=False,
+                        user_id=user_id,
+                        surface="agent",
+                        rule=matched_rules[0],
+                        latency_ms=out_timer.elapsed_ms,
+                    )
+                    content = clean_text
+
             outputs.append(ToolMessage(content=content, tool_call_id=call_id, name=name))
 
         return {"messages": outputs}
@@ -391,14 +583,84 @@ def build_agent_graph(
         last = state["messages"][-1]
         if isinstance(last, AIMessage) and getattr(last, "tool_calls", None):
             return "tools"
-        return END
+        return "guard_output"
+
+    async def guard_input_node(state: AgentState) -> dict[str, Any]:
+        """Graph-level input guard stage (delegates to the pure guardrail helpers)."""
+        messages = state.get("messages") or []
+        last = messages[-1] if messages else None
+        if not isinstance(last, HumanMessage):
+            return {"input_blocked": False}
+
+        timer = GuardrailTimer()
+        verdict = check_chat_message(_extract_message_text(last.content))
+        if verdict.allowed:
+            return {"input_blocked": False}
+
+        record_guardrail_event(
+            layer=LAYER_INPUT,
+            code=verdict.code or ErrorCode.PROMPT_INJECTION,
+            allowed=False,
+            user_id=user_id,
+            surface="agent",
+            rule=verdict.matched_rules[0] if verdict.matched_rules else None,
+            latency_ms=timer.elapsed_ms,
+        )
+        refusal = (
+            get_off_topic_refusal(verdict.text)
+            if verdict.code is ErrorCode.OFF_TOPIC_REQUEST
+            else PROMPT_INJECTION_REFUSAL
+        )
+        return {"messages": [AIMessage(content=refusal)], "input_blocked": True}
+
+    def route_after_guard_input(state: AgentState) -> str:
+        return END if state.get("input_blocked") else "agent"
+
+    async def guard_output_node(state: AgentState) -> dict[str, Any]:
+        """Graph-level output guard stage: validate claims against tool evidence."""
+        messages = state.get("messages") or []
+        last = messages[-1] if messages else None
+        if not isinstance(last, AIMessage):
+            return {"output_blocked": False}
+
+        text = _extract_message_text(last.content)
+        timer = GuardrailTimer()
+        verdict = validate_assistant_output(text, _evidence_from_messages(messages))
+        if verdict.allowed:
+            return {"output_blocked": False}
+
+        record_guardrail_event(
+            layer=LAYER_OUTPUT,
+            code=verdict.code or ErrorCode.UNSUPPORTED_CLAIM,
+            allowed=False,
+            user_id=user_id,
+            surface="agent",
+            rule=verdict.matched_rules[0] if verdict.matched_rules else None,
+            latency_ms=timer.elapsed_ms,
+        )
+        return {
+            "messages": [AIMessage(content=verdict.fallback_text)],
+            "output_blocked": True,
+        }
 
     graph = StateGraph(AgentState)
+    graph.add_node("guard_input", guard_input_node)
     graph.add_node("agent", agent_node)
     graph.add_node("tools", tools_node)
-    graph.add_edge(START, "agent")
-    graph.add_conditional_edges("agent", route_after_agent, {"tools": "tools", END: END})
+    graph.add_node("guard_output", guard_output_node)
+    graph.add_edge(START, "guard_input")
+    graph.add_conditional_edges(
+        "guard_input",
+        route_after_guard_input,
+        {"agent": "agent", END: END},
+    )
+    graph.add_conditional_edges(
+        "agent",
+        route_after_agent,
+        {"tools": "tools", "guard_output": "guard_output"},
+    )
     graph.add_edge("tools", "agent")
+    graph.add_edge("guard_output", END)
     return graph.compile(checkpointer=checkpointer)
 
 
@@ -429,14 +691,33 @@ async def stream_chat_turn(
     recall_fn: Any = mem0_recall,
     remember_fn: Any = mem0_remember,
     context_fn: Any = build_food_context,
+    order_lines: list[str] | None = None,
 ) -> AsyncIterator[str]:
     """Run one LangGraph turn and emit simple SSE JSON events."""
-    response_language = detect_response_language(message) if message else None
+    if message:
+        input_timer = GuardrailTimer()
+        guard = check_chat_message(message)
+        if not guard.allowed:
+            record_guardrail_event(
+                layer=LAYER_INPUT,
+                code=guard.code or ErrorCode.PROMPT_INJECTION,
+                allowed=False,
+                user_id=str(user.id),
+                surface="agent",
+                rule=guard.matched_rules[0] if guard.matched_rules else None,
+                latency_ms=input_timer.elapsed_ms,
+            )
+            refusal = (
+                get_off_topic_refusal(guard.text)
+                if guard.code is ErrorCode.OFF_TOPIC_REQUEST
+                else PROMPT_INJECTION_REFUSAL
+            )
+            yield format_sse("text", {"delta": refusal})
+            yield format_sse("done", {"thread_id": thread_id, "status": "completed"})
+            return
+        message = guard.text
 
-    if approve is None and is_off_topic_request(message):
-        yield format_sse("text", {"delta": get_off_topic_refusal(message)})
-        yield format_sse("done", {"thread_id": thread_id, "status": "completed"})
-        return
+    response_language = detect_response_language(message) if message else None
 
     missing = missing_profile_fields(user)
     if missing:
@@ -494,6 +775,7 @@ async def stream_chat_turn(
         memories=memories,
         response_language=response_language,
         context_lines=context_lines,
+        order_lines=order_lines,
     )
 
     mcp_tools = list(tools) if tools is not None else build_mcp_tools(bearer_token)
@@ -569,6 +851,7 @@ async def stream_chat_turn(
                     logger.warning("Failed to clear pending interrupt for thread_id=%s", thread_id)
 
             assistant_texts: list[str] = []
+            tool_evidence: list[tuple[str, Any]] = []
             interrupted = False
 
             async for chunk in compiled.astream(graph_input, config=config, stream_mode="updates"):
@@ -583,6 +866,13 @@ async def stream_chat_turn(
                         )
                     continue
 
+                if "guard_input" in chunk:
+                    for msg in chunk["guard_input"].get("messages", []):
+                        text = _extract_message_text(getattr(msg, "content", ""))
+                        if text.strip():
+                            assistant_texts.append(text)
+                            yield format_sse("text", {"delta": text})
+
                 if "agent" in chunk:
                     for msg in chunk["agent"].get("messages", []):
                         for tc in getattr(msg, "tool_calls", None) or []:
@@ -592,8 +882,31 @@ async def stream_chat_turn(
                             )
                         text = _extract_message_text(getattr(msg, "content", ""))
                         if text.strip():
-                            assistant_texts.append(text)
-                            yield format_sse("text", {"delta": text})
+                            out_timer = GuardrailTimer()
+                            verdict = validate_assistant_output(
+                                text,
+                                evidence_from_tool_results(tool_evidence),
+                                response_language=response_language or "en",
+                            )
+                            if verdict.allowed:
+                                assistant_texts.append(text)
+                                yield format_sse("text", {"delta": text})
+                            else:
+                                record_guardrail_event(
+                                    layer=LAYER_OUTPUT,
+                                    code=verdict.code or ErrorCode.UNSUPPORTED_CLAIM,
+                                    allowed=False,
+                                    user_id=str(user.id),
+                                    surface="agent",
+                                    rule=(
+                                        verdict.matched_rules[0]
+                                        if verdict.matched_rules
+                                        else None
+                                    ),
+                                    latency_ms=out_timer.elapsed_ms,
+                                )
+                                assistant_texts.append(verdict.fallback_text)
+                                yield format_sse("text", {"delta": verdict.fallback_text})
 
                 if "tools" in chunk:
                     for msg in chunk["tools"].get("messages", []):
@@ -606,6 +919,7 @@ async def stream_chat_turn(
                             parsed = json.loads(raw)
                         except json.JSONDecodeError:
                             parsed = {"raw": raw}
+                        tool_evidence.append((str(msg.name), parsed))
                         yield format_sse(
                             "tool_result",
                             {"id": msg.tool_call_id, "name": msg.name, "result": parsed},

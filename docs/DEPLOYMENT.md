@@ -13,6 +13,7 @@ This document summarizes how the current repository is configured for deployment
 | Observability *(optional)* | Pydantic Logfire (OTel) | `backend/app/core/telemetry.py` (`LOGFIRE_TOKEN`, `LOGFIRE_CAPTURE_CONTENT=false`) |
 | Authentication | Firebase Auth (client + Admin SDK) | `frontend/lib/firebase.ts`, `backend/app/core/firebase.py` |
 | CI Pipeline | GitHub Actions (`pgvector/pgvector:pg17`) | [.github/workflows/ci.yml](../.github/workflows/ci.yml) |
+| Order tracking worker *(optional)* | Render worker (Celery) | `render.yaml` (`twiggy-genie-worker`), `backend/app/worker/` |
 
 ## Backend (Render Docker)
 
@@ -38,6 +39,30 @@ This document summarizes how the current repository is configured for deployment
 - Without `GEOAPIFY_API_KEY`, address search falls back to the key-free Photon geocoder and delivery ETA uses a straight-line estimate; set `GEOCODER_FALLBACK_ENABLED=false` to disable the fallback entirely.
 
 See [backend/.env.example](../backend/.env.example) for the complete list and defaults.
+
+### Optional: background order tracking (Celery — OFF by default)
+
+Order status advances lazily on read (`advance_order_if_needed`) and streams over SSE, so
+tracking works with **no worker and no broker**. Celery stays **disabled in production**
+(`CELERY_ENABLED=false`) so nothing is enqueued into Redis until a worker is deployed.
+
+To activate later:
+
+- `CELERY_ENABLED=true` — the explicit switch (a broker URL alone never enables Celery).
+- `CELERY_BROKER_URL` — e.g. Upstash Redis over TLS (`rediss://default:…@host:port`) or Render Key Value.
+- `CELERY_RESULT_BACKEND` — optional (defaults to the broker URL).
+- `ORDER_TRACKING_INTERVAL_SECONDS` — tracking/beat interval (default `15`).
+
+Deploy the `twiggy-genie-worker` service from `render.yaml` (same Docker image) and run:
+
+```sh
+celery -A app.worker.celery_app worker --beat --loglevel=info --concurrency=2
+```
+
+While `CELERY_ENABLED=false` no `track_order` tasks are queued, so the Upstash `orders`
+list stays empty; the lazy simulator + SSE remain the active progression mechanism.
+The worker is only a proactive optimisation — an order placement never fails when the
+broker is down.
 
 ## Frontend (Vercel)
 

@@ -30,6 +30,7 @@ dependencies = [
     "langchain-litellm>=0.12.0",
     "upstash-redis>=1.10.0",
     "logfire[fastapi,httpx,litellm,psycopg,sqlalchemy]>=6.3.0",
+    "celery[redis]>=5.3",
 ]
 
 [dependency-groups]

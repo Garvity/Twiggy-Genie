@@ -118,7 +118,7 @@ export const ORDER_STATUS_STEPS = [
   { status: "DELIVERED", label: "Delivered", hint: "Enjoy your meal!" },
 ] as const;
 
-export const CANCELLABLE_STATUSES = new Set(["PLACED", "ACCEPTED", "PREPARING"]);
+export const CANCELLABLE_STATUSES = new Set(["PLACED", "ACCEPTED"]);
 
 export const TERMINAL_STATUSES = new Set(["DELIVERED", "CANCELLED"]);
 

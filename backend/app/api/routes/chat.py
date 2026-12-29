@@ -41,6 +41,7 @@ from app.services.chat_idempotency_service import (
 )
 from app.services.context_service import build_food_context
 from app.services.feedback_service import record_chat_feedback
+from app.services.order_context import build_orders_context_lines
 from app.services.suggestions_service import generate_suggestions
 from app.services.voice_service import synthesize_speech, transcribe_audio
 
@@ -188,6 +189,16 @@ async def chat_stream(
     rate_headers = {**SSE_HEADERS, **rate_decision.headers()}
 
     bearer_token = credentials.credentials if credentials else ""
+
+    # Server-authoritative view of the user's active orders so Genie can call track_order
+    # directly instead of asking which order. Best-effort; never blocks the chat.
+    order_lines: list[str] = []
+    if payload.approve is None:
+        try:
+            order_lines = await build_orders_context_lines(session, current_user)
+        except Exception:  # pragma: no cover - defensive
+            order_lines = []
+
     thread_id = payload.thread_id or f"{current_user.id}:{uuid.uuid4()}"
     message = payload.message.strip() if payload.message else None
     request_id = payload.request_id.strip() if payload.request_id else None
@@ -258,6 +269,7 @@ async def chat_stream(
                 ack_high_value=payload.ack_high_value,
                 pending_action=payload.pending_action,
                 action_id=payload.action_id,
+                order_lines=order_lines,
             ):
                 parsed = _parse_sse_chunk(chunk)
                 if parsed is not None:

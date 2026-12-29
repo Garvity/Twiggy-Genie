@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     high_value_paise: int = 200_000
     max_qty_per_line: int = 15
     max_qty_per_cart: int = 50
+    # Maximum number of simultaneously active (not delivered/cancelled) orders per user.
+    max_active_orders: int = 3
     enforce_open_hours: bool = False
     # Buffer added on top of prep + travel time for hand-off between kitchen and rider.
     eta_handling_buffer_minutes: int = 5
@@ -88,6 +90,14 @@ class Settings(BaseSettings):
     upstash_redis_rest_url: str = ""
     upstash_redis_rest_token: str = ""
     redis_cache_ttl_seconds: int = 300
+
+    # --- Background order tracking (Celery + Redis-compatible broker; opt-in) ---
+    celery_broker_url: str = ""
+    celery_result_backend: str = ""
+    # Explicit opt-in switch: Celery stays disabled unless CELERY_ENABLED=true, even when a
+    # broker URL is present. Nothing is ever enqueued until a worker is actually deployed.
+    celery_enabled: bool = False
+    order_tracking_interval_seconds: int = 15
 
     # --- Voice STT/TTS (reuses existing GROQ_API_KEY & GEMINI_API_KEY; zero audio storage) ---
     voice_stt_provider_order: str = "groq,gemini"
@@ -164,6 +174,11 @@ class Settings(BaseSettings):
     @property
     def cors_origins(self) -> list[str]:
         return [origin.strip() for origin in self.web_origin.split(",") if origin.strip()]
+
+    @property
+    def celery_active(self) -> bool:
+        """True only when Celery is explicitly enabled AND a broker URL is configured."""
+        return bool(self.celery_enabled) and bool(self.celery_broker_url.strip())
 
 
 @lru_cache(maxsize=1)

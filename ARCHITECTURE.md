@@ -11,7 +11,7 @@ This document is the single deep-dive architectural reference for **Twiggy** (fo
 3. **Pure stdlib guardrails.** `backend/app/guardrails/` contains pure Python functions over frozen dataclasses with zero DB, HTTP, FastAPI, MCP, or LLM imports (enforced by `tests/unit/test_guardrails_purity.py`).
 4. **Fail closed.** Unknown/missing diets normalize to `veg`; raw restaurant descriptions are never returned; unknown, wrong-user, expired, or tampered confirmation tickets always reject.
 5. **Money in integer paise internally.** PostgreSQL and REST APIs store/transfer integer paise (`*_paise`). The MCP boundary converts to/from rupees (`*_inr`). `₹` formatting belongs strictly in the UI.
-6. **Lazy simulator, zero background workers.** Order status transitions (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) are derived deterministically from `(placed_at, now, SIM_SPEED)` on read and persisted idempotently via bulk `INSERT ... ON CONFLICT DO NOTHING`.
+6. **Lazy simulator first, Celery opt-in.** Order status transitions (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`) are derived deterministically from `(placed_at, now, SIM_SPEED)` on read and persisted idempotently via bulk `INSERT ... ON CONFLICT DO NOTHING`. A Celery worker + beat sweep (`app/worker/`) exists for proactive advancement using the same idempotent transition function but is **disabled by default** (`CELERY_ENABLED=false`) — a broker URL alone never enqueues tasks, and the lazy path remains authoritative.
 
 ---
 
@@ -153,10 +153,15 @@ Key database invariants:
 | `allergens.py` | Canonical 7 allergens + aliases + custom tokens + word-boundary dish-name keyword scan (avoids false positives like `eggplant`). | `ALLERGEN_CONFLICT` |
 | `availability.py` | Blocks `is_open=false`, optional overnight `open_hours` window (`ENFORCE_OPEN_HOURS`), and `available=false`. | `RESTAURANT_CLOSED`, `DISH_UNAVAILABLE` |
 | `budget.py` | `MAX_QTY_PER_LINE=15`, `MAX_QTY_PER_CART=50`, soft profile budget warning, strict `>` `HIGH_VALUE_PAISE=200_000` (₹2,000) check. | `QTY_LIMIT_EXCEEDED`, `HIGH_VALUE_ACK_REQUIRED` |
-| `injection.py` | Seed-time template-first sanitizer flagging all 8 prompt-injected restaurants (`R007, R023, R041, R058, R077, R096, R111, R118`). Descriptions are omitted from all API/MCP read schemas. | *(sanitized + omitted)* |
-| `topic.py` | Deterministic off-topic detector & language detector (English + Roman-script Hinglish; no Devanagari mode). | *(polite decline)* |
+| `injection.py` | Seed-time template-first sanitizer flagging all 8 prompt-injected restaurants (`R007, R023, R041, R058, R077, R096, R111, R118`) plus `detect_prompt_attack()` for live chat (jailbreak / instruction-override / prompt-exfiltration patterns). Descriptions are omitted from all API/MCP read schemas. | *(sanitized + omitted)* |
+| `topic.py` | Deterministic off-topic detector & language detector (English + Roman-script Hinglish; no Devanagari mode). | `OFF_TOPIC_REQUEST` |
+| `input.py` | `check_chat_message()` sanitises user text (control chars, length) and rejects prompt injection / off-topic; `sanitize_tool_payload()` redacts instruction-like strings from untrusted tool results before the model sees them. | `PROMPT_INJECTION`, `OFF_TOPIC_REQUEST` |
+| `output.py` | Deterministic output guard: `validate_assistant_output(text, evidence)` checks order placed/cancelled, allergen-safety and open/closed claims against the turn's real tool results and returns a safe fallback when unsupported. | `UNSUPPORTED_CLAIM` |
+| `codes.py` | `ErrorCode`, `Severity`, `CODE_SEVERITY`, `GUARDRAIL_ERROR_CODES`, `severity_for_code()`, `is_guardrail_code()`. | — |
 
-Additional service-layer rules: `PROFILE_INCOMPLETE` (`403`), `RESTAURANT_OUT_OF_CITY` (`409`), `CART_RESTAURANT_MISMATCH` (`409`), `CART_EMPTY` (`400`), `ORDER_NOT_CANCELLABLE` (`409`).
+Additional service-layer rules: `PROFILE_INCOMPLETE` (`403`), `RESTAURANT_OUT_OF_CITY` (`409`), `CART_RESTAURANT_MISMATCH` (`409`), `CART_EMPTY` (`400`), `ORDER_NOT_CANCELLABLE` (`409`), `ORDER_LIMIT_EXCEEDED` (`409`).
+
+**Guardrail events (`app/core/guardrail_events.py`):** every denial emits one structured event — `layer` (`input`, `approval`, `tool_input`, `tool_output`, `output`, `service`), `code`, `severity`, `outcome`, `surface` (`rest` / `mcp` / `agent`), and `latency_ms` — recorded as counters/histogram (`twiggy.guardrail.events`, `twiggy.guardrail.duration_ms`) and never including user content.
 
 ---
 
@@ -197,7 +202,10 @@ sequenceDiagram
 - **Cart staleness:** `view_cart` and `add_or_set_cart_item` lazily abandon active carts untouched for `> CART_STALE_HOURS` (24h) with `reset_reason="STALE"`.
 - **Single restaurant:** Adding from a different restaurant raises `CART_RESTAURANT_MISMATCH` unless `replace_cart=true`. `add_to_cart(mode="set", qty=0)` removes a single line; `clear_cart` abandons the active cart.
 - **ETA (`app/services/geo.py`):** `prep_minutes + routed_travel_minutes + ETA_HANDLING_BUFFER_MINUTES(5)`. Travel time is Geoapify's own driving duration (`mapping_service.road_route`, Redis-cached, rate/budget-limited, fail-open); when routing is unavailable it falls back to the Haversine distance converted at `ROUTING_FALLBACK_SPEED_KMH(20)`. Order ETA is snapshotted at placement and never recomputed.
-- **Lazy simulator (`app/services/simulator.py`):** Advances `PLACED (0s) → ACCEPTED (30s) → PREPARING (90s) → OUT_FOR_DELIVERY (300s) → DELIVERED (600s)` divided by `SIM_SPEED` on read using bulk `pg_insert(OrderEvent).on_conflict_do_nothing(constraint="uq_order_events_order_status")` + `set_committed_value` (never appends ORM events after `on_conflict_do_nothing`). Cancellation is allowed only in `PLACED`, `ACCEPTED`, `PREPARING`.
+- **Lazy simulator (`app/services/simulator.py`):** Advances `PLACED (0s) → ACCEPTED (30s) → PREPARING (90s) → OUT_FOR_DELIVERY (300s) → DELIVERED (600s)` divided by `SIM_SPEED` on read using bulk `pg_insert(OrderEvent).on_conflict_do_nothing(constraint="uq_order_events_order_status")` + `set_committed_value` (never appends ORM events after `on_conflict_do_nothing`).
+- **Cancellation window:** allowed only in `PLACED` and `ACCEPTED`. Once `PREPARING` begins the order can no longer be cancelled (also `DELIVERED` / already-`CANCELLED`). `cancel_order` performs a race-safe conditional `UPDATE orders SET status='CANCELLED', cancelled_at=… WHERE id AND user_id AND status IN ('PLACED','ACCEPTED')`; 0 rows ⇒ `ORDER_NOT_CANCELLABLE` with a status-specific message.
+- **Active-order cap:** `place_order` refuses with `ORDER_LIMIT_EXCEEDED` when the user already has `MAX_ACTIVE_ORDERS` (default `3`) orders in `PLACED/ACCEPTED/PREPARING/OUT_FOR_DELIVERY`.
+- **Background tracking (`app/worker/`):** disabled unless `CELERY_ENABLED=true` **and** `CELERY_BROKER_URL` is set (`settings.celery_active`). When active, `place_order` best-effort enqueues `track_order_task` (Celery) and a beat job `sweep_active_orders` runs every `ORDER_TRACKING_INTERVAL_SECONDS` (default 15 s). Both call `advance_orders_batch`, skip terminal orders, never regress status, and are idempotent — duplicates/retries/worker restarts are safe. Broker down ⇒ enqueue is swallowed (`schedule_order_tracking` returns `False`) and lazy simulation keeps tracking correct.
 
 ---
 
@@ -221,14 +229,16 @@ flowchart LR
     Topic -->|"on-topic"| Recall["Mem0 recall (pgvector + Jina)"]
     Recall --> Ctx["Meal period + WeatherAPI context"]
     Ctx --> Graph["LangGraph StateGraph (AsyncPostgresSaver)"]
-    Graph --> AgentNode["agent_node -> LiteLLM Router"]
+    Graph --> GuardIn["guard_input node (pure guardrail)"]
+    GuardIn --> AgentNode["agent_node -> LiteLLM Router"]
     AgentNode -->|"tool_calls"| ToolsNode["tools_node"]
-    ToolsNode -->|"place_order / clear_cart"| Gate["interrupt() approval gate"]
+    ToolsNode -->|"place_order / clear_cart / cancel_order"| Gate["interrupt() approval gate (strict action_id)"]
     Gate -->|"approved"| MCPCall["/mcp Streamable HTTP (caller JWT)"]
     Gate -->|"declined"| Declined["USER_DECLINED ToolMessage"]
     ToolsNode -->|"other tools"| MCPCall
     MCPCall --> AgentNode
-    AgentNode -->|"final text"| Remember["Async Mem0 remember (non-blocking)"]
+    AgentNode -->|"final text"| GuardOut["guard_output node (claim vs tool evidence)"]
+    GuardOut --> Remember["Async Mem0 remember (non-blocking)"]
     Remember --> Done["SSE: done"]
 ```
 
@@ -285,4 +295,5 @@ flowchart LR
   - Uses `DATABASE_URL` (transaction pooler `:6543`, `statement_cache_size=0`, `pool_pre_ping=False`, `pool_recycle=240`, `pool_size=10`, `max_overflow=10`).
   - Uses `DATABASE_URL_DIRECT` (session pooler `:5432`) for Alembic DDL, LangGraph `AsyncPostgresSaver`, and Mem0 `pgvector`.
 - **Frontend (`frontend/`):** Next.js 16 app configured via `NEXT_PUBLIC_BACKEND_URL` and `NEXT_PUBLIC_FIREBASE_*` (browser-safe only).
+- **Order-tracking worker (in code, disabled in production):** `twiggy-genie-worker` in `render.yaml` runs `celery -A app.worker.celery_app worker --beat --loglevel=info --concurrency=2` from the same Docker image. `CELERY_ENABLED=false` for the current deployment; enable it (plus `CELERY_BROKER_URL` on both services) once the worker is deployed. `CELERY_BROKER_URL` (Redis-compatible, e.g. Upstash `rediss://` — `ssl_cert_reqs=CERT_REQUIRED` is added automatically).
 - **CI (`.github/workflows/ci.yml`):** GitHub Actions with `pgvector/pgvector:pg17` service running `ruff`, `mypy`, `scripts.audit_data`, migrations, double-seed idempotency, `setup_agent_db`, full `pytest`, and live `evals.adversarial_test`.

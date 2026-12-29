@@ -166,3 +166,70 @@ async def test_lazy_catchup_and_independent_etas_in_db(db_session: AsyncSession)
     assert fetched2.status == "OUT_FOR_DELIVERY"
     assert fetched2.eta_minutes == 45
     assert len(fetched2.events) == 4
+
+
+async def test_cancel_rejected_once_preparing_started(db_session: AsyncSession) -> None:
+    """Cancellation closes the moment PREPARING begins (before OUT_FOR_DELIVERY)."""
+    await seed_all(db_session)
+    _tok, user = await create_test_user_and_token(
+        db_session, diet="veg", allergens=[], city="Bengaluru", budget=1000
+    )
+
+    await add_or_set_cart_item(db_session, user, dish_id="D0001", qty=1)
+    t0 = datetime.now(tz=UTC)
+    preview = await create_order_preview(db_session, user, now=t0)
+    order = await place_order(db_session, user, confirmation_id=preview.confirmation_id, now=t0)
+
+    # PREPARING starts at 15% of the order ETA.
+    preparing_sec = order.eta_minutes * 60 * 0.15 + 5
+    with pytest.raises(AppError) as err:
+        await cancel_order(db_session, user, order.id, now=t0 + timedelta(seconds=preparing_sec))
+    assert err.value.code == ErrorCode.ORDER_NOT_CANCELLABLE.value
+
+    # Order remains in PREPARING (cancellation did not mutate it).
+    fresh = await get_order(db_session, user, order.id, now=t0 + timedelta(seconds=preparing_sec))
+    assert fresh.status == "PREPARING"
+
+
+async def test_repeat_cancel_is_rejected_and_cancelled_order_is_sticky(
+    db_session: AsyncSession,
+) -> None:
+    await seed_all(db_session)
+    _tok, user = await create_test_user_and_token(
+        db_session, diet="veg", allergens=[], city="Bengaluru", budget=1000
+    )
+
+    await add_or_set_cart_item(db_session, user, dish_id="D0001", qty=1)
+    t0 = datetime.now(tz=UTC)
+    preview = await create_order_preview(db_session, user, now=t0)
+    order = await place_order(db_session, user, confirmation_id=preview.confirmation_id, now=t0)
+
+    first = await cancel_order(db_session, user, order.id, now=t0 + timedelta(seconds=5))
+    assert first.status == "CANCELLED"
+
+    with pytest.raises(AppError) as err:
+        await cancel_order(db_session, user, order.id, now=t0 + timedelta(seconds=10))
+    assert err.value.code == ErrorCode.ORDER_NOT_CANCELLABLE.value
+
+    # Lazy simulator must never revive a cancelled order as time passes.
+    later = await get_order(db_session, user, order.id, now=t0 + timedelta(minutes=30))
+    assert later.status == "CANCELLED"
+
+
+async def test_cancel_other_users_order_is_not_found(db_session: AsyncSession) -> None:
+    await seed_all(db_session)
+    _tok, owner = await create_test_user_and_token(
+        db_session, diet="veg", allergens=[], city="Bengaluru", budget=1000
+    )
+    _tok2, other = await create_test_user_and_token(
+        db_session, diet="veg", allergens=[], city="Bengaluru", budget=1000
+    )
+
+    await add_or_set_cart_item(db_session, owner, dish_id="D0001", qty=1)
+    t0 = datetime.now(tz=UTC)
+    preview = await create_order_preview(db_session, owner, now=t0)
+    order = await place_order(db_session, owner, confirmation_id=preview.confirmation_id, now=t0)
+
+    with pytest.raises(AppError) as err:
+        await cancel_order(db_session, other, order.id, now=t0 + timedelta(seconds=5))
+    assert err.value.code == ErrorCode.NOT_FOUND.value

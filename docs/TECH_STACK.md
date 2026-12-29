@@ -48,7 +48,8 @@ Legend: **Direct** = declared in `package.json` or `pyproject.toml`; **Transitiv
 | Auth & Tokens | Firebase Admin SDK + `PyJWT` | `6.8.0`, `2.15.1` | Direct (Prod) | Firebase ID token verification (`app/core/firebase.py`); HS256 JWT mint/decode separating `user` vs `mcp` token kinds (`app/core/security.py`) |
 | Rate Limiting | `slowapi` | `0.1.10` | Direct (Prod) | Route rate limiting (`app/core/limiter.py`, `/api/auth/firebase`, `/api/auth/mcp-token`, `/api/eval/token`); `/mcp` uses custom per-user limiter (Redis with in-memory fallback) |
 | Caching & Ephemeral State | Upstash Redis (`upstash-redis`) | `1.10.0` | Direct (Prod, Optional) | Lazy async singleton (`app/core/redis.py`): raw catalog cache, dish lookup, cart origin thread ID, WeatherAPI cache, `/mcp` rate limits. Never caches safety verdicts or auth profiles |
-| Background Processing | None (lazy evaluation) | — | Design | Order lifecycle simulator (`app/services/simulator.py`) runs deterministically on read with bulk `INSERT ... ON CONFLICT DO NOTHING`; no Celery/worker queue |
+| Background Jobs | Celery + Redis (`celery[redis]`) | `5.7.0` (celery), `8.2.1` (redis) | Direct (Prod, Opt-in) | `app/worker/celery_app.py` + `tasks.py`: `track_order_task` and `sweep_active_orders` beat job for proactive ETA-synced order tracking. **Disabled by default** — requires `CELERY_ENABLED=true` + `CELERY_BROKER_URL`; a broker URL alone never enqueues |
+| Background Processing | Lazy evaluation (active); Celery opt-in | — | Design | Order lifecycle simulator (`app/services/simulator.py`) runs deterministically on read with bulk `INSERT ... ON CONFLICT DO NOTHING` and remains the active progression mechanism; Celery worker is present in the codebase but not enabled in the current production deployment |
 | Error Handling | Uniform `AppError` JSON envelope | built-in | Source | `app/core/errors.py` + `app/guardrails/codes.py`: `{"error": {"code", "message", "details"}}` across REST and MCP |
 
 ---
@@ -63,7 +64,7 @@ Legend: **Direct** = declared in `package.json` or `pyproject.toml`; **Transitiv
 | Row Level Security | PostgreSQL RLS | SQL script | Enabled on all 25 `public` tables by `backend/scripts/setup_agent_db.py` |
 | Connection Management | SQLAlchemy AsyncEngine + pooler split | `pool_size=10`, `max_overflow=10`, `pool_recycle=240`, `pool_pre_ping=False`, `statement_cache_size=0` | `DATABASE_URL` (transaction pooler `:6543`) for app traffic; `DATABASE_URL_DIRECT` (session pooler `:5432`) for Alembic DDL, LangGraph, and Mem0 |
 | Containers | Docker + Docker Compose | `python:3.12-slim` | `backend/Dockerfile` (`uv sync --frozen --no-dev --no-install-project`), `backend/docker-compose.yml` (local PG on port `5433`) |
-| API Hosting Config | Render Blueprint | `render.yaml` | Docker web service, `/healthz` health check, startup runs `alembic upgrade head && seed && setup_agent_db && uvicorn` |
+| API Hosting Config | Render Blueprint | `render.yaml` | Docker web service, `/healthz` health check, startup runs `alembic upgrade head && seed && setup_agent_db && uvicorn`; `twiggy-genie-worker` Celery worker/beat service defined but `CELERY_ENABLED=false` (activate when worker deployed) |
 | Web Hosting Target | Vercel | documented in `docs/DEPLOYMENT.md` | Next.js frontend deployment target (no `vercel.json` in repo) |
 
 ---
@@ -75,7 +76,7 @@ Legend: **Direct** = declared in `package.json` or `pyproject.toml`; **Transitiv
 | LLM Providers & Models | Gemini, OpenRouter, Groq | `gemini/gemini-3.5-flash-lite` → `openrouter/google/gemini-3.5-flash-lite` → `groq/qwen/qwen3.8-27b` | Active APIs | Ordered failover via `LLM_PROVIDER_ORDER=gemini,openrouter,groq` (`app/agent/llm.py`, `app/core/config.py`) |
 | LLM Routing Library | LiteLLM + `langchain-litellm` | `1.115.1`, `0.12.0` | Direct (Prod) | In-process `Router` (`ChatLiteLLMRouter`) with `LLM_TIMEOUT_SECONDS=20.0`, `LLM_TRANSIENT_RETRIES=1`, `LLM_COOLDOWN_SECONDS=30`, cascading fallbacks, `litellm.drop_params=True` |
 | OpenAI SDK Package | `openai` | `3.74.1` | Direct (Prod) | **No direct `import openai` in `backend/`**; kept alongside OpenAI-compatible client paths (Mem0 Jina embedder config, LiteLLM, Groq Whisper endpoint) |
-| Agent Framework | LangGraph + `langchain-core` | `1.3.6`, `1.9.6` | Direct (Prod, pinned) | `StateGraph` tool loop, `interrupt()` approval gates before `place_order` and `clear_cart`, `MAX_SEARCH_CALLS_PER_TURN=4` cap (`app/agent/graph.py`) |
+| Agent Framework | LangGraph + `langchain-core` | `1.3.6`, `1.9.6` | Direct (Prod, pinned) | `StateGraph` with `guard_input` / `guard_output` stages, `interrupt()` approval gates before `place_order`, `clear_cart` and `cancel_order` (strict `action_id` validation), `MAX_SEARCH_CALLS_PER_TURN=4` cap (`app/agent/graph.py`) |
 | Short-Term State | `langgraph-checkpoint-postgres` (`AsyncPostgresSaver`) | `3.3.0` | Direct (Prod, pinned) | Thread-scoped checkpoints in PostgreSQL (`checkpoints`, `checkpoint_blobs`, `checkpoint_writes`, `checkpoint_migrations`) |
 | Tool Calling & MCP Server | Official `mcp` Python SDK (`MCPServer`) | `2.4.0` (`>=1.2.0`) | Direct (Prod) | Remote Streamable HTTP server mounted at `/mcp` (`stateless_http=True`), 9 typed tools, verified protocol `2025-03-26` (`app/mcp_server/*`). Genie invokes `/mcp` over HTTP (`app/agent/mcp_tools.py`) |
 | Prompt Management | Versioned Python prompt templates | source | Source | `app/agent/prompts.py` (ordering rules, ask-vs-act guidance, English/Roman-script Hinglish mirroring, sparse-search guidance) |

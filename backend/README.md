@@ -21,6 +21,14 @@ uv run python -m scripts.setup_agent_db
 uv run uvicorn app.main:app --reload
 ```
 
+Optional background order tracking — **off by default**. Activate with `CELERY_ENABLED=true` plus a `CELERY_BROKER_URL`; a broker URL alone will not enqueue tasks:
+
+```bash
+uv run celery -A app.worker.celery_app worker --beat --loglevel=info --concurrency=2
+```
+
+With Celery disabled (the default) no tasks are enqueued, and order status is still advanced lazily on read and streamed over SSE.
+
 ## Checks & Tests
 
 ```bash
@@ -38,6 +46,10 @@ uv run pytest -v
   2. `OPENROUTER_API_KEY` → `openrouter/google/gemini-3.5-flash-lite` (first fallback)
   3. `GROQ_API_KEY` → `groq/qwen/qwen3.8-27b` (second fallback)
 - **Retry & cooldown:** `LLM_TRANSIENT_RETRIES=1` (retries `429`/timeout/`5xx` once; never retries `400`/`401`/`404`/content-policy), `LLM_COOLDOWN_SECONDS=30`, cascading `Router` fallbacks bounded by `max_fallbacks`. The Router is cached per configuration, so cooldown state survives across turns.
+- **Cancellation window (`CANCELLABLE_STATUSES`):** cancellable only while `PLACED` or `ACCEPTED`; once `PREPARING` begins cancellation is refused (`ORDER_NOT_CANCELLABLE`), as are `DELIVERED` and already-`CANCELLED` orders. `cancel_order` does a race-safe conditional `UPDATE`.
+- **Max active orders (`MAX_ACTIVE_ORDERS=3`):** `place_order` refuses a fourth concurrent active order with `ORDER_LIMIT_EXCEEDED`.
+- **Input/output guardrails:** `check_chat_message` (sanitise + prompt-injection / off-topic refusal), `sanitize_tool_payload` (indirect injection), `validate_assistant_output` (claims checked against real tool evidence). Violations emit structured events (`layer`, `code`, `severity`, `surface`, `latency_ms`) via `app/core/guardrail_events.py`.
+- **Strict approvals:** `place_order` / `clear_cart` / `cancel_order` resume only with `{approved: true, action, action_id}` — missing/mismatched IDs are rejected.
 - **Retrieval bounds:** `limit` (max `120`, default `20`) and `offset` on `GET /api/restaurants` / `search_restaurants`; `max_dishes_per_restaurant` (default `5`, max `50`); optional `limit`/`offset` on the menu endpoint (omit `limit` for the full menu). Safety filtering always runs before pagination.
 - **Chat rate limits:** `CHAT_RATE_LIMIT` (`60/minute`) for `POST /api/chat` and `CHAT_SUGGESTIONS_RATE_LIMIT` (`120/minute`) for `/api/chat/suggestions`, both per account and independent; `MCP_RATE_LIMIT` (`120/minute`) per user. 429 responses carry `Retry-After` and `X-RateLimit-*`.
 - **Mapping, geocoding & routed ETA:** `GEOAPIFY_API_KEY` powers `GET /api/maps/search`, `/api/maps/reverse` and the delivery ETA (`dish prep + routed travel duration + ETA_HANDLING_BUFFER_MINUTES=5`). Without a key, address search falls back to the key-free Photon geocoder and ETA uses `ROUTING_FALLBACK_SPEED_KMH=20` over the straight-line distance. Routing is Redis-cached, deduplicated per request, and capped at `ROUTING_MAX_REQUESTS_PER_SECOND=5` / `ROUTING_DAILY_CREDIT_BUDGET=3000` (Geoapify free tier).
