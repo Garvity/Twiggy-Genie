@@ -19,7 +19,7 @@ services:
       - key: WEB_ORIGIN
         sync: false
       - key: ENFORCE_OPEN_HOURS
-        value: "false"
+        value: "true"
       - key: SIM_SPEED
         value: "1"
       - key: HIGH_VALUE_PAISE
@@ -35,7 +35,7 @@ services:
       - key: CART_STALE_HOURS
         value: "24"
       - key: EVAL_ENABLED
-        value: "true"
+        value: "false"
       - key: EVAL_RATE_LIMIT
         value: "30/minute"
       - key: FIREBASE_SERVICE_ACCOUNT_JSON
