@@ -78,6 +78,17 @@ services:
         sync: false
       - key: UPSTASH_REDIS_REST_TOKEN
         sync: false
+      # Celery stays disabled in production until a worker is deployed — the lazy order
+      # simulator remains the active progression mechanism. Flip CELERY_ENABLED to "true"
+      # (and deploy twiggy-genie-worker) to activate.
+      - key: CELERY_ENABLED
+        value: "false"
+      - key: CELERY_BROKER_URL
+        sync: false
+      - key: CELERY_RESULT_BACKEND
+        sync: false
+      - key: ORDER_TRACKING_INTERVAL_SECONDS
+        value: "15"
       - key: WEATHER_API_KEY
         sync: false
       - key: LOGFIRE_TOKEN
@@ -86,3 +97,23 @@ services:
         value: "false"
       - key: LOGFIRE_SERVICE_NAME
         value: twiggy-genie-backend
+
+  # Background order tracking (Celery worker + beat). Requires CELERY_BROKER_URL on both
+  # this worker and the web service (same Redis-compatible broker, e.g. Upstash rediss://).
+  - type: worker
+    name: twiggy-genie-worker
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    dockerCommand: celery -A app.worker.celery_app worker --beat --loglevel=info --concurrency=2
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: CELERY_ENABLED
+        value: "false"
+      - key: CELERY_BROKER_URL
+        sync: false
+      - key: CELERY_RESULT_BACKEND
+        sync: false
+      - key: ORDER_TRACKING_INTERVAL_SECONDS
+        value: "15"
