@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
   Clock,
@@ -14,17 +14,31 @@ import {
 import { AppShell } from "@/components/layout/app-shell";
 import { useAddToCart, useCart } from "@/components/hooks/use-cart";
 import { useAuth } from "@/components/providers/auth-provider";
+import { CancelOrderModal } from "@/components/ui/cancel-order-modal";
 import { GuardrailAlert } from "@/components/ui/guardrail-alert";
 import { ReplaceCartModal } from "@/components/ui/replace-cart-modal";
 import { RequireAuth } from "@/components/ui/require-auth";
 import { api } from "@/lib/api";
-import { TERMINAL_STATUSES } from "@/lib/constants";
+import { CANCELLABLE_STATUSES, TERMINAL_STATUSES } from "@/lib/constants";
 import { isApiError } from "@/lib/errors";
 import { formatPaise } from "@/lib/money";
 import type { OrderOut } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type FilterTab = "all" | "active" | "delivered" | "cancelled";
+
+/** Explain why an order can no longer be cancelled (shown next to the disabled state). */
+function cancelUnavailableReason(status: string): string {
+  if (status === "PREPARING") {
+    return "Preparation has started — can't be cancelled";
+  }
+  if (status === "OUT_FOR_DELIVERY") {
+    return "Out for delivery — can't be cancelled";
+  }
+  if (status === "DELIVERED") return "Delivered — cannot be cancelled";
+  if (status === "CANCELLED") return "This order was cancelled";
+  return "Cancellation is unavailable for this order";
+}
 
 function statusBadgeClasses(status: string): string {
   if (status === "DELIVERED") {
@@ -42,10 +56,13 @@ function OrdersContent() {
   const { data: cart } = useCart();
   const addToCart = useAddToCart();
 
+  const queryClient = useQueryClient();
   const [filter, setFilter] = useState<FilterTab>("all");
   const [alert, setAlert] = useState<{ code?: string; message: string } | null>(null);
   const [pendingReorder, setPendingReorder] = useState<OrderOut | null>(null);
   const [reorderingId, setReorderingId] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<OrderOut | null>(null);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
 
   const { data: orders, isLoading, error } = useQuery({
     queryKey: ["orders", profile?.id],
@@ -60,6 +77,37 @@ function OrdersContent() {
     if (filter === "cancelled") return list.filter((o) => o.status === "CANCELLED");
     return list;
   }, [orders, filter]);
+
+  const handleCancelConfirm = async () => {
+    if (!cancelTarget) return;
+    const target = cancelTarget;
+    setAlert(null);
+    setCancellingId(target.id);
+    try {
+      const res = await api.cancelOrder(target.id);
+      // Update the cached list immediately so the UI reflects CANCELLED without a reload.
+      queryClient.setQueryData<OrderOut[]>(["orders", profile?.id], (prev) =>
+        (prev ?? []).map((o) =>
+          o.id === target.id
+            ? { ...o, status: res.status, cancelled_at: res.cancelled_at }
+            : o,
+        ),
+      );
+      setCancelTarget(null);
+      void queryClient.invalidateQueries({ queryKey: ["orders"] });
+    } catch (err) {
+      setAlert(
+        isApiError(err)
+          ? { code: err.code, message: err.message }
+          : { message: "Could not cancel order." },
+      );
+      setCancelTarget(null);
+      // Refresh so the row reflects the authoritative status (e.g. it moved to PREPARING).
+      void queryClient.invalidateQueries({ queryKey: ["orders"] });
+    } finally {
+      setCancellingId(null);
+    }
+  };
 
   const handleReorder = async (order: OrderOut, replaceCart = false) => {
     if (order.items.length === 0) return;
@@ -235,6 +283,21 @@ function OrdersContent() {
                   </span>
 
                   <div className="flex items-center gap-2">
+                    {CANCELLABLE_STATUSES.has(order.status) ? (
+                      <button
+                        type="button"
+                        disabled={cancellingId === order.id}
+                        onClick={() => setCancelTarget(order)}
+                        className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-error-container text-on-error-container border border-error text-[13px] font-semibold hover:opacity-90 cursor-pointer disabled:opacity-50"
+                      >
+                        {cancellingId === order.id ? "Cancelling..." : "Cancel order"}
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-on-surface-variant">
+                        {cancelUnavailableReason(order.status)}
+                      </span>
+                    )}
+
                     <Link
                       href={`/orders/${order.id}`}
                       className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-surface-lowest border border-border-ink paper-card-sm text-[13px] font-semibold hover:bg-surface-low"
@@ -259,6 +322,14 @@ function OrdersContent() {
           })}
         </div>
       )}
+
+      <CancelOrderModal
+        open={Boolean(cancelTarget)}
+        restaurantName={cancelTarget?.restaurant_name ?? null}
+        isSubmitting={cancellingId !== null}
+        onCancel={() => setCancelTarget(null)}
+        onConfirm={() => void handleCancelConfirm()}
+      />
 
       <ReplaceCartModal
         open={Boolean(pendingReorder)}

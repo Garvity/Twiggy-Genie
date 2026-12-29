@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { useAuth } from "@/components/providers/auth-provider";
+import { CancelOrderModal } from "@/components/ui/cancel-order-modal";
 import { GuardrailAlert } from "@/components/ui/guardrail-alert";
 import { RequireAuth } from "@/components/ui/require-auth";
 import { api } from "@/lib/api";
@@ -40,6 +41,7 @@ function OrderTrackingContent() {
   const [loading, setLoading] = useState(true);
   const [streamActive, setStreamActive] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [error, setError] = useState<{ code?: string; message: string } | null>(null);
   const currentOrderIdRef = useRef(orderId);
   const streamAbortRef = useRef<AbortController | null>(null);
@@ -347,11 +349,13 @@ function OrderTrackingContent() {
         {canCancel && (
           <div className="pt-2 border-t border-outline-variant flex items-center justify-between gap-3 flex-wrap">
             <p className="text-[12px] text-on-surface-variant">
-              Orders can be cancelled before they go <span className="font-mono">OUT_FOR_DELIVERY</span>.
+              Orders can only be cancelled before preparation starts (while{" "}
+              <span className="font-mono">PLACED</span> or{" "}
+              <span className="font-mono">ACCEPTED</span>).
             </p>
             <button
               type="button"
-              onClick={handleCancel}
+              onClick={() => setConfirmCancelOpen(true)}
               disabled={cancelling}
               className="px-4 py-2 rounded-full bg-error-container text-on-error-container border border-error text-[13px] font-semibold hover:opacity-90 cursor-pointer disabled:opacity-50"
             >
@@ -359,6 +363,16 @@ function OrderTrackingContent() {
             </button>
           </div>
         )}
+        <CancelOrderModal
+          open={confirmCancelOpen}
+          restaurantName={order.restaurant_name ?? null}
+          isSubmitting={cancelling}
+          onCancel={() => setConfirmCancelOpen(false)}
+          onConfirm={() => {
+            setConfirmCancelOpen(false);
+            void handleCancel();
+          }}
+        />
       </section>
 
       {/* Receipt snapshot */}
