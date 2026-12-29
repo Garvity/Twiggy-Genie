@@ -28,6 +28,8 @@ services:
         value: "15"
       - key: MAX_QTY_PER_CART
         value: "50"
+      - key: MAX_ACTIVE_ORDERS
+        value: "3"
       - key: CONFIRM_TTL_SECONDS
         value: "300"
       - key: CART_STALE_HOURS
