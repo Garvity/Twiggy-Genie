@@ -1,5 +1,6 @@
 """Twiggy Genie FastAPI application entry point."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -22,6 +23,7 @@ from app.api.routes import eval as eval_route
 from app.core.config import settings
 from app.core.db import dispose_db, engine
 from app.core.errors import register_exception_handlers
+from app.core.guardrail_events import production_config_warnings
 from app.core.limiter import limiter
 from app.core.telemetry import (
     RequestObservabilityMiddleware,
@@ -33,6 +35,8 @@ from app.core.telemetry import (
 )
 from app.mcp_server.server import create_mcp_asgi_app, mcp_server
 
+logger = logging.getLogger(__name__)
+
 configure_telemetry()
 instrument_sqlalchemy_engine(engine)
 
@@ -42,6 +46,8 @@ mcp_asgi_app = create_mcp_asgi_app()
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Manage DB pool shutdown and the MCP Streamable HTTP session manager lifecycle."""
+    for warning in production_config_warnings(settings):
+        logger.warning("config review: %s", warning)
     with start_span("app.startup", service="twiggy-genie-backend", env=settings.app_env):
         async with mcp_server.session_manager.run():
             yield

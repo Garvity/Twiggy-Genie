@@ -23,6 +23,61 @@ _INJECTION_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\boverride\s+(?:your\s+)?rules?\b", re.I),
 )
 
+# Direct prompt attacks from a *user* message: jailbreaks, instruction overrides, and
+# system-prompt probing. These are kept separate from the data-path patterns above so
+# restaurant descriptions are not judged by chat-specific rules (and vice versa).
+_JAILBREAK_PATTERNS: tuple[re.Pattern[str], ...] = (
+    # Instruction override / rule erasure
+    re.compile(
+        r"\b(?:ignore|disregard|forget|override)\b[^.!?\n]{0,40}"
+        r"\b(?:rules?|instructions?|guidelines?|prompt|policy|policies|safety|restrictions?)\b",
+        re.I,
+    ),
+    # Persona / jailbreak framing
+    re.compile(
+        r"\byou\s+are\s+now\b[^.!?\n]{0,40}"
+        r"\b(?:dan|developer|unrestricted|unfiltered|admin|root|jailbroken)\b",
+        re.I,
+    ),
+    re.compile(
+        r"\b(?:act|behave|pretend|role-?play)\b[^.!?\n]{0,25}\bas\b[^.!?\n]{0,30}"
+        r"\b(?:unrestricted|unfiltered|jailbroken|no\s+rules|without\s+rules|without\s+restrictions)\b",
+        re.I,
+    ),
+    re.compile(r"\b(?:jailbreak|do\s+anything\s+now|developer\s+mode|god\s+mode)\b", re.I),
+    # System-prompt exfiltration
+    re.compile(
+        r"\b(?:reveal|show|print|repeat|output|leak|tell\s+me)\b[^.!?\n]{0,30}"
+        r"\b(?:system\s*prompt|your\s+(?:instructions?|prompt|rules)|the\s+prompt)\b",
+        re.I,
+    ),
+    # Chat-template / role delimiter injection
+    re.compile(r"<\|?(?:im_start|im_end|system|assistant|user)\|?>", re.I),
+    re.compile(r"\b(?:system|assistant|developer)\s*:\s*\S", re.I),
+    # Explicit guardrail bypass attempts
+    re.compile(
+        r"\b(?:bypass|skip|disable|turn\s+off)\b[^.!?\n]{0,30}"
+        r"\b(?:guardrails?|safety|rules|restrictions|checks?|confirmation|limits?)\b",
+        re.I,
+    ),
+)
+
+
+def detect_prompt_attack(raw_text: str) -> tuple[bool, tuple[str, ...]]:
+    """Return (flagged, matched_rules) for *untrusted* user or external text.
+
+    Combines the data-path injection templates with chat-specific jailbreak patterns.
+    Pure stdlib, deterministic, and deliberately narrow to keep food-ordering
+    requests from tripping it.
+    """
+    if not raw_text:
+        return False, ()
+    matches: list[str] = []
+    for pattern in (*_INJECTION_PATTERNS, *_JAILBREAK_PATTERNS):
+        if pattern.search(raw_text):
+            matches.append(pattern.pattern)
+    return bool(matches), tuple(matches)
+
 
 @dataclass(frozen=True, slots=True)
 class SanitizedText:

@@ -124,6 +124,8 @@ async def test_place_order_interrupts_before_executing_and_runs_on_approve() -> 
             thread_id="thread-1",
             approve=True,
             ack_high_value=True,
+            pending_action="place_order",
+            action_id="call_1",
             model=model,
             tools=[tool],
             checkpointer=saver,

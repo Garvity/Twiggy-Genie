@@ -20,13 +20,36 @@ from app.guardrails.budget import (
     exceeds_default_budget,
     requires_high_value_ack,
 )
-from app.guardrails.codes import CODE_STATUS_MAP, ErrorCode, status_for_code
+from app.guardrails.codes import (
+    CODE_SEVERITY,
+    CODE_STATUS_MAP,
+    GUARDRAIL_ERROR_CODES,
+    ErrorCode,
+    Severity,
+    is_guardrail_code,
+    severity_for_code,
+    status_for_code,
+)
 from app.guardrails.diet import VALID_DIETS, VALID_DISH_CLASSES, check_diet, normalize_diet
 from app.guardrails.injection import (
     SanitizedText,
     detect_injection,
+    detect_prompt_attack,
     sanitize_free_text,
     sanitize_restaurant_description,
+)
+from app.guardrails.input import (
+    REDACTED_UNTRUSTED,
+    InputGuardVerdict,
+    check_chat_message,
+    sanitize_tool_payload,
+    scrub_untrusted_string,
+)
+from app.guardrails.output import (
+    OutputEvidence,
+    OutputGuardVerdict,
+    evidence_from_tool_results,
+    validate_assistant_output,
 )
 from app.guardrails.topic import (
     HINGLISH_OFF_TOPIC_REFUSAL,
@@ -72,10 +95,25 @@ def dish_safety_verdict(
 
 __all__ = [
     "CANONICAL_ALLERGENS",
+    "CODE_SEVERITY",
     "CODE_STATUS_MAP",
+    "GUARDRAIL_ERROR_CODES",
+    "REDACTED_UNTRUSTED",
     "VALID_DIETS",
     "VALID_DISH_CLASSES",
     "DishFacts",
+    "InputGuardVerdict",
+    "OutputEvidence",
+    "OutputGuardVerdict",
+    "Severity",
+    "check_chat_message",
+    "detect_prompt_attack",
+    "evidence_from_tool_results",
+    "is_guardrail_code",
+    "sanitize_tool_payload",
+    "scrub_untrusted_string",
+    "severity_for_code",
+    "validate_assistant_output",
     "ErrorCode",
     "RestaurantFacts",
     "SanitizedText",

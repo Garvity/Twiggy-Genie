@@ -15,6 +15,7 @@ from app.api.deps import user_from_token
 from app.core.config import settings
 from app.core.db import AsyncSessionLocal
 from app.core.errors import AppError, error_envelope
+from app.core.guardrail_events import LAYER_SERVICE, record_guardrail_event
 from app.core.rate_limit import enforce_rate_limit
 from app.core.telemetry import (
     get_request_telemetry,
@@ -23,6 +24,7 @@ from app.core.telemetry import (
     start_span,
 )
 from app.guardrails import ErrorCode
+from app.guardrails.codes import is_guardrail_code
 from app.models import User
 
 logger = logging.getLogger(__name__)
@@ -108,6 +110,14 @@ async def run_for_current_user[T](
         except AppError as exc:
             elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
             span.set_attribute("twiggy.error.code", exc.code)
+            if is_guardrail_code(exc.code):
+                record_guardrail_event(
+                    layer=LAYER_SERVICE,
+                    code=exc.code,
+                    allowed=False,
+                    user_id=access.subject,
+                    surface="mcp",
+                )
             span.set_attribute("mcp.tool.status", "app_error")
             span.set_attribute("mcp.tool.elapsed_ms", elapsed_ms)
             record_mcp_tool_metric(

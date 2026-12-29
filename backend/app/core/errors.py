@@ -14,6 +14,9 @@ from opentelemetry.trace import StatusCode
 from slowapi.errors import RateLimitExceeded
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.core.guardrail_events import LAYER_SERVICE, record_guardrail_event
+from app.guardrails.codes import is_guardrail_code
+
 logger = logging.getLogger(__name__)
 
 
@@ -102,6 +105,14 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def handle_app_error(_request: Request, exc: AppError) -> JSONResponse:
         _tag_span_error(exc.code, exc.status_code, exc)
+        if is_guardrail_code(exc.code):
+            path = str(getattr(_request, "url", ""))
+            record_guardrail_event(
+                layer=LAYER_SERVICE,
+                code=exc.code,
+                allowed=False,
+                surface="mcp" if "/mcp" in path else "rest",
+            )
         if exc.status_code in (401, 403):
             logger.warning(
                 "Auth/authorization failure code=%s status=%d",
